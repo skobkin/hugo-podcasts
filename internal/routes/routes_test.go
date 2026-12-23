@@ -23,6 +23,16 @@ func TestOutputFile(t *testing.T) {
 	}
 }
 
+func TestResourceDir(t *testing.T) {
+	for in, want := range map[string]string{
+		"index.html": ".", "x/index.html": "x", "x/y.html": "x/y", "x/y.z.html": "x/y.z",
+	} {
+		if got := ResourceDir(in); got != want {
+			t.Errorf("ResourceDir(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestRelative(t *testing.T) {
 	const base = "https://site.example.org/radio/"
 	for in, want := range map[string]string{
@@ -57,13 +67,15 @@ func TestConflicts(t *testing.T) {
 		claims []Claim
 		want   []string // substrings of the single message; nil means no conflict
 	}{
-		"distinct":                 {[]Claim{page("a/index.html"), podcast("b/index.html"), podcast("a/b/index.html")}, nil},
-		"same file":                {[]Claim{page("a/index.html"), podcast("a/index.html")}, []string{`"/a/index.html"`, "page a/index.html", "podcast a/index.html"}},
-		"case with podcast":        {[]Claim{page("A/x.png"), podcast("a/x.png")}, []string{"letter case", "page A/x.png", "podcast a/x.png"}},
-		"case without podcast":     {[]Claim{page("A/x.png"), page("a/x.png")}, nil},
-		"file and directory":       {[]Claim{podcast("a"), page("a/index.html")}, []string{`"/a"`, "needs a directory", "page a/index.html"}},
-		"file and deep directory":  {[]Claim{page("x/y/z/index.html"), podcast("x/y")}, []string{`"/x/y"`, "needs a directory"}},
-		"similar names, no parent": {[]Claim{podcast("a.b"), page("a.bc/index.html"), page("a/index.html")}, nil},
+		"distinct":             {[]Claim{page("a/index.html"), podcast("b/index.html"), podcast("a/b/index.html")}, nil},
+		"same file":            {[]Claim{page("a/index.html"), podcast("a/index.html")}, []string{`"/a/index.html"`, "page a/index.html", "podcast a/index.html"}},
+		"case with podcast":    {[]Claim{page("A/x.png"), podcast("a/x.png")}, []string{"letter case", "page A/x.png", "podcast a/x.png"}},
+		"case without podcast": {[]Claim{page("A/x.png"), page("a/x.png")}, nil},
+		"file and directory by case without podcast": {[]Claim{page("LICENSE"), page("license/index.html")}, nil},
+		"file and directory by case with podcast":    {[]Claim{page("SHOW"), page("show/a.html"), podcast("show/index.html")}, []string{`"/SHOW"`, "needs a directory", "podcast show/index.html"}},
+		"file and directory":                         {[]Claim{podcast("a"), page("a/index.html")}, []string{`"/a"`, "needs a directory", "page a/index.html"}},
+		"file and deep directory":                    {[]Claim{page("x/y/z/index.html"), podcast("x/y")}, []string{`"/x/y"`, "needs a directory"}},
+		"similar names, no parent":                   {[]Claim{podcast("a.b"), page("a.bc/index.html"), page("a/index.html")}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := Conflicts(tc.claims)

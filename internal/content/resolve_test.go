@@ -371,6 +371,14 @@ func TestMissingDate(t *testing.T) {
 	s.fails("en/s/episodes/a.md", "date", "required")
 }
 
+func TestMissingTitle(t *testing.T) {
+	for i, file := range []string{"en/s.md", "en/s/episodes/a.md"} {
+		s := one(t, "", "")
+		s.Pages[i].Title = " "
+		s.fails(file, "title", "is required")
+	}
+}
+
 func TestMissingReferences(t *testing.T) {
 	for _, tc := range []struct{ name, extra, field, value string }{
 		{"person", `"credits": [{"person": "nobody", "roles": ["host"]}]`, "podcast.credits[0].person", `"nobody"`},
@@ -609,6 +617,15 @@ func TestDiscussion(t *testing.T) {
 	one(t, "", `"discussion": {"rootURI": "at://did:plc:abc/post/3k", "url": "https://social.example.net/1"}`).resolve()
 	one(t, "", `"discussion": {"rootURI": "no-scheme"}`).fails("podcast.discussion.rootURI", "scheme")
 	one(t, "", `"discussion": {"url": "at://did:plc:abc/post/3k"}`).fails("podcast.discussion.url")
+}
+
+func TestTranslatedNameUsesHugoLanguageKey(t *testing.T) {
+	s := one(t, "", `"credits": [{"person": "ada", "roles": ["host"]}]`)
+	s.Data.People["ada"] = json.RawMessage(`{"name": "Ada", "names": {"pt-BR": "Ada BR"}}`)
+	// Hugo lower-cases the language keys of the configuration.
+	if got := s.resolve().Catalog.People["ada"].Names["pt-br"]; got != "Ada BR" {
+		t.Errorf("name = %q, want the translated one", got)
+	}
 }
 
 // TestBundledFilesAreClaimedOnce matters because Hugo shares the files of a

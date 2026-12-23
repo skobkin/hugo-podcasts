@@ -68,6 +68,14 @@ standard library.
 - The home page must keep its configured outputs: `outputs` in its front matter
   or in a language's configuration, or disabling the home page, hides the
   catalog, and `prepare` fails.
+- Hugo does not tell the output path of a bundled file that front matter gives
+  another `name`. The bundled files of such a page are not checked for
+  conflicts. Neither is a static file at the path of a file bundled with a home
+  page, because the catalog pass writes both to the same place.
+- If each language has its own content directory, Hugo publishes a file bundled
+  with a translated page below that language. The conflict check expects it at the
+  page of the first language instead. It can therefore report a conflict that does
+  not exist, or miss a static file that the bundled file overwrites.
 - Conflicts with files that Hugo generates without a page, such as `404.html`,
   are found after rendering and reported without the owners.
 - Hugo's `versions` and `roles` dimensions are untested.

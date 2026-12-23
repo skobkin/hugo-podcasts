@@ -935,6 +935,103 @@ func TestUglyURLs(t *testing.T) {
 	s.fail("/@example-show/episodes/pilot.html", "an alias of content file @example-show/episodes/getting-started.md", "clash.md")
 }
 
+// TestOrdinaryFilesDoNotConflict covers files that Hugo publishes side by side.
+func TestOrdinaryFilesDoNotConflict(t *testing.T) {
+	t.Parallel()
+	for name, config := range map[string]string{"pretty": "", "ugly": "uglyURLs = true\n"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			s.write("hugo.toml", config+s.read("hugo.toml"))
+			s.page("content/en/license.md", "title: License")
+			want := map[string]string{
+				"static/LICENSE":                       "LICENSE",
+				"content/en/pictures/home.txt":         "pictures/home.txt",
+				"content/ru/pictures/ru.txt":           "ru/pictures/ru.txt",
+				"content/en/posts/one/notes.txt":       "posts/one/notes.txt",
+				"content/en/posts/two/notes.txt":       "posts/two/notes.txt",
+				"content/en/posts/three/notes.txt":     "posts/3/notes.txt",
+				"content/en/posts/renamed/a.txt":       "posts/renamed/a.txt",
+				"content/en/posts/renamed/notes/b.txt": "posts/renamed/notes/b.txt",
+			}
+			s.page("content/en/posts/one/index.md", "title: One")
+			s.page("content/en/posts/two/index.md", "title: Two")
+			s.page("content/en/posts/three/index.md", "title: Three\nurl: /posts/3.html")
+			s.page("content/en/posts/renamed/index.md", "title: Renamed\nresources: [{src: a.txt, name: notes}]")
+			for source := range want {
+				s.write(source, source)
+			}
+			public := tree(t, s.build())
+			for source, target := range want {
+				if public[target] != source {
+					t.Errorf("%s was not published as %s", source, target)
+				}
+			}
+		})
+	}
+}
+
+// TestUnwrittenFilesDoNotConflict covers pages and aliases that Hugo skips.
+func TestUnwrittenFilesDoNotConflict(t *testing.T) {
+	t.Parallel()
+	t.Run("build options", func(t *testing.T) {
+		t.Parallel()
+		s := newSite(t)
+		s.page("content/en/old.md", "title: Old\naliases: [/new/]\nbuild: {render: never}")
+		s.page("content/en/new.md", "title: New")
+		s.page("content/en/external.md", "title: External\nbuild: {render: link}")
+		s.write("static/external/index.html", "static page")
+		public := tree(t, s.build())
+		if public["external/index.html"] != "static page" || !strings.Contains(public["new/index.html"], "<h1>New</h1>") {
+			t.Error("the static file or the new page is not in the output")
+		}
+	})
+	t.Run("disabled aliases", func(t *testing.T) {
+		t.Parallel()
+		s := newSite(t)
+		s.write("hugo.toml", "disableAliases = true\n"+s.read("hugo.toml"))
+		s.page("content/en/old.md", "title: Old\naliases: [/new/]")
+		s.page("content/en/new.md", "title: New")
+		if body := tree(t, s.build())["new/index.html"]; !strings.Contains(body, "<h1>New</h1>") {
+			t.Error("the new page is not in the output")
+		}
+	})
+	t.Run("own parameters", func(t *testing.T) {
+		t.Parallel()
+		s := newSite(t)
+		// Not what Hugo expects in these fields, but it accepts them.
+		s.page("content/en/one.md", "title: One\nresources: [a, b]")
+		s.page("content/en/two.md", "title: Two\nresources: text")
+		s.page("content/en/three.md", "title: Three\nresources: {name: x}")
+		s.build()
+	})
+}
+
+// TestServeEnvironment expects the data and the server to use one configuration.
+func TestServeEnvironment(t *testing.T) {
+	for _, name := range []string{"HUGO_ENVIRONMENT", "HUGO_ENV"} {
+		t.Setenv(name, "")
+	}
+	s := newSite(t)
+	s.write("config/development/params.toml", "[podcasts.media.s3]\nprefix = \"dev/\"\n")
+	// Stands in for Hugo, but only records how the server would be started.
+	s.write("hugo.sh", "#!/bin/sh\nif [ \"$1\" = server ]; then echo \"$@\" > server.txt; else exec '"+hugoPath+"' \"$@\"; fi\n")
+	if err := os.Chmod(s.path("hugo.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := s.options()
+	o.Hugo = s.path("hugo.sh")
+	if err := Serve(o, 1313); err != nil {
+		t.Fatalf("%v\n%s", err, &s.log)
+	}
+	if got := s.inventory("preview")["episode/example-show/pilot/audio"].Destination; !strings.HasPrefix(got, "dev/") {
+		t.Errorf("object key %q does not use the development settings", got)
+	}
+	if got := s.read("server.txt"); !strings.Contains(got, "--environment development") {
+		t.Errorf("the server was started with %s", got)
+	}
+}
+
 // TestMinifiedOutput makes sure that authored strings reach the catalog as they
 // are even if the site minifies its HTML.
 func TestMinifiedOutput(t *testing.T) {
@@ -1014,6 +1111,11 @@ func TestBaseURLAndLanguageRoots(t *testing.T) {
 func TestFailureAfterSuccess(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
+	brackets := filepath.Join(filepath.Dir(s.dir), "site [1")
+	if err := os.Rename(s.dir, brackets); err != nil {
+		t.Fatal(err)
+	}
+	s.dir = brackets
 	output := tree(t, s.build())
 	s.write("build/podcasts/production/public-123/index.html", "interrupted")
 	s.write("build/podcasts/production/static-123/index.html", "interrupted")

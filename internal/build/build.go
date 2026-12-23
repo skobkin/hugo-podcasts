@@ -71,13 +71,19 @@ func Prepare(o *Options) error {
 		return err
 	}
 	// An interrupted run may have left its temporary directories.
-	for _, pattern := range []string{staticTemp, publicTemp} {
-		leftovers, err := filepath.Glob(filepath.Join(dir, pattern))
-		if err != nil {
-			return err
-		}
-		for _, name := range leftovers {
-			if err := os.RemoveAll(name); err != nil {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		for _, pattern := range []string{staticTemp, publicTemp} {
+			// The pattern covers the name only: the path may contain brackets.
+			if ok, err := filepath.Match(pattern, e.Name()); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
 				return err
 			}
 		}
@@ -108,7 +114,7 @@ func Prepare(o *Options) error {
 	if err != nil {
 		return err
 	}
-	staticClaims, err := claimStatic(static, inv)
+	staticClaims, err := claimStatic(static, inv, result.HomeFiles)
 	if err != nil {
 		return err
 	}
@@ -170,8 +176,9 @@ func (o *Options) openMediaRoot(configured string) (*os.Root, error) {
 }
 
 // claimStatic claims every static file. A static file may stand in for a local
-// asset at the same path if the bytes are identical.
-func claimStatic(dir string, inv *inventory.Inventory) ([]routes.Claim, error) {
+// asset at the same path if the bytes are identical. Files bundled with a home
+// page are in dir as well, but they are not static files.
+func claimStatic(dir string, inv *inventory.Inventory, homeFiles map[string]bool) ([]routes.Claim, error) {
 	assets := map[string]string{}
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {
@@ -184,7 +191,7 @@ func claimStatic(dir string, inv *inventory.Inventory) ([]routes.Claim, error) {
 	}
 	var claims []routes.Claim
 	for _, f := range files {
-		if filepath.Base(f.path) == catalogOutput {
+		if filepath.Base(f.path) == catalogOutput || homeFiles[f.path] {
 			continue
 		}
 		if want, ok := assets[f.path]; ok {
@@ -237,6 +244,10 @@ func Build(o *Options) (_ string, err error) {
 // Serve prepares a preview and runs Hugo's development server.
 func Serve(o *Options, port int) error {
 	o.Preview = true
+	if o.Environment == "" && os.Getenv("HUGO_ENVIRONMENT") == "" && os.Getenv("HUGO_ENV") == "" {
+		// The default of Hugo's server. Prepare must read the same configuration.
+		o.Environment = "development"
+	}
 	if o.BaseURL == "" {
 		configured, err := o.siteConfig()
 		if err != nil {

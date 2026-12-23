@@ -45,7 +45,10 @@ type Result struct {
 	Settings Settings
 	Assets   []AssetUse
 	Claims   []routes.Claim
-	Warnings Problems
+	// HomeFiles are the output paths of files bundled with a home page. Hugo
+	// already publishes them while it writes the catalog.
+	HomeFiles map[string]bool
+	Warnings  Problems
 }
 
 // Resolve validates a source document. On failure it returns Problems.
@@ -56,7 +59,7 @@ func Resolve(src *Source, preview bool) (*Result, error) {
 		people:   map[string]*personFields{},
 		licenses: map[string]*licenseFields{},
 		shared:   map[string]*Asset{},
-		result: &Result{Catalog: Catalog{
+		result: &Result{HomeFiles: map[string]bool{}, Catalog: Catalog{
 			Schema:  CatalogSchema,
 			Version: CatalogVersion,
 			Profile: "production",
@@ -271,6 +274,9 @@ func (r *resolver) readShows() {
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
+		if p.isPodcast() && strings.TrimSpace(p.Title) == "" {
+			r.problems.Add(p.name(), "title", "is required")
+		}
 		switch {
 		case p.isPodcast() && p.url() == "":
 			r.problems.Add(p.name(), "", "a podcast page needs an HTML output; check its build and outputs settings")
@@ -602,8 +608,12 @@ func (r *resolver) addPerson(id string, f *personFields) {
 	if _, ok := r.result.Catalog.People[id]; ok {
 		return
 	}
+	names := make(map[string]string, len(f.Names))
+	for language, name := range f.Names {
+		names[strings.ToLower(language)] = name // as Hugo does with language keys
+	}
 	r.result.Catalog.People[id] = Person{
-		Name: f.Name, Names: f.Names, URL: f.URL, Social: f.Social,
+		Name: f.Name, Names: names, URL: f.URL, Social: f.Social,
 		Avatar: r.asset(fmt.Sprintf(personOwner, id), "avatar", "person/"+id, "avatar", media.Image, "", f.Avatar),
 	}
 }
@@ -699,9 +709,12 @@ func (r *resolver) claimPages() {
 			if rel, ok := routes.Relative(r.src.BaseURL, o.URL); ok {
 				claim(routes.OutputFile(rel), p.name())
 				if o.Format == "html" {
-					directory = path.Dir(routes.OutputFile(rel))
+					directory = routes.ResourceDir(routes.OutputFile(rel))
 				}
 			}
+		}
+		if len(p.Outputs) == 0 {
+			continue // Hugo writes neither the page nor its aliases
 		}
 		for _, alias := range p.Aliases {
 			if rel, ok := routes.RelativePath(r.src.BaseURL, alias); ok {
@@ -712,11 +725,18 @@ func (r *resolver) claimPages() {
 			if p.isPodcast() && (res.Type == "audio" || res.Type == "video") {
 				r.problems.Add(p.name(), "", "bundled file %q would be published by Hugo as is; move it to the media root and refer to it from podcast metadata", res.Name)
 			}
+			if directory == "" || p.RenamesResources {
+				continue // not published, or the output path is unknown
+			}
+			file := path.Join(directory, res.Name)
+			if p.Kind == "home" {
+				r.result.HomeFiles[file] = true
+			}
 			// Hugo publishes a bundled file once for all translations.
 			key := p.TranslationKey + "\x00" + res.Name
-			if directory != "" && !resources[key] {
+			if !resources[key] {
 				resources[key] = true
-				claim(path.Join(directory, res.Name), fmt.Sprintf("bundled file %q of %s", res.Name, p.name()))
+				claim(file, fmt.Sprintf("bundled file %q of %s", res.Name, p.name()))
 			}
 		}
 	}

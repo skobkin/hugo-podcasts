@@ -65,7 +65,7 @@ func (f *fixture) resolve() *content.Result {
 	add := func(pagePath, kind, pageType, podcast string) {
 		p := content.SourcePage{
 			Path: pagePath, File: pagePath[1:] + ".md", Language: "en", Kind: kind, Type: pageType,
-			TranslationKey: pagePath, PublishDate: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+			Title: "Page " + pagePath, TranslationKey: pagePath, PublishDate: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 			Podcast: json.RawMessage(podcast),
 		}
 		outputs := `{"outputs": [{"format": "html", "url": "` + base + pagePath[1:] + `/"}]}`

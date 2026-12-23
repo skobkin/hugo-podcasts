@@ -17,14 +17,30 @@
     {{- range $page := .Pages -}}
       {{- $file := "" -}}
       {{- with .File }}{{ $file = .Path }}{{ end -}}
+      {{- /* With "render: link" a page has addresses, but Hugo writes no files. */ -}}
+      {{- $linkOnly := false -}}
+      {{- with .Params.build -}}
+        {{- if reflect.IsMap . }}{{ $linkOnly = eq .render "link" }}{{ end -}}
+      {{- end -}}
       {{- $outputs := slice -}}
-      {{- range .OutputFormats -}}
-        {{- $outputs = $outputs | append (dict "format" .Name "url" .Permalink) -}}
+      {{- if not $linkOnly -}}
+        {{- range .OutputFormats -}}
+          {{- $outputs = $outputs | append (dict "format" .Name "url" .Permalink) -}}
+        {{- end -}}
       {{- end -}}
       {{- /* Never ask a resource for its link: that would publish the file. */ -}}
       {{- $resources := slice -}}
       {{- range .Resources -}}
         {{- $resources = $resources | append (dict "name" .Name "type" .ResourceType) -}}
+      {{- end -}}
+      {{- /* The name of a renamed resource does not tell its output path. */ -}}
+      {{- $renames := false -}}
+      {{- with .Params.resources -}}
+        {{- if reflect.IsSlice . -}}
+          {{- range . -}}
+            {{- if reflect.IsMap . }}{{ if .name }}{{ $renames = true }}{{ end }}{{ end -}}
+          {{- end -}}
+        {{- end -}}
       {{- end -}}
       {{- $pages = $pages | append (dict
         "path" .Path
@@ -39,6 +55,7 @@
         "outputs" $outputs
         "aliases" .Aliases
         "resources" $resources
+        "renamesResources" $renames
         "podcast" .Params.podcast
       ) -}}
     {{- end -}}

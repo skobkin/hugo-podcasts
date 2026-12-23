@@ -66,8 +66,9 @@ func (o *Options) buildFlags(destination string) ([]string, error) {
 }
 
 type siteConfig struct {
-	BaseURL string              `json:"baseurl"`
-	Outputs map[string][]string `json:"outputs"`
+	BaseURL        string              `json:"baseurl"`
+	DisableAliases bool                `json:"disablealiases"`
+	Outputs        map[string][]string `json:"outputs"`
 }
 
 func (o *Options) siteConfig() (*siteConfig, error) {
@@ -140,6 +141,11 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 			return nil, fmt.Errorf("unexpected content catalog from hugo: %w", err)
 		}
 		if source.Pages != nil {
+			if config.DisableAliases {
+				for i := range source.Pages {
+					source.Pages[i].Aliases = nil // Hugo writes no redirects
+				}
+			}
 			return &source, nil
 		}
 	}

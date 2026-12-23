@@ -35,6 +35,15 @@ func OutputFile(p string) string {
 	return p
 }
 
+// ResourceDir returns the directory for the files bundled with a page, given the
+// output file of its HTML version: "x" for both "x/index.html" and "x.html".
+func ResourceDir(file string) string {
+	if path.Base(file) == "index.html" {
+		return path.Dir(file)
+	}
+	return strings.TrimSuffix(file, path.Ext(file))
+}
+
 // AliasFile converts a decoded alias to the redirect page Hugo writes for it.
 // Hugo treats an alias as a directory unless it ends with an HTML suffix.
 func AliasFile(p string) string {
@@ -76,9 +85,10 @@ func Conflicts(claims []Claim) []string {
 	})
 
 	var messages []string
-	files := make(map[string]Claim, len(claims))       // exact path
-	folded := make(map[string]Claim, len(claims))      // case-folded path
-	directories := make(map[string]Claim, len(claims)) // folded parent directories
+	files := make(map[string]Claim, len(claims))             // exact path
+	folded := make(map[string]Claim, len(claims))            // case-folded path
+	directories := make(map[string]Claim, len(claims))       // exact parent directories
+	foldedDirectories := make(map[string]Claim, len(claims)) // folded ones, podcast claims preferred
 	for _, c := range claims {
 		fold := media.FoldPath(c.Path)
 		if other, ok := files[c.Path]; ok {
@@ -91,15 +101,26 @@ func Conflicts(claims []Claim) []string {
 		} else if c.Podcast || other.Podcast {
 			messages = append(messages, fmt.Sprintf("output paths %q (%s) and %q (%s) differ only by letter case", "/"+other.Path, other.Owner, "/"+c.Path, c.Owner))
 		}
-		for dir := path.Dir(fold); dir != "."; dir = path.Dir(dir) {
+		for dir := path.Dir(c.Path); dir != "."; dir = path.Dir(dir) {
 			if _, ok := directories[dir]; ok {
 				break
 			}
 			directories[dir] = c
 		}
+		for dir := path.Dir(fold); dir != "."; dir = path.Dir(dir) {
+			if other, ok := foldedDirectories[dir]; ok && (other.Podcast || !c.Podcast) {
+				break
+			}
+			foldedDirectories[dir] = c
+		}
 	}
 	for _, c := range claims {
-		if below, ok := directories[media.FoldPath(c.Path)]; ok {
+		below, ok := directories[c.Path]
+		if !ok {
+			below, ok = foldedDirectories[media.FoldPath(c.Path)]
+			ok = ok && (c.Podcast || below.Podcast)
+		}
+		if ok {
 			messages = append(messages, fmt.Sprintf("output path %q (%s) is a file, but %q (%s) needs a directory with that name", "/"+c.Path, c.Owner, "/"+below.Path, below.Owner))
 		}
 	}

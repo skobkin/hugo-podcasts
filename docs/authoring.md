@@ -134,7 +134,7 @@ prefix = "shows/"
 | `discussion` | `rootURI`, `url` | no | none | `rootURI` identifies the thread; `url` opens it in a browser. |
 
 The Hugo field `date` (or `publishDate`) is required. It is the publication
-time.
+time. Every show and episode page, translations included, needs a `title`.
 
 A transcript is a map. It takes the [asset fields](assets.md#forms) (`source`,
 `destination`, `mode`, `legacyURL`, or `ref`) and:

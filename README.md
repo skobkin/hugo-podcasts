@@ -103,7 +103,7 @@ podcasts <command> [flags]
 | `--hugo` | Hugo executable. Default: `hugo`. |
 | `--preview` | Include drafts, scheduled and expired content. Results go to the `preview` profile. |
 | `--base-url` | Override the configured base URL. |
-| `--environment` | Hugo environment. |
+| `--environment` | Hugo environment. Default: `development` for `serve`, otherwise `production`. |
 | `--clock` | Build as if it were this RFC 3339 time. |
 | `--media-root` | Read media from this directory, relative to the current directory. |
 | `--output` | `verify` only: the rendered site, relative to the current directory. Default: `public` in the site directory. |
