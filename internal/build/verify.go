@@ -1,0 +1,213 @@
+package build
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
+)
+
+// Verify checks a site that was rendered some time after Prepare. In addition
+// to the output, it checks that the media files are still the same.
+func Verify(o *Options, public string) error {
+	if err := verifySources(o); err != nil {
+		return err
+	}
+	return verifyOutput(o, public)
+}
+
+func verifySources(o *Options) error {
+	catalog, inv, err := readPrepared(o)
+	if err != nil || len(inv.Assets) == 0 {
+		return err
+	}
+	root, err := o.openMediaRoot(catalog.MediaRoot)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var problems content.Problems
+	for _, a := range inv.Assets {
+		info, err := media.Inspect(root, a.Source, a.MIMEType)
+		if err != nil {
+			problems.Add(inventory.Owner(a.Ref), "", "%v", err)
+		} else if info.Size != a.Size || info.Digest != a.Digest {
+			problems.Add(inventory.Owner(a.Ref), "", "media file %q has changed since the inventory was prepared; run prepare again", a.Source)
+		}
+	}
+	return problems.Err()
+}
+
+func readPrepared(o *Options) (*content.Catalog, *inventory.Inventory, error) {
+	dir := o.profileDir()
+	catalog, inv := &content.Catalog{}, &inventory.Inventory{}
+	err := errors.Join(
+		readJSON(filepath.Join(dir, catalogFile), catalog),
+		readJSON(filepath.Join(dir, inventoryFile), inv),
+	)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = fmt.Errorf("the %s catalog or inventory does not exist; run prepare first", o.Profile())
+	}
+	return catalog, inv, err
+}
+
+// verifyOutput compares a rendered site with the prepared catalog and
+// inventory. It finds problems that are only visible in the output: missing
+// podcast pages, overwritten assets and files that should not be public.
+func verifyOutput(o *Options, public string) error {
+	catalog, inv, err := readPrepared(o)
+	if err != nil {
+		return err
+	}
+	files, err := listFiles(os.DirFS(public))
+	if err != nil {
+		return fmt.Errorf("cannot read the rendered site: %w", err)
+	}
+	v := &verifier{public: public, sizes: map[string]int64{}, digests: map[string]string{}}
+	for _, f := range files {
+		v.sizes[f.path] = f.size
+	}
+
+	for _, show := range catalog.Shows {
+		v.checkPages(catalog.BaseURL, fmt.Sprintf("show %q", show.ID), show.Pages)
+		for _, e := range show.Episodes {
+			v.checkPages(catalog.BaseURL, fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
+		}
+		if _, ok := v.sizes[show.Feed.Path]; ok {
+			v.problems.Add(fmt.Sprintf("show %q", show.ID), "", "output file %q occupies the path reserved for its feed", show.Feed.Path)
+		}
+	}
+	waiting := 0
+	for _, a := range inv.Assets {
+		if a.Mode != inventory.Local {
+			continue
+		}
+		if _, ok := v.sizes[a.Destination]; !ok {
+			waiting++
+			continue
+		}
+		if digest, err := v.digest(a.Destination); err != nil {
+			return err
+		} else if digest != a.Digest {
+			v.problems.Add(inventory.Owner(a.Ref), "", "output file %q has different contents", a.Destination)
+		}
+	}
+	if err := v.checkPrivate(o, catalog, inv); err != nil {
+		return err
+	}
+	if err := v.problems.Err(); err != nil {
+		return err
+	}
+	if waiting > 0 {
+		fmt.Fprintf(o.Log, "note: local assets from the inventory that are not in the output yet: %d; publishing them is a separate step\n", waiting)
+	}
+	return nil
+}
+
+type verifier struct {
+	public   string
+	problems content.Problems
+	sizes    map[string]int64  // by output path
+	digests  map[string]string // by output path, computed on demand
+}
+
+func (v *verifier) digest(p string) (string, error) {
+	if d, ok := v.digests[p]; ok {
+		return d, nil
+	}
+	info, err := media.DigestFile(filepath.Join(v.public, filepath.FromSlash(p)))
+	v.digests[p] = info.Digest
+	return info.Digest, err
+}
+
+func (v *verifier) checkPages(base, owner string, pages map[string]content.Page) {
+	for language, page := range pages {
+		rel, ok := routes.Relative(base, page.URL)
+		if !ok {
+			continue
+		}
+		if _, ok := v.sizes[routes.OutputFile(rel)]; !ok {
+			v.problems.Add(owner, "", "the page for language %q was not rendered at %q", language, routes.OutputFile(rel))
+		}
+	}
+}
+
+// checkPrivate looks for output files with the same bytes as an S3 asset, an
+// unselected file from the media root, the catalog or the inventory. Sizes are
+// compared first, so large files are read only if a leak is likely.
+func (v *verifier) checkPrivate(o *Options, catalog *content.Catalog, inv *inventory.Inventory) error {
+	bySize := map[int64][]string{}
+	for p, size := range v.sizes {
+		if size > 0 {
+			bySize[size] = append(bySize[size], p)
+		}
+	}
+	published := map[string]string{} // output path to digest
+	local := map[string]bool{}       // sources
+	for _, a := range inv.Assets {
+		if a.Mode == inventory.Local {
+			published[a.Destination] = a.Digest
+			local[a.Source] = true
+		}
+	}
+	check := func(size int64, name string, digest func() (string, error)) error {
+		if len(bySize[size]) == 0 {
+			return nil
+		}
+		private, err := digest()
+		if err != nil {
+			return err
+		}
+		for _, p := range bySize[size] {
+			d, err := v.digest(p)
+			if err != nil {
+				return err
+			}
+			if d == private && published[p] != d {
+				v.problems.Add(fmt.Sprintf("output file %q", p), "", "publishes %s, which must not be in the site output", name)
+			}
+		}
+		return nil
+	}
+
+	for _, name := range []string{catalogFile, inventoryFile} {
+		info, err := media.DigestFile(filepath.Join(o.profileDir(), name))
+		if err != nil {
+			return err
+		}
+		if err := check(info.Size, "the internal "+name, func() (string, error) { return info.Digest, nil }); err != nil {
+			return err
+		}
+	}
+	if o.MediaRoot == "" && !exists(filepath.Join(o.Site, filepath.FromSlash(catalog.MediaRoot))) {
+		return nil // a site without media
+	}
+	root, err := o.openMediaRoot(catalog.MediaRoot)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	sources, err := listFiles(root.FS())
+	if err != nil {
+		return fmt.Errorf("cannot list the media root: %w", err)
+	}
+	for _, s := range sources {
+		if local[s.path] {
+			continue
+		}
+		err := check(s.size, fmt.Sprintf("media file %q", s.path), func() (string, error) {
+			info, err := media.Inspect(root, s.path, "")
+			return info.Digest, err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

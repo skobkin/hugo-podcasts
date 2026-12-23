@@ -1,0 +1,188 @@
+package build
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
+)
+
+// The catalog is a custom output format of the home page. It is enabled only
+// through the environment of one Hugo run, so sites need no configuration for
+// it and never publish it.
+const (
+	catalogFormat  = "podcastcatalog"
+	catalogOutput  = "podcasts-catalog.html"
+	catalogSegment = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]}}`
+)
+
+func (o *Options) command(extraEnv []string, args ...string) (*exec.Cmd, error) {
+	hugo, err := exec.LookPath(o.Hugo)
+	if err != nil {
+		return nil, fmt.Errorf("cannot find Hugo: %w", err)
+	}
+	if hugo, err = filepath.Abs(hugo); err != nil {
+		return nil, err
+	}
+	if o.BaseURL != "" {
+		args = append(args, "--baseURL", o.BaseURL)
+	}
+	if o.Environment != "" {
+		args = append(args, "--environment", o.Environment)
+	}
+	cmd := exec.Command(hugo, args...)
+	cmd.Dir = o.Site
+	cmd.Env = append(os.Environ(),
+		"HUGO_MODULE_PROXY=off", // modules are downloaded during setup, never during a build
+		"HUGO_PARAMS_PODCASTS_PROFILE="+o.Profile(),
+	)
+	cmd.Env = append(cmd.Env, extraEnv...)
+	return cmd, nil
+}
+
+// buildFlags are shared by the runs that must see the same content. Drafts,
+// scheduled and expired pages are controlled by the profile alone.
+func (o *Options) buildFlags(destination string) ([]string, error) {
+	destination, err := filepath.Abs(destination)
+	if err != nil {
+		return nil, err
+	}
+	include := strconv.FormatBool(o.Preview)
+	return []string{
+		"--destination", destination,
+		"--clock", o.Clock,
+		"--noBuildLock",
+		"--buildDrafts=" + include, "--buildFuture=" + include, "--buildExpired=" + include,
+	}, nil
+}
+
+type siteConfig struct {
+	BaseURL string              `json:"baseurl"`
+	Outputs map[string][]string `json:"outputs"`
+}
+
+func (o *Options) siteConfig() (*siteConfig, error) {
+	cmd, err := o.command(nil, "config", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("hugo cannot read the site configuration: %w\n%s%s", err, &stderr, &stdout)
+	}
+	var c siteConfig
+	if err := json.Unmarshal(stdout.Bytes(), &c); err != nil {
+		return nil, fmt.Errorf("unexpected output of hugo config: %w", err)
+	}
+	return &c, nil
+}
+
+// readCatalog lets Hugo write its parsed content as one JSON file.
+func (o *Options) readCatalog(destination string) (*content.Source, error) {
+	config, err := o.siteConfig()
+	if err != nil {
+		return nil, err
+	}
+	if config.Outputs == nil {
+		config.Outputs = map[string][]string{}
+	}
+	if !slices.Contains(config.Outputs["home"], catalogFormat) {
+		config.Outputs["home"] = append(config.Outputs["home"], catalogFormat)
+	}
+	outputs, err := json.Marshal(config.Outputs)
+	if err != nil {
+		return nil, err
+	}
+	flags, err := o.buildFlags(destination)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := o.command(
+		[]string{
+			"HUGO_OUTPUTS=" + string(outputs),
+			"HUGO_SEGMENTS=" + catalogSegment,
+			"HUGO_MINIFY_MINIFYOUTPUT=false", // would treat the catalog as HTML
+		},
+		append(flags, "--renderSegments", catalogFormat)...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if log, err := cmd.CombinedOutput(); err != nil {
+		if bytes.Contains(log, []byte(`unknown output format "`+catalogFormat+`"`)) {
+			return nil, errors.New("site configuration: module.imports: the site does not import the hugo-podcasts module")
+		}
+		return nil, fmt.Errorf("hugo cannot read the content: %w\n%s", err, log)
+	}
+
+	// With defaultContentLanguageInSubdir the file is below a language directory.
+	files, err := listFiles(os.DirFS(destination))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if filepath.Base(f.path) != catalogOutput {
+			continue
+		}
+		var source content.Source
+		err := readJSON(filepath.Join(destination, filepath.FromSlash(f.path)), &source)
+		if err != nil {
+			return nil, fmt.Errorf("unexpected content catalog from hugo: %w", err)
+		}
+		if source.Pages != nil {
+			return &source, nil
+		}
+	}
+	return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
+}
+
+func (o *Options) render(destination string) error {
+	flags, err := o.buildFlags(destination)
+	if err != nil {
+		return err
+	}
+	cmd, err := o.command(nil, append(flags, "--printPathWarnings")...)
+	if err != nil {
+		return err
+	}
+	log, err := cmd.CombinedOutput()
+	fmt.Fprintf(o.Log, "%s", log)
+	if err != nil {
+		return fmt.Errorf("hugo cannot render the site: %w", err)
+	}
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, "Duplicate target paths") {
+			return errors.New("hugo wrote an output file more than once: " + strings.TrimSpace(line))
+		}
+	}
+	return nil
+}
+
+// runServer renders to memory, so that pages with preview addresses never end up
+// in a directory that somebody might deploy.
+func (o *Options) runServer(port int) error {
+	cmd, err := o.command(nil, "server",
+		"--port", strconv.Itoa(port), "--appendPort=false", "--renderToMemory", "--noBuildLock",
+		"--buildDrafts", "--buildFuture", "--buildExpired",
+	)
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return !errors.Is(err, fs.ErrNotExist)
+}
