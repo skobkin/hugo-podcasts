@@ -227,16 +227,21 @@ func TestNoStaleMedia(t *testing.T) {
 // after the inventory was prepared.
 func TestMediaChangedDuringBuild(t *testing.T) {
 	t.Parallel()
+	// Neither the size nor the modification time tells the files apart.
+	const disguised = "tr a-z A-Z < media/texts/dawn.srt > tmp && touch -r media/texts/dawn.srt tmp && "
 	for name, tc := range map[string]struct {
 		change   string // shell command
 		previous bool   // whether the previous site has the prepared bytes
 		want     string
 	}{
-		"same size":              {"tr a-z A-Z < media/texts/dawn.srt > tmp && cat tmp > media/texts/dawn.srt", false, "has changed since"},
-		"grown":                  {"echo more >> media/texts/dawn.srt", false, "has changed since"},
-		"grown, already there":   {"echo more >> media/texts/dawn.srt", true, "has changed since"},
-		"removed":                {"rm media/texts/dawn.srt", false, "has disappeared since"},
-		"removed, already there": {"rm media/texts/dawn.srt", true, "has disappeared since"},
+		"same size":                           {"tr a-z A-Z < media/texts/dawn.srt > tmp && cat tmp > media/texts/dawn.srt", false, "has changed since"},
+		"rewritten, same time":                {disguised + "cat tmp > media/texts/dawn.srt && touch -r tmp media/texts/dawn.srt", false, "has changed since"},
+		"rewritten, same time, already there": {disguised + "cat tmp > media/texts/dawn.srt && touch -r tmp media/texts/dawn.srt", true, "has changed since"},
+		"replaced, same time, already there":  {disguised + "mv tmp media/texts/dawn.srt", true, "has changed since"},
+		"grown":                               {"echo more >> media/texts/dawn.srt", false, "has changed since"},
+		"grown, already there":                {"echo more >> media/texts/dawn.srt", true, "has changed since"},
+		"removed":                             {"rm media/texts/dawn.srt", false, "has disappeared since"},
+		"removed, already there":              {"rm media/texts/dawn.srt", true, "has disappeared since"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -261,6 +266,72 @@ func TestMediaChangedDuringBuild(t *testing.T) {
 			}
 			sameTree(t, "previous site", before, tree(t, public))
 			s.noRuns("production")
+		})
+	}
+}
+
+// disguise replaces a file by one with other bytes, the same size and the same
+// modification time, and returns the new contents.
+func disguise(t *testing.T, name string) string {
+	t.Helper()
+	before, old := stat(t, name), readFile(t, name)
+	changed := strings.Repeat("x", len(old))
+	if err := errors.Join(os.WriteFile(name, []byte(changed), 0o644), os.Chtimes(name, before.ModTime(), before.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+	if after := stat(t, name); old == changed || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("the files can be told apart")
+	}
+	return changed
+}
+
+// TestSourceOfExistingOutput changes a source whose destination already has the
+// bytes in the inventory, as after a static mount or an earlier copy-media.
+func TestSourceOfExistingOutput(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, source string)
+		want   string
+	}{
+		"same size and time": {func(t *testing.T, source string) { disguise(t, source) }, "has changed since"},
+		"truncated": {func(t *testing.T, source string) {
+			if err := os.Truncate(source, 3); err != nil {
+				t.Fatal(err)
+			}
+		}, "has changed since"},
+		"removed": {func(t *testing.T, source string) {
+			if err := os.Remove(source); err != nil {
+				t.Fatal(err)
+			}
+		}, "has disappeared since"},
+		"directory": {func(t *testing.T, source string) {
+			if err := errors.Join(os.Remove(source), os.Mkdir(source, 0o755)); err != nil {
+				t.Fatal(err)
+			}
+		}, "not a regular file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			if err := Prepare(s.options()); err != nil {
+				t.Fatal(err)
+			}
+			public := t.TempDir()
+			if err := CopyMedia(s.options(), public); err != nil {
+				t.Fatal(err)
+			}
+			before := tree(t, public)
+			tc.change(t, s.path("media/"+dawnText))
+			err := CopyMedia(s.options(), public)
+			for _, want := range []string{tc.want, `"` + dawnText + `"`} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("CopyMedia = %v, want %q", err, want)
+				}
+			}
+			if err != nil && strings.Contains(err.Error(), s.dir) {
+				t.Errorf("error contains an absolute path: %v", err)
+			}
+			sameTree(t, "output", before, tree(t, public))
 		})
 	}
 }

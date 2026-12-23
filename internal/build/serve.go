@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
 )
 
@@ -155,7 +156,7 @@ func (h *mediaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *mediaHandler) serveAsset(w http.ResponseWriter, r *http.Request, a inventory.Asset) {
-	f, info, err := openRegular(h.root, a.Source)
+	f, _, err := media.Open(h.root, a.Source)
 	if err != nil {
 		h.log.Printf("warning: media file %q is not available", a.Source)
 		http.NotFound(w, r)
@@ -167,33 +168,12 @@ func (h *mediaHandler) serveAsset(w http.ResponseWriter, r *http.Request, a inve
 		contentType += "; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", contentType)
-	// The browser asks every time, so that edits appear. The tag also notices a
-	// replacement that is older than the file it replaces.
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Etag", fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano()))
-	http.ServeContent(w, r, "", info.ModTime(), f)
-}
-
-// openRegular opens a regular file below root. It looks first, because opening a
-// named pipe would block.
-func openRegular(root *os.Root, source string) (*os.File, fs.FileInfo, error) {
-	name := filepath.FromSlash(source)
-	info, err := root.Stat(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("not a regular file")
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	if info, err = f.Stat(); err != nil {
-		f.Close()
-		return nil, nil, err
-	}
-	return f, info, nil
+	// The author may replace the file at any time. Its size and modification time
+	// do not prove that it is the same, and hashing it for every request would
+	// make seeking slow. So there is neither ETag nor Last-Modified: nothing that a
+	// client has kept can be confirmed, and If-Range gives the complete file.
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 // proxy passes requests on to Hugo's server, including the WebSocket of live

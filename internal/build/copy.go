@@ -142,26 +142,8 @@ func (p *publication) publish(a inventory.Asset) error {
 	owner := inventory.Owner(a.Ref)
 	name := filepath.FromSlash(a.Destination)
 
-	// Hugo may have written the file already, for example from a static mount.
-	switch _, err := p.output.Lstat(name); {
-	case err == nil:
-		same, err := holds(p.output, name, a)
-		if err != nil {
-			return fmt.Errorf("%s: cannot read output file %q: %w", owner, a.Destination, media.Cause(err))
-		}
-		if same {
-			p.done(a, &p.unchanged)
-		} else {
-			p.problems.Add(owner, "", "output file %q has different contents%s", a.Destination, p.outdated)
-		}
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
-		p.problems.Add(owner, "", "output file %q cannot be written: %v", a.Destination, media.Cause(err))
-		return nil
-	}
-
-	// Even a file that is reused needs its source to be still there.
-	src, err := p.source.Open(filepath.FromSlash(a.Source))
+	// Also a file that needs no copy must still be what the author has.
+	src, info, err := media.Open(p.source, a.Source)
 	if errors.Is(err, fs.ErrNotExist) {
 		p.problems.Add(owner, "", "media file %q has disappeared since the inventory was prepared; %s", a.Source, p.rerun)
 		return nil
@@ -171,15 +153,25 @@ func (p *publication) publish(a inventory.Asset) error {
 		return nil
 	}
 	defer src.Close()
-	info, err := src.Stat()
-	if err != nil {
-		return fmt.Errorf("%s: cannot inspect media file %q: %w", owner, a.Source, media.Cause(err))
+	if info.Size() != a.Size {
+		p.changed(a) // known without reading gigabytes
+		return nil
 	}
-	changed := func() {
-		p.problems.Add(owner, "", "media file %q has changed since the inventory was prepared; %s", a.Source, p.rerun)
-	}
-	if !info.Mode().IsRegular() || info.Size() != a.Size {
-		changed() // known without reading gigabytes
+
+	// Hugo may have written the file already, for example from a static mount.
+	switch _, err := p.output.Lstat(name); {
+	case err == nil:
+		same, err := holds(p.output, a)
+		if err != nil {
+			return fmt.Errorf("%s: cannot read output file %q: %w", owner, a.Destination, media.Cause(err))
+		}
+		if !same {
+			p.problems.Add(owner, "", "output file %q has different contents%s", a.Destination, p.outdated)
+			return nil
+		}
+		return p.keep(a, src)
+	case !errors.Is(err, fs.ErrNotExist):
+		p.problems.Add(owner, "", "output file %q cannot be written: %v", a.Destination, media.Cause(err))
 		return nil
 	}
 
@@ -187,8 +179,7 @@ func (p *publication) publish(a inventory.Asset) error {
 		return fmt.Errorf("%s: cannot create the directory of output file %q: %w", owner, a.Destination, media.Cause(err))
 	}
 	if p.reuse(a) {
-		p.done(a, &p.unchanged)
-		return nil
+		return p.keep(a, src)
 	}
 	dst, err := p.output.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -209,8 +200,27 @@ func (p *publication) publish(a inventory.Asset) error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("%s: cannot copy media file %q to output file %q: %w", owner, a.Source, a.Destination, err), media.Cause(removed))
 	}
-	changed()
+	p.changed(a)
 	return media.Cause(removed)
+}
+
+// keep accepts a file that the output already has, if its source still has the
+// same bytes. Only reading the source shows that.
+func (p *publication) keep(a inventory.Asset, src io.Reader) error {
+	same, err := matches(src, a)
+	if err != nil {
+		return fmt.Errorf("%s: cannot read media file %q: %w", inventory.Owner(a.Ref), a.Source, media.Cause(err))
+	}
+	if same {
+		p.done(a, &p.unchanged)
+	} else {
+		p.changed(a)
+	}
+	return nil
+}
+
+func (p *publication) changed(a inventory.Asset) {
+	p.problems.Add(inventory.Owner(a.Ref), "", "media file %q has changed since the inventory was prepared; %s", a.Source, p.rerun)
 }
 
 // reuse links the file of the previous site into the output. Equal sizes and
@@ -226,7 +236,7 @@ func (p *publication) reuse(a inventory.Asset) bool {
 	if err != nil || info.Mode() != p.perm || info.Size() != a.Size || p.link(a.Destination) != nil {
 		return false
 	}
-	if same, err := holds(p.output, name, a); err == nil && same {
+	if same, err := holds(p.output, a); err == nil && same {
 		return true
 	}
 	// If this fails, creating the file fails and reports it.
@@ -240,18 +250,23 @@ func (p *publication) done(a inventory.Asset, counter *int) {
 	*counter++
 }
 
-// holds reports whether name is a regular file with the bytes of the asset.
-func holds(root *os.Root, name string, a inventory.Asset) (bool, error) {
-	info, err := root.Lstat(name)
+// holds reports whether the asset is at its destination, as a regular file.
+func holds(root *os.Root, a inventory.Asset) (bool, error) {
+	info, err := root.Lstat(filepath.FromSlash(a.Destination))
 	if err != nil || !info.Mode().IsRegular() || info.Size() != a.Size {
 		return false, err
 	}
-	f, err := root.Open(name)
+	f, _, err := media.Open(root, a.Destination)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
-	got, err := media.CopyAtMost(io.Discard, f, a.Size+1)
+	return matches(f, a)
+}
+
+// matches reports whether r has exactly the bytes of the asset.
+func matches(r io.Reader, a inventory.Asset) (bool, error) {
+	got, err := media.CopyAtMost(io.Discard, r, a.Size+1)
 	return got.Size == a.Size && got.Digest == a.Digest, err
 }
 

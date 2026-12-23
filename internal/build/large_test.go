@@ -65,6 +65,11 @@ func TestLargeAsset(t *testing.T) {
 		return err
 	})
 	public := buildStreamed(t, s, size/4)
+	s.log.Reset()
+	buildStreamed(t, s, size/4)
+	if !strings.Contains(s.log.String(), ", 0 copied, ") {
+		t.Errorf("the file was copied again:\n%s", &s.log)
+	}
 
 	// The pattern counts from one, modulo 256.
 	want := make([]byte, 1000)

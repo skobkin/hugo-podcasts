@@ -62,6 +62,10 @@ local assets in the inventory:
 - Reads are confined to the media root and writes to the output directory
   (`os.Root`), also through symbolic links.
 - It only creates files. It never opens an existing one for writing.
+- It compares every source with the inventory, also if the output needs no copy.
+  Unless the size already differs, it reads the complete file. A source that is
+  missing or has changed fails the build, even if its size and modification time
+  are the same.
 - If the previous `public` has a file of the right size at the same destination,
   with the permissions of a new file, the helper hard-links it into the new output
   and hashes it. If the digest is wrong or the file system has no hard links, it
@@ -69,7 +73,19 @@ local assets in the inventory:
 - Otherwise it copies the source and hashes the bytes on the way.
 
 So a new file is read twice (inventory, copy) and written once. An unchanged file
-is also read twice (source, previous copy) and not written.
+is read three times (inventory, previous copy, source again) and not written. The
+third read is the price for noticing every change.
+
+Sources must be regular files. The helper checks this before and after it opens
+one, and opens without waiting, so a named pipe is an error and does not block.
+
+The preview sends media without `ETag` and `Last-Modified` and with
+`Cache-Control: no-store`. The author may replace a file at any time, and only
+its complete contents could prove that it is the same. So no `ETag` or date that a
+client has kept matches: it gets the current bytes, and with `If-Range` always the
+complete file. Plain
+range requests read only the range. Browsers do not keep preview media; they
+fetch it again from this computer.
 
 ## Output path conflicts
 
@@ -114,6 +130,7 @@ normalization.
 | Media copied by the helper, not by Hugo | Hugo would need a mount per file, and its server holds static files in memory. |
 | Unchanged media linked from the previous output | Otherwise old and new site together need twice the space of an archive. |
 | Contents always hashed | Size and modification time do not prove that a file is unchanged. |
+| No cache validators in the preview | They would be wrong after some edits, or need a complete read per request. |
 | Preview serves media itself | A copy or link in Hugo's output would cost space or let Hugo write to the source. |
 | `+` encoded as `%2B` | S3-compatible services may read `+` as a space. |
 | Published paths are NFC, sources are not changed | Names that look the same must not be two files or keys, but a file must be found under its own name. |
@@ -151,10 +168,11 @@ normalization.
   twice if a home page has bundled files. Keep large media in the media root, not
   in `static`.
 - `serve` prepares data once and does not run `verify`.
-- `build` notices a source that changes while it is copied. If an unchanged copy
-  comes from the previous output, a change of the source with the same size after
-  the inventory was made is not noticed until the next build. The published file
-  still matches the inventory.
+- `build` and `copy-media` compare each source with the inventory once, when they
+  publish it. A change after that belongs to the next build. The published file
+  always matches the inventory.
+- In the preview, a player that has loaded a part of a file before it was replaced
+  can go on with the new one. Reload the page after an edit.
 - If `copy-media` is killed, it can leave an incomplete file in the output, which
   the next `copy-media` and `verify` report. Delete that file and run it again.
   `build` does not have this problem.

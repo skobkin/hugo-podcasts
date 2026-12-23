@@ -66,6 +66,11 @@ byte ranges, so players can seek. It copies nothing. Only files that the preview
 refers to are available, including those of drafts and scheduled or expired
 episodes. Links to `s3` files still lead to their public address.
 
+An edited media file is available at once. The server sends it without `ETag` and
+`Last-Modified` and forbids caching, so a browser never shows an old version and
+loads media again for each page. Reload the page if a player was in the middle of
+the file.
+
 | To | Use |
 |---|---|
 | use another port | `--port 8080` |
@@ -205,7 +210,8 @@ too. Hugo aliases are HTML pages and cannot redirect audio.
 |---|---|---|
 | `prepare` | none | Reads every selected file once, including `s3`. |
 | First `build` | One copy in `public` | Also reads and writes every local file once. |
-| Later `build` | New and changed files only | Also reads the published copy of unchanged files. Writes only new and changed ones. |
+| Later `build` | New and changed files only | Also reads every local file again, and the published copy of unchanged files. Writes only new and changed ones. |
+| `copy-media` | One copy in the output | Reads every local file once, and the copy of those that are already there. Writes the others. |
 | `verify` | none | Reads every selected file and every published copy once. |
 | `serve` | none | Reads every selected file once at the start. |
 
@@ -215,7 +221,9 @@ too. Hugo aliases are HTML pages and cannot redirect audio.
   On file systems without hard links they are copied, and both sites need space
   for a moment. The source files are never linked.
 - Files are always read completely. Size and modification time do not prove that
-  a file is unchanged. Reading takes most of the time of a build with a large
+  a file is unchanged. An unchanged local file is read three times per build: for
+  the inventory, in the previous site, and once more to notice a change since the
+  inventory was made. Reading takes most of the time of a build with a large
   archive: at 500 MB/s, 100 GB take more than three minutes per pass.
 - Files are processed one after another in small blocks. Memory use does not
   depend on their size.

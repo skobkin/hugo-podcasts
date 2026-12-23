@@ -294,11 +294,14 @@ directory.
 the output, byte for byte and once. The inventory alone decides what is copied;
 the media root is never published as a whole. `s3` assets are not copied.
 
-- The copied bytes are hashed while they are written. If they are not those in
-  the inventory, the build fails, so a file that changes during a build is not
-  published half old and half new.
+- The complete source is hashed when it is published. If it is missing or differs
+  from the inventory, the build fails, so a file that changes during a build is
+  not published half old and half new. This also applies if nothing needs to be
+  copied.
 - A file that is already in the output at a destination, for example from a
   static mount, is kept if its contents are the same. Otherwise the build fails.
+- Sources must be regular files or symbolic links to them within the media root.
+  Anything else, such as a named pipe, is an error.
 - Each build starts with an empty output, so removed assets and old destinations
   disappear.
 - An unchanged file is taken over from the previous output of the profile, after

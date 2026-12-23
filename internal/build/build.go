@@ -193,7 +193,11 @@ func (o *Options) inventory(result *content.Result) (*inventory.Inventory, []rou
 // openMediaRoot confines all media access to one directory. A configured root
 // must be inside the site; only the command line may point elsewhere.
 func (o *Options) openMediaRoot(configured string) (*os.Root, error) {
+	// Opening a named pipe would block, so look first.
 	if o.MediaRoot != "" {
+		if info, err := os.Stat(o.MediaRoot); err == nil && !info.IsDir() {
+			return nil, fmt.Errorf("media root %q is not a directory", o.MediaRoot)
+		}
 		return os.OpenRoot(o.MediaRoot)
 	}
 	invalid := func(reason string) error {
@@ -210,8 +214,13 @@ func (o *Options) openMediaRoot(configured string) (*os.Root, error) {
 		return nil, err
 	}
 	defer site.Close()
-	root, err := site.OpenRoot(filepath.FromSlash(configured))
-	if err != nil {
+	name := filepath.FromSlash(configured)
+	var root *os.Root
+	info, err := site.Stat(name)
+	if err == nil && info.IsDir() {
+		root, err = site.OpenRoot(name)
+	}
+	if err != nil || root == nil {
 		return nil, invalid(fmt.Sprintf("directory %q does not exist in the site directory or leads outside it", configured))
 	}
 	return root, nil

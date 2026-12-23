@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -235,7 +237,7 @@ func TestServeMedia(t *testing.T) {
 			if got := response.Header.Get("Content-Type"); got != wantType {
 				t.Errorf("%s: type %q, want %q", a.Destination, got, wantType)
 			}
-			if got := response.Header.Get("Cache-Control"); got != "no-cache" {
+			if got := response.Header.Get("Cache-Control"); got != "no-store" {
 				t.Errorf("%s: Cache-Control %q", a.Destination, got)
 			}
 			head, body := srv.request(http.MethodHead, srv.address(a.Destination))
@@ -353,6 +355,136 @@ func TestServeMedia(t *testing.T) {
 			t.Errorf("the log contains an absolute path:\n%s", &srv.log)
 		}
 	})
+}
+
+// fileHandler serves a.mp3 in dir as local media, without Hugo.
+func fileHandler(t *testing.T, dir string, logs io.Writer) http.Handler {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return &mediaHandler{
+		base: "https://site.example.org/radio/", root: root, log: log.New(logs, "", 0), next: http.NotFoundHandler(),
+		assets: map[string]inventory.Asset{"a.mp3": {Source: "a.mp3", MIMEType: "audio/mpeg"}},
+	}
+}
+
+func serveFile(t *testing.T, dir string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(fileHandler(t, dir, io.Discard))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func fetch(t *testing.T, server *httptest.Server, header ...string) (*http.Response, string) {
+	t.Helper()
+	r, err := http.NewRequest(http.MethodGet, server.URL+"/radio/a.mp3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	client := *server.Client()
+	client.Timeout = 10 * time.Second
+	response, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response, string(body)
+}
+
+// TestServeConditionalRequests replaces a file by one of the same size and
+// modification time. Whatever a client has kept of the old one, it must get the
+// new bytes, and never a part that it could add to old ones.
+func TestServeConditionalRequests(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a.mp3")
+	if err := os.WriteFile(name, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server := serveFile(t, dir)
+	first, _ := fetch(t, server)
+	part, _ := fetch(t, server, "Range", "bytes=0-3")
+	modified := stat(t, name).ModTime()
+	date := modified.UTC().Format(http.TimeFormat)
+	// What a client may send: anything it has received, or could have received
+	// from an earlier version or from another server on this port.
+	tags := []string{fmt.Sprintf(`"%x-%x"`, 10, modified.UnixNano()), `"other"`}
+	dates := []string{date, modified.Add(time.Hour).UTC().Format(http.TimeFormat)}
+	for _, response := range []*http.Response{first, part} {
+		if tag := response.Header.Get("Etag"); tag != "" {
+			tags = append(tags, tag)
+		}
+		if date := response.Header.Get("Last-Modified"); date != "" {
+			dates = append(dates, date)
+		}
+	}
+
+	changed := disguise(t, name)
+	full := func(header ...string) {
+		t.Helper()
+		response, body := fetch(t, server, header...)
+		if response.StatusCode != http.StatusOK || body != changed {
+			t.Errorf("%q: %s, %q, want all of the new file", header, response.Status, body)
+		}
+	}
+	for _, tag := range tags {
+		full("If-None-Match", tag)
+		full("If-None-Match", "W/"+strings.TrimPrefix(tag, "W/"))
+		full("If-None-Match", tag, "If-Modified-Since", date)
+		full("If-Range", tag, "Range", "bytes=4-")
+	}
+	for _, date := range dates {
+		full("If-Modified-Since", date)
+		full("If-Range", date, "Range", "bytes=4-")
+	}
+	// Without If-Range, the client asks for a part of whatever is there now.
+	for _, header := range [][]string{{}, {"If-None-Match", tags[0]}, {"If-Modified-Since", date}} {
+		response, body := fetch(t, server, append(header, "Range", "bytes=4-6")...)
+		if response.StatusCode != http.StatusPartialContent || body != changed[4:7] || response.Header.Get("Content-Range") != "bytes 4-6/10" {
+			t.Errorf("a range with %q: %s, %q, %v", header, response.Status, body, response.Header)
+		}
+		for _, name := range []string{"Etag", "Last-Modified"} {
+			if got := response.Header.Get(name); got != "" {
+				t.Errorf("%s %q cannot be known to be right", name, got)
+			}
+		}
+	}
+}
+
+// TestServeSeeksWithoutReading would run into the timeout of the client if a
+// range request read the whole file. The file is sparse.
+func TestServeSeeksWithoutReading(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("needs sparse files")
+	}
+	const size, end = 1 << 40, "END-MARKER"
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "a.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt([]byte(end), size-int64(len(end)))
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Skipf("no file of %d bytes: %v", int64(size), err)
+	}
+	server := serveFile(t, dir)
+	for range 20 {
+		response, body := fetch(t, server, "Range", fmt.Sprintf("bytes=-%d", len(end)))
+		if response.StatusCode != http.StatusPartialContent || body != end {
+			t.Fatalf("%s, %q", response.Status, body)
+		}
+	}
 }
 
 func TestServeLiveReload(t *testing.T) {
