@@ -1,0 +1,5 @@
+/.tools/
+/exampleSite/build/
+/exampleSite/public/
+/exampleSite/resources/
+.hugo_build.lock
