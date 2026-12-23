@@ -1,0 +1,2 @@
+{{- /* Fingerprint of the front matter that the build helper has resolved. */ -}}
+{{- return (dict "date" .PublishDate "podcast" .Params.podcast "title" .Title "type" .Type | jsonify | sha256) -}}

@@ -1,0 +1,403 @@
+# Authoring
+
+## Minimal show and episode
+
+`content/my-show/_index.md`:
+
+```yaml
+---
+title: My Show
+type: podcast-show
+podcast:
+  id: my-show
+---
+```
+
+`content/my-show/episodes/pilot.md`:
+
+```yaml
+---
+title: Pilot
+type: podcast-episode
+date: 2024-03-01T09:00:00+01:00
+podcast:
+  id: pilot
+  guid: my-show-0001
+  audio: pilot.mp3
+---
+```
+
+`media/pilot.mp3` must exist.
+
+The default media mode is `local`. The module does not copy local files into
+the site yet; see [assets](assets.md#local-files-are-not-copied).
+
+## File locations
+
+| What | Where |
+|---|---|
+| Site settings | `params.podcasts` in the site configuration |
+| Show | An `_index.md` with `type: podcast-show` |
+| Episode | A regular page with `type: podcast-episode`, anywhere below the show section. An `episodes/` subdirectory is a convention. |
+| People | `data/podcasts/people.yaml` |
+| Licenses | `data/podcasts/licenses.yaml` |
+| Shared assets | `data/podcasts/assets.yaml` |
+| Media files | `media/` in the site directory |
+
+Each data file is a map from ID to object. An episode belongs to the nearest
+show above it. If you set the type of episodes with `cascade`, limit it to
+`kind: page`, because a section cannot be an episode.
+
+Hugo's own fields are used as usual: `title`, `date`, `publishDate`,
+`expiryDate`, `draft`, `aliases`, `url`, `translationKey`. Everything specific
+to podcasts is under `podcast`. Pages of other types must not have it.
+
+Unknown fields in `podcast`, `params.podcasts` and data entries are errors.
+Front matter and configuration keys are case-insensitive, because Hugo
+lower-cases them.
+
+An **ID** contains only lower-case ASCII letters and digits, with single `.`,
+`_` or `-` between them.
+
+URL fields must be absolute `http` or `https` URLs, already percent-encoded,
+without a user name, password or signature query parameter.
+
+## Site settings (`params.podcasts`)
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `license` | license choice | no | none | License for shows and episodes without their own. |
+| `media.root` | path | no | `media` | Media directory inside the site. It cannot be inside a Hugo directory such as `static`, `assets` or `content`. |
+| `media.mode` | `local` or `s3` | no | `local` | Default publishing mode. |
+| `media.s3.publicBaseURL` | URL | if any asset is `s3` | none | Public HTTPS base URL. |
+| `media.s3.prefix` | path | no | empty | Prefix of object keys. |
+
+Do not set `profile`; the helper does. The settings must be the same for all
+languages, so do not put them below `languages`.
+
+```toml
+[params.podcasts.license]
+id = "cc-by-4-0"
+
+[params.podcasts.media]
+mode = "local"
+
+[params.podcasts.media.s3]
+publicBaseURL = "https://media.example.org/"
+prefix = "shows/"
+```
+
+## Show (`podcast` in the show's `_index.md`)
+
+| Field | Type | Required | Default or inheritance | Meaning |
+|---|---|---|---|---|
+| `id` | ID | yes | | Stable identity, unique in the site. |
+| `guid` | string | no | none | Public show identifier, unique in the site. |
+| `feedLanguage` | language tag | no | locale of the page's language | Language of the feed. |
+| `spokenLanguages` | list of tags | no | `[feedLanguage]` | Languages spoken in episodes. |
+| `author` | string | no | none | Author. |
+| `owner` | `name`, `email` | no | none | Feed contact. `name` is required if `owner` is set. |
+| `copyright` | string | no | none | Copyright notice. |
+| `explicit` | true or false | no | not stated | Explicit content. |
+| `showType` | `episodic`, `serial` | no | `episodic` | Show type. |
+| `categories` | list of category | no | none | Feed categories. |
+| `artwork` | [asset](assets.md) image | no | none | Cover. |
+| `banner` | asset image | no | none | Banner. |
+| `credits` | list of credit | no | none | Show credits. Episodes do not inherit them. |
+| `license` | license choice | no | site | License. |
+| `platforms` | list of link | no | none | Listening platforms. |
+| `social` | list of link | no | none | Social profiles. |
+| `feedPath` | path | no | `feed.xml` | Reserved feed address: relative to the show page, or to the site root with a leading `/`. |
+| `inlineChapters` | `off`, `manual`, `auto` | no | `off` | Inline chapter mode. Write `"off"` in quotes. |
+
+## Episode (`podcast` in an episode page)
+
+| Field | Type | Required | Default or inheritance | Meaning |
+|---|---|---|---|---|
+| `id` | ID | yes | | Stable identity, unique in the show. |
+| `guid` | string, or `value` and `isPermaLink` | yes (a preview only warns) | | Public item identifier, unique in the show. |
+| `episodeType` | `full`, `bonus`, `trailer` | no | `full` | Episode type. |
+| `season` | whole number above 0 | no | none | Season number. |
+| `episode` | whole number above 0 | no | none | Episode number. |
+| `duration` | whole seconds above 0 | no | none | Duration. It is not read from the audio. |
+| `explicit` | true or false | no | show | Explicit content. |
+| `spokenLanguages` | list of tags | no | show | Spoken languages. |
+| `audio` | asset audio | yes | | The audio file. |
+| `artwork` | asset image | no | show | Cover. |
+| `banner` | asset image | no | none | Banner. |
+| `chapters` | asset chapters | no | none | Podcasting 2.0 chapter JSON. |
+| `inlineChapters` | `off`, `manual`, `auto` | no | show | Inline chapter mode. |
+| `transcripts` | list of transcript | no | none | See below. |
+| `credits` | list of credit | no | none | Episode credits. |
+| `license` | license choice | no | show, then site | License. |
+| `platforms` | list of link | no | none | Episode on listening platforms. |
+| `discussion` | `rootURI`, `url` | no | none | `rootURI` identifies the thread; `url` opens it in a browser. |
+
+The Hugo field `date` (or `publishDate`) is required. It is the publication
+time.
+
+A transcript is a map. It takes the [asset fields](assets.md#forms) (`source`,
+`destination`, `mode`, `legacyURL`, or `ref`) and:
+
+| Field | Required | Default | Meaning |
+|---|---|---|---|
+| `language` | no | first spoken language | Language of the text. |
+| `format` | no | file extension | `srt`, `vtt`, `json` or `html`. |
+
+Each pair of language and format may appear once.
+
+## Person (`data/podcasts/people`)
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| (key) | ID | yes | Used in credits. |
+| `name` | string | yes | Name. |
+| `names` | map of language key to name | no | Translated names. |
+| `url` | URL | no | Profile page. |
+| `avatar` | asset image | no | Picture. |
+| `social` | list of link | no | Social profiles. |
+
+## Credit
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `person` | person ID | yes | Who. |
+| `group` | string | no | For example `cast` or `crew`. |
+| `roles` | list of strings | yes, at least one | For example `host`. |
+
+## Link (`platforms`, `social`)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Display name. |
+| `url` | yes | URL. |
+| `platform` | no | Identifier for templates, for example to pick an icon. |
+
+## Discussion
+
+| Field | Required | Meaning |
+|---|---|---|
+| `rootURI` | no | Absolute URI of the first post, with any scheme. |
+| `url` | no | Address to open in a browser. |
+
+## License (`data/podcasts/licenses`)
+
+| Field | Required | Meaning |
+|---|---|---|
+| (key) | yes | ID used in license choices. |
+| `name` | yes | License name. |
+| `url` | no | License text. |
+
+A **license choice** (in site settings, show or episode):
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes, unless `optOut` | License ID. |
+| `attribution` | no | Attribution text. |
+| `exceptions` | no | Parts not covered. |
+| `optOut` | no | `true` means no license. No other field may be set. |
+
+The nearest choice wins: episode, then show, then site. It replaces the
+inherited one completely, including attribution and exceptions.
+
+## Category
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Category. |
+| `subcategories` | no | List of names. |
+
+```yaml
+categories:
+  - name: Technology
+  - name: Society & Culture
+    subcategories: [Documentary, Personal Journals]
+```
+
+# How to
+
+## Identity
+
+| Name | Purpose | Unique in |
+|---|---|---|
+| show `id` | Internal reference to a show | the site |
+| show `guid` | Public show identifier | the site |
+| episode `id` | Internal reference to an episode | its show |
+| episode `guid` | How podcast apps recognize an item | its show |
+| page URL | Web address; may change | the whole output |
+
+IDs and GUIDs are never derived from file names, titles or URLs. Quote GUIDs:
+YAML reads `0012` as a number and the value is lost.
+
+## Freeze a GUID before first publication
+
+A production build fails for an episode without a GUID and prints the line to
+add:
+
+```
+content file my-show/episodes/pilot.md (en): podcast.guid: is required and must never change after publication; to use the current address, add: guid: "https://site.example.org/radio/my-show/episodes/pilot/"
+```
+
+Copy it into the page and commit it. The build never writes it for you. Take
+the value from a run with your production base URL. A preview only warns and
+suggests no value. Never change a GUID after publication.
+
+A GUID is kept exactly as written. The map form also records `isPermaLink`;
+RSS readers treat an omitted flag as true.
+
+```yaml
+guid:
+  value: "example-show-0002"
+  isPermaLink: false
+```
+
+## Rename a page
+
+Move or rename the file and add the old address to `aliases`. Do not change
+`id`, `guid`, `date` or `audio`.
+
+```yaml
+# was episodes/pilot.md, now episodes/getting-started.md
+aliases: ["/my-show/episodes/pilot/"]
+date: 2024-03-01T09:00:00+01:00
+podcast:
+  id: pilot
+  guid: "https://site.example.org/radio/my-show/episodes/pilot/"
+  audio: pilot.mp3
+```
+
+A leading `/` means the site root, below the base URL path (`/radio/` here), so
+do not repeat that path.
+
+## Keep a historical URL-shaped GUID as an alias
+
+An imported GUID may be a URL that never matched the current page. Keep it in
+`guid`. If it points to your site and should still work there, add its path as
+one more alias:
+
+```yaml
+aliases: ["/my-show/episodes/pilot/", "/2019/07/first-episode.html"]
+podcast:
+  id: pilot
+  guid:
+    value: "https://site.example.org/radio/2019/07/first-episode.html"
+    isPermaLink: true
+```
+
+An alias covers a path only. It cannot serve addresses with a query, such as
+`?p=12`.
+
+## Explicit content
+
+`explicit` has three states. The catalog keeps the written value and the
+effective one.
+
+| Show | Episode | Effective for the episode |
+|---|---|---|
+| omitted | omitted | not stated |
+| true | omitted | true |
+| false | omitted | false |
+| any | true | true |
+| any | false | false |
+
+## Ordering
+
+Episodes are ordered by publication instant, newest first. Episodes published
+at the same instant are ordered by `id`. Time zone offsets are taken into
+account; season and episode numbers are not.
+
+A time without an offset is read in the site's `timeZone`. Write the offset.
+
+Drafts, scheduled and expired episodes are left out of production builds and
+included with `--preview`.
+
+## Translations
+
+One logical show or episode has one page per language, all with the same
+`podcast.id`. Hugo must link them as translations (same path, or the same
+`translationKey`).
+
+Only one of these pages carries podcast metadata. The others repeat `type` and
+`podcast.id` only:
+
+```yaml
+---
+title: Первые шаги
+type: podcast-episode
+podcast:
+  id: pilot
+---
+```
+
+The page with metadata also supplies the publication time, and its language is
+the primary language. It must be part of the build: a translation of a draft
+page fails. An episode may be translated even if the show is not. If no page of
+a show has metadata besides `id`, the page in the default language is primary. A
+show without a page in the default language needs one more field, for example
+`feedLanguage`.
+
+Translations do not create more episodes or media files. These languages are
+separate:
+
+| Language | Set by |
+|---|---|
+| Interface | The Hugo site language and the strings in `i18n`; see below |
+| Page | The language of the content file |
+| Feed | `feedLanguage` |
+| Spoken | `spokenLanguages` |
+| Transcript | `transcripts[].language` |
+
+The module has interface strings in English and Russian. Hugo falls back to the
+strings of the default content language only. If that is another language, copy
+the module's `i18n/en.toml` to `i18n/<language>.toml` in your site and translate
+it. The build fails if there are no strings. Strings in your site override those
+of the module.
+
+## People and multiple roles
+
+```yaml
+credits:
+  - person: ada
+    group: cast
+    roles: [host]
+  - person: ada
+    group: crew
+    roles: [composer, editor]
+```
+
+Every distinct combination of person, group and role is kept, in the written
+order. Exact repetitions are dropped. A missing person is an error.
+
+## Routes
+
+Hugo decides page addresses; the module checks them.
+
+- A leading `@` is part of the path: `content/@example-show/` is served at
+  `/@example-show/`.
+- Hugo lower-cases paths made from file names (`My-Show` becomes `/my-show/`)
+  unless you set `disablePathToLower`.
+- `url:` sets an address and keeps its letter case. Write it with a leading `/`;
+  it is placed below the base URL path.
+- A `url:` or alias without a file extension is a directory: `/a/b` and `/a/b/`
+  both write `a/b/index.html`. `/a/b.html` writes that file. With `uglyURLs`, an
+  alias `/a/b` writes `a/b.html`.
+- An alias keeps its letter case. A relative alias is resolved next to the page.
+
+## Route conflicts
+
+A build fails, naming both owners and the path, when:
+
+- two owners write the same file (`/x/` and `/x/index.html` are the same);
+- two paths differ only by letter case and at least one belongs to a podcast
+  page, feed or media file;
+- a path is a file for one owner and a directory for another.
+
+Owners are pages in every language and output format, aliases, files bundled
+with pages, static files, reserved feed paths and local media destinations.
+
+```
+output path "/my-show/index.html" is claimed by both an alias of content file old.md (en) and content file my-show/_index.md (en)
+```
+
+Do not put audio or video files in the bundle of a show or episode page. Hugo
+would publish them as they are, so this is an error.

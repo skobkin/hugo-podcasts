@@ -1,0 +1,127 @@
+package media
+
+import (
+	"errors"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+// PublicURL appends a raw path to a base URL and percent-encodes it once.
+//
+// A literal plus becomes %2B because S3-compatible services may decode a bare
+// plus in a URL path as a space.
+func PublicURL(base, rawPath string) string {
+	segments := strings.Split(rawPath, "/")
+	for i, s := range segments {
+		segments[i] = strings.ReplaceAll(url.PathEscape(s), "+", "%2B")
+	}
+	return strings.TrimSuffix(base, "/") + "/" + strings.Join(segments, "/")
+}
+
+// The checks below never repeat the offending value, because a rejected URL may
+// contain credentials.
+
+// CheckSiteBase validates the base URL of the site. Feeds and the inventory
+// need complete addresses, so a relative base is not enough.
+func CheckSiteBase(raw string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return errors.New("is not a valid URL")
+	case hasQueryOrFragment(raw):
+		return errors.New("must not contain a query or a fragment")
+	case u.Scheme != "http" && u.Scheme != "https", u.Hostname() == "":
+		return errors.New("must be an absolute http or https URL")
+	case u.User != nil:
+		return errors.New("must not contain a user name or password")
+	}
+	return nil
+}
+
+// CheckPublicBase validates the public HTTPS base URL of an S3 bucket.
+func CheckPublicBase(raw string) error {
+	if raw == "" {
+		return errors.New("a public base URL is required for assets in s3 mode")
+	}
+	u, err := parseURL(raw)
+	switch {
+	case err != nil:
+		return err
+	case u.Scheme != "https":
+		return errors.New("must use https")
+	case hasQueryOrFragment(raw):
+		return errors.New("must not contain a query or a fragment")
+	case strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.cloudflarestorage.com"):
+		return errors.New("is an R2 API endpoint, not a public address; use the bucket's custom domain")
+	}
+	return nil
+}
+
+func hasQueryOrFragment(raw string) bool { return strings.ContainsAny(raw, "?#") }
+
+// CheckLink validates an absolute HTTP(S) URL that is published as written.
+func CheckLink(raw string) error {
+	u, err := parseURL(raw)
+	if err != nil {
+		return err
+	}
+	for name := range u.Query() {
+		if signingParameters[strings.ToLower(name)] {
+			return errors.New("looks like a signed or credentialed URL, which must not be published")
+		}
+	}
+	return nil
+}
+
+var signingParameters = map[string]bool{
+	"x-amz-signature":      true,
+	"x-amz-credential":     true,
+	"x-amz-security-token": true,
+	"awsaccesskeyid":       true,
+	"signature":            true,
+	"x-goog-signature":     true,
+	"x-goog-credential":    true,
+	"sig":                  true,
+}
+
+var uriPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:.`)
+
+// CheckURI validates an identifier that need not be a web address.
+func CheckURI(raw string) error {
+	if scheme, _, _ := strings.Cut(strings.ToLower(raw), ":"); scheme == "http" || scheme == "https" {
+		return CheckLink(raw)
+	}
+	if err := checkEncoded(raw); err != nil {
+		return err
+	}
+	if !uriPattern.MatchString(raw) {
+		return errors.New("must be an absolute URI that starts with a scheme")
+	}
+	return nil
+}
+
+func checkEncoded(raw string) error {
+	for i := range len(raw) {
+		if c := raw[i]; c <= ' ' || c >= 0x7F || strings.IndexByte("\"<>\\^`{|}", c) >= 0 {
+			return errors.New("must already be percent-encoded: it contains a space, a non-ASCII character or another character that is not allowed in a URL")
+		}
+	}
+	return nil
+}
+
+func parseURL(raw string) (*url.URL, error) {
+	if err := checkEncoded(raw); err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return nil, errors.New("is not a valid URL")
+	case u.Scheme != "http" && u.Scheme != "https", u.Hostname() == "":
+		return nil, errors.New("must be an absolute http or https URL")
+	case u.User != nil:
+		return nil, errors.New("must not contain a user name or password")
+	}
+	return u, nil
+}

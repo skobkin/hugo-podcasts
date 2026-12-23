@@ -1,0 +1,6 @@
+{{- /*
+  Fingerprint of the settings and data that the build helper has resolved. The
+  profile is left out, because only the helper sets it. Context: site.
+*/ -}}
+{{- $settings := .Params.podcasts | default dict -}}
+{{- return (dict "license" $settings.license "media" $settings.media "data" hugo.Data.podcasts | jsonify | sha256) -}}
