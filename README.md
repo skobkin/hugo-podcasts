@@ -142,8 +142,9 @@ podcasts copy-media
 podcasts verify
 ```
 
-Here `podcasts` stands for the `go run` command above. Without
-`--cleanDestinationDir`, media files of an earlier run stay in `public`.
+Here `podcasts` stands for the `go run` command above. `--cleanDestinationDir` is
+required: without it, removed or renamed media of an earlier run stay public, and
+`verify` cannot always tell them from your own files.
 
 ## Documentation
 

@@ -178,6 +178,36 @@ func TestRebuildReusesMedia(t *testing.T) {
 	}
 }
 
+// A link shares its permissions with the previous file, which may come from a
+// build with another umask.
+func TestReuseKeepsNoOldPermissions(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	public := s.build()
+	name := filepath.Join(public, filepath.FromSlash(dawnText))
+	fresh := stat(t, name).Mode()
+	if err := os.Chmod(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := keep(t, name)
+	s.build()
+	if got := stat(t, name).Mode(); got != fresh {
+		t.Errorf("mode = %v, want %v as for a new file", got, fresh)
+	}
+	if got := stat(t, kept).Mode().Perm(); got != 0o600 {
+		t.Errorf("the previous file now has mode %v", got)
+	}
+}
+
+func TestFormatSize(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int64]string{999: "999 B", 1000: "1.0 kB", 999_949: "999.9 kB", 999_950: "1.0 MB", 5 << 30: "5.4 GB"} {
+		if got := formatSize(n); got != want {
+			t.Errorf("formatSize(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
 func TestNoStaleMedia(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
@@ -450,6 +480,11 @@ func TestLinkFailureFallsBackToCopy(t *testing.T) {
 	p, a := publicationOf(t, 4096)
 	// A previous site that has the file, on a file system without hard links.
 	p.previous = p.source
+	info, err := p.source.Stat(a.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.perm = info.Mode().Perm()
 	a.Destination = a.Source
 	linked := false
 	p.link = func(string) error {

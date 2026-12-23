@@ -33,6 +33,9 @@ const loopback = "127.0.0.1"
 // The server reads its data for as long as it runs, so it has its own directory,
 // which no other command changes.
 func Serve(o *Options, port int) error {
+	if port < 1 || port > 65535 { // the address is needed before the server runs
+		return fmt.Errorf("port %d is not between 1 and 65535", port)
+	}
 	o.Preview = true
 	if o.Environment == "" && os.Getenv("HUGO_ENVIRONMENT") == "" && os.Getenv("HUGO_ENV") == "" {
 		// The default of Hugo's server. Prepare must read the same configuration.

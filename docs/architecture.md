@@ -155,8 +155,11 @@ normalization.
   the inventory was made is not noticed until the next build. The published file
   still matches the inventory.
 - If `copy-media` is killed, it can leave an incomplete file in the output, which
-  the next `copy-media` and `verify` report. Render again with
-  `--cleanDestinationDir`. `build` does not have this problem.
+  the next `copy-media` and `verify` report. Delete that file and run it again.
+  `build` does not have this problem.
+- Some characters that are valid in a destination, such as `:` or `?`, are not
+  valid in Windows file names. Building a site with such local files there is
+  untested.
 - Media files are copied and hashed one after another.
 
 ## Add a field

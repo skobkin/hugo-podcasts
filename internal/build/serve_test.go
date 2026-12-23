@@ -523,3 +523,12 @@ func TestServeStops(t *testing.T) {
 		})
 	}
 }
+
+func TestServeRejectsPort(t *testing.T) {
+	t.Parallel()
+	for _, port := range []int{-1, 0, 65536} {
+		if err := Serve(&Options{Site: t.TempDir(), Hugo: "no-such-hugo", Log: io.Discard}, port); err == nil || !strings.Contains(err.Error(), "between 1 and 65535") {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+}

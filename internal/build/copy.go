@@ -24,6 +24,7 @@ type publication struct {
 	// files appear in output without copying it. Both are nil without reuse.
 	previous *os.Root
 	link     func(destination string) error
+	perm     fs.FileMode // of a new file, which depends on the umask
 
 	rerun    string // what to do if a source has changed
 	outdated string // what to do about an existing file, appended to the message
@@ -49,7 +50,12 @@ func (o *Options) publishBuilt(dir, public string) (map[string]string, error) {
 	if previous, err := profile.OpenRoot(publicDir); err == nil {
 		defer previous.Close()
 		next := path.Join(filepath.Base(dir), publicDir)
-		p.previous = previous
+		// Written by this run in the same way as the files of the site.
+		sample, err := os.Stat(filepath.Join(dir, inventoryFile))
+		if err != nil {
+			return nil, err
+		}
+		p.previous, p.perm = previous, sample.Mode().Perm()
 		p.link = func(destination string) error {
 			return profile.Link(path.Join(publicDir, destination), path.Join(next, destination))
 		}
@@ -73,7 +79,7 @@ func CopyMedia(o *Options, public string) error {
 	defer unlock()
 	return o.publish(&publication{
 		rerun:    "run prepare again",
-		outdated: `; render the site again with "hugo --cleanDestinationDir"`,
+		outdated: `; delete it, or render the site again with "hugo --cleanDestinationDir"`,
 	}, o.profileDir(), public)
 }
 
@@ -208,7 +214,8 @@ func (p *publication) publish(a inventory.Asset) error {
 }
 
 // reuse links the file of the previous site into the output. Equal sizes and
-// modification times prove nothing, so the bytes are read. It reports whether
+// modification times prove nothing, so the bytes are read. A link also has the
+// permissions of the old file, so they must be right already. It reports whether
 // the output now holds the asset; otherwise nothing is left at its destination.
 func (p *publication) reuse(a inventory.Asset) bool {
 	if p.previous == nil {
@@ -216,7 +223,7 @@ func (p *publication) reuse(a inventory.Asset) bool {
 	}
 	name := filepath.FromSlash(a.Destination)
 	info, err := p.previous.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != a.Size || p.link(a.Destination) != nil {
+	if err != nil || info.Mode() != p.perm || info.Size() != a.Size || p.link(a.Destination) != nil {
 		return false
 	}
 	if same, err := holds(p.output, name, a); err == nil && same {
@@ -254,7 +261,7 @@ func formatSize(n int64) string {
 		return fmt.Sprintf("%d B", n)
 	}
 	value, unit := float64(n)/1000, 0
-	for value >= 1000 && unit < 3 {
+	for value >= 999.95 && unit < 3 { // would be written as 1000.0
 		value, unit = value/1000, unit+1
 	}
 	return fmt.Sprintf("%.1f %s", value, []string{"kB", "MB", "GB", "TB"}[unit])
