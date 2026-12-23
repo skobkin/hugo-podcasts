@@ -30,7 +30,8 @@ func (b *Bucket) CheckCreateOnly(ctx context.Context, multipart bool) error {
 		return err
 	}
 
-	err = b.retryCheck(ctx, func() error { return b.put(ctx, o, []byte(markerText), sum) })
+	put := func() error { return b.put(ctx, o, []byte(markerText), sum) }
+	err = b.retryCheck(ctx, put)
 	switch {
 	case err == nil:
 		// It has just been created, or the service ignores the condition.
@@ -40,7 +41,7 @@ func (b *Bucket) CheckCreateOnly(ctx context.Context, multipart bool) error {
 		if state == Absent {
 			return fmt.Errorf("the check object %q was written but the bucket does not have it; no media was written", o.Key)
 		}
-		if err := b.mustRefuse(b.put(ctx, o, []byte(markerText), sum)); err != nil {
+		if err := b.mustRefuse(b.retryCheck(ctx, put)); err != nil {
 			return err
 		}
 	case !precondition(err):

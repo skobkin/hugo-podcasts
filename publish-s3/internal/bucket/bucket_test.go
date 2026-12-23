@@ -579,6 +579,25 @@ func TestCheckCreateOnly(t *testing.T) {
 	}
 }
 
+// Another publisher may check the same key at the same moment.
+func TestCheckCreateOnlyConcurrent(t *testing.T) {
+	for n, name := range []string{"first write", "second write"} {
+		t.Run(name, func(t *testing.T) {
+			s, b := start(t)
+			s.Hook = func(r *fakes3.Request, earlier int) fakes3.Fault {
+				if r.Op == "PutObject" && earlier == n {
+					return fakes3.Fault{Status: 409, Code: "ConditionalRequestConflict"}
+				}
+				return fakes3.Fault{}
+			}
+			if err := b.CheckCreateOnly(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
 func TestCheckCreateOnlyFails(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -684,6 +703,40 @@ func TestOpenFromEnvironment(t *testing.T) {
 	t.Setenv("AWS_REGION", "test")
 	if _, err := Open(ctx, Settings{Bucket: "media", PathStyle: true}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// With the bucket in the host name, requests could leave this machine in plain
+// text, through a proxy or a DNS server that knows no subdomains of localhost.
+func TestLocalhostPathStyle(t *testing.T) {
+	environment(t)
+	s := fakes3.New(t, "media")
+	endpoint := strings.Replace(s.URL(), "127.0.0.1", "localhost", 1)
+	if _, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: endpoint}); err != nil {
+		t.Error("settings", err)
+	}
+	t.Setenv("AWS_ENDPOINT_URL_S3", endpoint)
+	if _, err := Open(ctx, Settings{Bucket: "media", Region: "test"}); err != nil {
+		t.Error("environment", err)
+	}
+}
+
+// Without any credentials, the SDK asks the metadata service of a cloud machine,
+// which does not answer elsewhere. That must not look like slow credentials.
+func TestNoMetadataService(t *testing.T) {
+	environment(t)
+	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_EC2_METADATA_DISABLED"} {
+		os.Unsetenv(name)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close() // the connections stay in the backlog
+	t.Setenv("AWS_EC2_METADATA_SERVICE_ENDPOINT", "http://"+l.Addr().String())
+	_, err = Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: "http://127.0.0.1:1"})
+	if err == nil || !strings.Contains(err.Error(), "no usable AWS credentials") {
+		t.Error(err)
 	}
 }
 

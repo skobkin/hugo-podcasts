@@ -155,8 +155,10 @@ func configError(ctx context.Context, err error) error {
 	return errors.New("the AWS configuration is not valid; check the AWS_ environment variables, the profile and the files they name")
 }
 
-func credentialsError(ctx context.Context, err error) error {
-	switch cause := cancelled(ctx, err); cause {
+// credentialsError looks only at our own limit in ctx. The SDK has shorter ones,
+// for example for a metadata service that does not exist on this machine.
+func credentialsError(ctx context.Context) error {
+	switch cause := cancelled(ctx, nil); cause {
 	case nil:
 	case context.DeadlineExceeded:
 		return fmt.Errorf("getting the AWS credentials took too long: %w", cause)

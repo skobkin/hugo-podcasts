@@ -78,7 +78,10 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 		if s.Endpoint != "" {
 			o.BaseEndpoint = aws.String(s.Endpoint)
 		}
-		o.UsePathStyle = s.PathStyle
+		// An http endpoint is on this machine, but a subdomain of localhost may
+		// be resolved elsewhere or go through a proxy.
+		plain := o.BaseEndpoint != nil && strings.HasPrefix(strings.ToLower(*o.BaseEndpoint), "http:")
+		o.UsePathStyle = s.PathStyle || plain
 		o.Logger = logging.Nop{}
 		o.ClientLogMode = 0
 		// Some services reject the checksum trailers that the SDK adds by
@@ -110,12 +113,12 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 	}
 	// Once here, so that missing credentials give one clear message.
 	if cfg.Credentials == nil {
-		return nil, credentialsError(ctx, nil)
+		return nil, credentialsError(ctx)
 	}
 	limited, cancel := context.WithTimeout(ctx, credentialsTimeout)
 	defer cancel()
 	if _, err := cfg.Credentials.Retrieve(limited); err != nil {
-		return nil, credentialsError(ctx, err)
+		return nil, credentialsError(limited)
 	}
 
 	b := &Bucket{client: client, name: s.Bucket, checkKey: s.CheckKey}
