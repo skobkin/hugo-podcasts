@@ -1,0 +1,37 @@
+# Run "make setup" once; every other target works offline.
+
+HUGO_VERSION := v0.173.0
+HUGO := $(CURDIR)/.tools/bin/hugo
+PODCASTS := go run ./cmd/podcasts
+export GOFLAGS := -mod=readonly
+
+.PHONY: setup check fmt vet test example serve fixtures clean
+
+setup: ## Install the pinned Hugo into .tools/bin (needs network access)
+	GOBIN=$(CURDIR)/.tools/bin CGO_ENABLED=0 go install github.com/gohugoio/hugo@$(HUGO_VERSION)
+
+check: fmt vet test example ## Run every check
+
+fmt:
+	@files=$$(gofmt -l cmd internal); test -z "$$files" || { echo "gofmt needed:"; echo "$$files"; exit 1; }
+
+vet:
+	go vet ./...
+
+test: $(HUGO)
+	go test ./...
+
+example: $(HUGO) ## Build and verify the example site
+	$(PODCASTS) build --site exampleSite --hugo $(HUGO)
+
+serve: $(HUGO) ## Preview the example site, including drafts
+	$(PODCASTS) serve --site exampleSite --hugo $(HUGO)
+
+fixtures: ## Regenerate the synthetic media of the example site
+	go run ./internal/fixtures exampleSite/media
+
+clean:
+	rm -rf exampleSite/build
+
+$(HUGO):
+	@echo "Hugo $(HUGO_VERSION) is not installed; run: make setup" >&2; exit 1
