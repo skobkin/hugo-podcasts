@@ -1,6 +1,6 @@
 // Package bucket publishes verified files to an S3 bucket. It never replaces or
-// deletes an object, and its errors never repeat what the SDK or the service
-// said, because those texts may hold secrets.
+// deletes an object. Its errors and differences never repeat what the SDK or the
+// service said, because those texts may hold secrets.
 package bucket
 
 import (
@@ -19,6 +19,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/logging"
 )
 
@@ -47,16 +48,18 @@ type Settings struct {
 	CheckKey                 string
 }
 
-// Bucket is a bucket that Open has found.
+// Bucket is a bucket of a service.
 type Bucket struct {
 	client    *s3.Client
 	name      string
 	checkKey  string
+	found     bool // an answer has shown that the bucket is there
 	leftovers []string
 }
 
-// Open loads the SDK's standard configuration and checks that the bucket is
-// there.
+// Open loads the SDK's standard configuration. It makes no request to the bucket.
+// Credentials for objects only may not look up the bucket itself, so Stat finds
+// out whether it is there.
 func Open(ctx context.Context, s Settings) (*Bucket, error) {
 	if s.Bucket == "" {
 		return nil, errors.New("no bucket is named; set --bucket")
@@ -129,16 +132,6 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 	if b.checkKey == "" {
 		b.checkKey = defaultCheckKey
 	}
-	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &b.name}); err != nil {
-		e := translate(ctx, fmt.Sprintf("checking bucket %q", b.name), err)
-		switch e.status {
-		case http.StatusNotFound:
-			e.msg += "; check --bucket and --endpoint, this tool does not create buckets"
-		case http.StatusForbidden:
-			e.msg += "; the s3:ListBucket permission is needed"
-		}
-		return nil, e
-	}
 	return b, nil
 }
 
@@ -189,32 +182,76 @@ const (
 	Different
 )
 
+// find makes sure that the bucket is there, after a HEAD has not found key. The
+// answer to a HEAD has no body, so it is the same for a missing bucket or a wrong
+// endpoint. The answer to a GET names what is missing.
+func (b *Bucket) find(ctx context.Context, key string) error {
+	out, err := b.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &b.name, Key: &key})
+	if err == nil { // another publisher has just written it; a HEAD must confirm that
+		out.Body.Close()
+		return nil
+	}
+	if api, ok := errors.AsType[smithy.APIError](err); ok && api.ErrorCode() == "NoSuchKey" {
+		b.found = true
+		return nil
+	}
+	e := translate(ctx, fmt.Sprintf("looking for bucket %q", b.name), err)
+	switch {
+	case e.code == "NoSuchBucket":
+		e.msg += "; this tool does not create buckets"
+	case e.status == http.StatusNotFound:
+		e.msg += ", and the answer does not say whether the bucket exists; check --bucket and --endpoint"
+	case e.status == http.StatusForbidden:
+		e.msg += readHint
+	}
+	return e
+}
+
+// Without s3:ListBucket, AWS answers 403 for a missing object too.
+const readHint = "; check --bucket too; reading objects must be allowed, and on AWS S3 also s3:ListBucket, which tells a missing object from a forbidden one"
+
 // Stat compares the stored object with what we would write. The differences are
-// readable phrases.
+// readable phrases, which name the expected values only.
 func (b *Bucket) Stat(ctx context.Context, o Object) (State, []string, error) {
-	out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.name, Key: &o.Key})
+	in := &s3.HeadObjectInput{Bucket: &b.name, Key: &o.Key}
+	out, err := b.client.HeadObject(ctx, in)
+	if !b.found && httpStatus(err) == http.StatusNotFound {
+		if err := b.find(ctx, o.Key); err != nil {
+			return Absent, nil, err
+		}
+		out, err = b.client.HeadObject(ctx, in) // it may be there by now
+	}
 	if err != nil {
 		e := translate(ctx, fmt.Sprintf("looking up %q", o.Key), err)
 		switch e.status {
 		case http.StatusNotFound:
+			if !b.found {
+				return Absent, nil, fmt.Errorf("looking up %q failed: the service has the object for GET but not for HEAD; check --endpoint", o.Key)
+			}
 			return Absent, nil, nil
 		case http.StatusForbidden:
-			// Without this permission a missing object is "forbidden" too.
-			e.msg += "; the s3:ListBucket permission is needed to tell a missing object from a forbidden one"
+			e.msg += readHint
 		}
 		return Absent, nil, e
 	}
+	b.found = true
 
 	var diff []string
 	compare := func(name, got, want string) {
-		if got != want {
-			diff = append(diff, fmt.Sprintf("%s is %q instead of %q", name, got, want))
+		switch {
+		case got == want:
+		case want == "":
+			diff = append(diff, "it has a "+name+", but none is expected")
+		case got == "":
+			diff = append(diff, fmt.Sprintf("it has no %s, expected %q", name, want))
+		default:
+			diff = append(diff, fmt.Sprintf("its %s is not %q", name, want))
 		}
 	}
 	if out.ContentLength == nil {
 		diff = append(diff, "its size is unknown")
 	} else if *out.ContentLength != o.Size {
-		diff = append(diff, fmt.Sprintf("its size is %d bytes instead of %d", *out.ContentLength, o.Size))
+		diff = append(diff, fmt.Sprintf("its size is not %d bytes", o.Size))
 	}
 	digest, found := "", false
 	for name, value := range out.Metadata {

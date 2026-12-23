@@ -57,7 +57,8 @@ type s3env struct {
 	endpoint  string // of the server itself
 	publisher string
 	helper    string
-	client    *s3.Client
+	container string
+	client    *s3.Client // of the root user
 }
 
 func newS3Env(t *testing.T) *s3env {
@@ -70,6 +71,7 @@ func newS3Env(t *testing.T) *s3env {
 	suffix := make([]byte, 6)
 	rand.Read(suffix)
 	name := "publish-s3-test-" + hex.EncodeToString(suffix)
+	e.container = name
 	// Registered first, so that the container is removed even if "docker run"
 	// fails half way. The name is random, so nothing else can be hit.
 	t.Cleanup(func() {
@@ -78,9 +80,9 @@ func newS3Env(t *testing.T) *s3env {
 			t.Errorf("cannot remove the container %s: %v\n%s", name, err, out)
 		}
 	})
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--tmpfs", "/data",
+	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--tmpfs", "/data", "--tmpfs", "/iam",
 		"-e", "ROOT_ACCESS_KEY="+accessKey, "-e", "ROOT_SECRET_KEY="+secretKey,
-		"-p", "127.0.0.1::7070", serverImage, "posix", "/data").CombinedOutput(); err != nil {
+		"-p", "127.0.0.1::7070", serverImage, "--iam-dir", "/iam", "posix", "/data").CombinedOutput(); err != nil {
 		t.Fatalf("these tests need Docker: %v\n%s", err, out)
 	}
 	out, err := exec.Command("docker", "port", name, "7070/tcp").Output()
@@ -99,15 +101,42 @@ func newS3Env(t *testing.T) *s3env {
 			t.Fatalf("the S3 server does not answer: %v", err)
 		}
 	}
-	e.client = s3.New(s3.Options{
+	e.client = e.newClient(accessKey, secretKey)
+	return e
+}
+
+func (e *s3env) newClient(access, secret string) *s3.Client {
+	return s3.New(s3.Options{
 		BaseEndpoint: &e.endpoint, UsePathStyle: true, Region: "us-east-1",
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{AccessKeyID: accessKey, SecretAccessKey: secretKey}, nil
+			return aws.Credentials{AccessKeyID: access, SecretAccessKey: secret}, nil
 		}),
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	})
-	return e
+}
+
+// user is an account of the server without any permission of its own.
+type user struct {
+	access, secret string
+}
+
+func (u user) environment() []string {
+	return []string{"AWS_ACCESS_KEY_ID=" + u.access, "AWS_SECRET_ACCESS_KEY=" + u.secret}
+}
+
+// newUser creates a user with the admin tool inside the container. The keys
+// carry the secret marker, so they must not be printed either.
+func (e *s3env) newUser(t *testing.T, number string) user {
+	t.Helper()
+	u := user{"AK" + secretMarker + number, "sk-" + secretMarker + "-secret-" + number}
+	out, err := exec.Command("docker", "exec", e.container, "versitygw", "admin",
+		"--access", accessKey, "--secret", secretKey, "--endpoint-url", "http://127.0.0.1:7070",
+		"create-user", "--access", u.access, "--secret", u.secret, "--role", "user").CombinedOutput()
+	if err != nil {
+		t.Fatalf("create-user: %v\n%s", err, out)
+	}
+	return u
 }
 
 func goBuild(t *testing.T, dir, output, pkg string) {

@@ -79,6 +79,17 @@ func open(t *testing.T, s *fakes3.Server) *Bucket {
 	return b
 }
 
+// reach opens the bucket and makes the first request to it.
+func reach(st Settings) error {
+	b, err := Open(ctx, st)
+	if err != nil {
+		return err
+	}
+	o, _ := single()
+	_, _, err = b.Stat(ctx, o)
+	return err
+}
+
 func start(t *testing.T) (*fakes3.Server, *Bucket) {
 	t.Helper()
 	environment(t)
@@ -295,26 +306,31 @@ func TestStatDifferences(t *testing.T) {
 	}
 	b := open(t, s)
 	o, src := single()
+	const remote = "REMOTEMARKER"
 	for _, c := range []struct {
 		change func(*fakes3.Object)
 		want   string
 	}{
-		{func(f *fakes3.Object) { f.Body = append(f.Body, '!') }, "its size is 16 bytes instead of 15"},
+		{func(f *fakes3.Object) { f.Body = append(f.Body, '!') }, "its size is not 15 bytes"},
 		{func(f *fakes3.Object) {
 			f.Body = []byte("another episode")
 			f.Header.Set("X-Amz-Meta-Podcasts-Sha256", strings.Repeat("0", 64))
-		}, "podcasts-sha256 is"},
+		}, `its podcasts-sha256 is not "` + o.Digest},
 		{func(f *fakes3.Object) { f.Header.Del("X-Amz-Meta-Podcasts-Sha256") }, "it has no podcasts-sha256 metadata, so its contents cannot be verified"},
-		{func(f *fakes3.Object) { f.Header.Set("Content-Type", "audio/mp4") }, `Content-Type is "audio/mp4" instead of "audio/mpeg"`},
-		{func(f *fakes3.Object) { f.Header.Set("Cache-Control", "x") }, `Cache-Control is "x" instead of "public, max-age=86400"`},
-		{func(f *fakes3.Object) { f.Header.Set("Content-Encoding", "gzip") }, `Content-Encoding is "gzip" instead of ""`},
-		{func(f *fakes3.Object) { f.Header.Set("Content-Disposition", "attachment") }, `Content-Disposition is "attachment" instead of ""`},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Type", remote) }, `its Content-Type is not "audio/mpeg"`},
+		{func(f *fakes3.Object) { f.Header.Set("Cache-Control", remote) }, `its Cache-Control is not "public, max-age=86400"`},
+		{func(f *fakes3.Object) { f.Header.Del("Cache-Control") }, `it has no Cache-Control, expected "public, max-age=86400"`},
+		{func(f *fakes3.Object) { f.Header.Set("X-Amz-Meta-Podcasts-Sha256", remote) }, `its podcasts-sha256 is not "`},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Encoding", remote) }, "it has a Content-Encoding, but none is expected"},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Disposition", remote) }, "it has a Content-Disposition, but none is expected"},
 	} {
 		f := stored(o, bytes.Clone(src.data))
+		f.Header.Set("X-Amz-Meta-"+remote, remote) // no difference
 		c.change(&f)
 		s.Put(key, f)
 		state, diff, err := b.Stat(ctx, o)
-		if err != nil || state != Different || len(diff) != 1 || !strings.HasPrefix(diff[0], c.want) {
+		if err != nil || state != Different || len(diff) != 1 || !strings.HasPrefix(diff[0], c.want) ||
+			strings.Contains(strings.ToUpper(diff[0]), remote) {
 			t.Errorf("%q: %v %q %v", c.want, state, diff, err)
 		}
 	}
@@ -729,7 +745,7 @@ func TestRedirectNotFollowed(t *testing.T) {
 	defer target.Close()
 	for _, status := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		service := httptest.NewServer(http.RedirectHandler(target.URL, status))
-		_, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: service.URL, PathStyle: true})
+		err := reach(Settings{Bucket: "media", Region: "test", Endpoint: service.URL, PathStyle: true})
 		service.Close()
 		if err == nil || !strings.Contains(err.Error(), fmt.Sprint(status)) {
 			t.Errorf("status %d: %v", status, err)
@@ -745,7 +761,7 @@ func TestOpenFromEnvironment(t *testing.T) {
 	s := fakes3.New(t, "media")
 	t.Setenv("AWS_ENDPOINT_URL_S3", s.URL())
 	t.Setenv("AWS_REGION", "test")
-	if _, err := Open(ctx, Settings{Bucket: "media", PathStyle: true}); err != nil {
+	if err := reach(Settings{Bucket: "media", PathStyle: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -756,11 +772,11 @@ func TestLocalhostPathStyle(t *testing.T) {
 	environment(t)
 	s := fakes3.New(t, "media")
 	endpoint := strings.Replace(s.URL(), "127.0.0.1", "localhost", 1)
-	if _, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: endpoint}); err != nil {
+	if err := reach(Settings{Bucket: "media", Region: "test", Endpoint: endpoint}); err != nil {
 		t.Error("settings", err)
 	}
 	t.Setenv("AWS_ENDPOINT_URL_S3", endpoint)
-	if _, err := Open(ctx, Settings{Bucket: "media", Region: "test"}); err != nil {
+	if err := reach(Settings{Bucket: "media", Region: "test"}); err != nil {
 		t.Error("environment", err)
 	}
 }
@@ -788,20 +804,24 @@ func TestOpenFails(t *testing.T) {
 	const marker = "SECRETMARKER"
 	environment(t)
 	s := fakes3.New(t, "media")
-	var status atomic.Int32 // of HeadBucket, if not 0
+	var status atomic.Int32 // of every request, if not 0
 	s.Hook = func(*fakes3.Request, int) fakes3.Fault { return fakes3.Fault{Status: int(status.Load())} }
 	check := func(t *testing.T, st Settings, want string) {
 		t.Helper()
-		_, err := Open(ctx, st)
+		err := reach(st)
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), marker) {
 			t.Errorf("want %q: %v", want, err)
 		}
 	}
 	other := settings(s)
 	other.Bucket = "absent"
+	check(t, other, "NoSuchBucket")
 	check(t, other, "does not create buckets")
+	status.Store(404) // like any web server
+	check(t, settings(s), "does not say whether the bucket exists")
 	status.Store(403)
 	check(t, settings(s), "s3:ListBucket")
+	check(t, settings(s), "check --bucket")
 	status.Store(301)
 	check(t, settings(s), "wrong region or endpoint")
 	status.Store(0)
@@ -984,11 +1004,14 @@ func TestSuccessIsChecked(t *testing.T) {
 			t.Run(name+"/"+shape, func(t *testing.T) {
 				s, b := start(t)
 				o, src := make()
-				s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
-					if r.Op == "HeadObject" {
+				s.Hook = func(r *fakes3.Request, n int) fakes3.Fault {
+					if r.Op == "HeadObject" && n >= 2 { // after the first lookup, which sends two
 						return tc.change(s, o, src.data)
 					}
 					return fakes3.Fault{}
+				}
+				if state, _, err := b.Stat(ctx, o); state != Absent || err != nil {
+					t.Fatal(state, err)
 				}
 				present, err := b.Create(ctx, o, src)
 				if present || err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -1029,5 +1052,104 @@ func TestCancelledWriteIsResolved(t *testing.T) {
 			}
 			clean(t, s, b)
 		})
+	}
+}
+
+// Credentials for the objects of one bucket may not look up the bucket itself.
+func TestObjectPermissionsOnly(t *testing.T) {
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			s, b := start(t)
+			s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+				if r.Key == "" {
+					return fakes3.Fault{Status: 403, Code: "AccessDenied"}
+				}
+				return fakes3.Fault{}
+			}
+			o, src := shape.make()
+			for range 2 {
+				if state, _, err := b.Stat(ctx, o); state != Absent || err != nil {
+					t.Fatal(state, err)
+				}
+			}
+			if n := count(s, "GetObject"); n != 1 {
+				t.Errorf("%d GET requests, want one for the whole run", n)
+			}
+			if s.Writes() != 0 {
+				t.Error("a lookup wrote something")
+			}
+			if err := b.CheckCreateOnly(ctx, src.Parts() > 1); err != nil {
+				t.Fatal(err)
+			}
+			if present, err := b.Create(ctx, o, src); present || err != nil {
+				t.Fatal(present, err)
+			}
+			if n := count(s, "HeadBucket"); n != 0 {
+				t.Errorf("%d requests for the bucket itself", n)
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
+// Only an explicit answer proves that an object is absent.
+func TestUnclearAbsence(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		head, get fakes3.Fault
+		want      string
+	}{
+		{"forbidden HEAD", fakes3.Fault{Status: 403}, fakes3.Fault{}, "s3:ListBucket"},
+		{"forbidden GET", fakes3.Fault{}, fakes3.Fault{Status: 403, Code: "AccessDenied"}, "s3:ListBucket"},
+		{"unauthorized", fakes3.Fault{Status: 401}, fakes3.Fault{}, "check the credentials"},
+		{"missing bucket", fakes3.Fault{Status: 404}, fakes3.Fault{Status: 404, Code: "NoSuchBucket"}, "does not create buckets"},
+		{"unknown code", fakes3.Fault{Status: 404}, fakes3.Fault{Status: 404, Code: "REMOTEMARKER", Message: "REMOTEMARKER"}, "does not say"},
+		{"server error", fakes3.Fault{}, fakes3.Fault{Status: 500, Code: "InternalError"}, "InternalError"},
+		{"lost connection", fakes3.Fault{}, fakes3.Fault{DropBefore: true}, "the connection failed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, b := start(t)
+			s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+				switch r.Op {
+				case "HeadObject":
+					return c.head
+				case "GetObject":
+					return c.get
+				}
+				return fakes3.Fault{}
+			}
+			o, _ := single()
+			_, _, err := b.Stat(ctx, o)
+			if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "REMOTEMARKER") {
+				t.Error(err)
+			}
+			if err := b.CheckCreateOnly(ctx, true); err == nil || s.Writes() != 0 {
+				t.Errorf("%d writes, %v", s.Writes(), err)
+			}
+		})
+	}
+}
+
+// Such a server may answer any GET with a page.
+func TestContradictingAnswers(t *testing.T) {
+	environment(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	if err := reach(Settings{Bucket: "media", Region: "test", Endpoint: server.URL}); err == nil || !strings.Contains(err.Error(), "--endpoint") {
+		t.Error(err)
+	}
+}
+
+// Another publisher writes the object between the two requests of a lookup.
+func TestAppearsDuringLookup(t *testing.T) {
+	s, b := start(t)
+	o, src := single()
+	s.Hook = first("GetObject", fakes3.Fault{Before: func() { s.Put(key, stored(o, src.data)) }})
+	if state, diff, err := b.Stat(ctx, o); state != Same || err != nil {
+		t.Error(state, diff, err)
 	}
 }

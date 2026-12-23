@@ -5,6 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
@@ -54,6 +58,8 @@ func TestS3(t *testing.T) {
 		"interrupted":                  testInterrupted,
 		"unreachable server":           testUnreachable,
 		"wrong secret":                 testWrongSecret,
+		"restricted credentials":       testRestricted,
+		"missing bucket":               testMissingBucket,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -354,7 +360,15 @@ func testExisting(t *testing.T, e *s3env) {
 	b.put(bytesKey, other, "audio/mpeg", stableCache, meta(digest(other)))
 	b.put(bareKey, source(bareKey), "audio/mpeg", stableCache, nil)
 	b.put(cacheKey, source(cacheKey), "audio/mpeg", "no-cache", meta(remote[cacheKey].Digest))
-	b.put(typeKey, source(typeKey), "application/octet-stream", stableCache, meta(remote[typeKey].Digest))
+	// Whatever another writer put into the headers and metadata stays private.
+	if _, err := e.client.PutObject(context.Background(), &s3.PutObjectInput{
+		Bucket: &b.name, Key: new(typeKey), Body: bytes.NewReader(append(source(typeKey), 0)),
+		ContentType: new("text/" + privateText), CacheControl: new("ext=" + privateText),
+		ContentEncoding: new(privateText), ContentDisposition: new("attachment; filename=" + privateText),
+		Metadata: map[string]string{digestName: privateText, privateText: privateText},
+	}); err != nil {
+		t.Fatalf("PutObject %q: %v", typeKey, err)
+	}
 	if len(remote) <= 4 {
 		t.Fatalf("want a fifth, absent object; the site has %d", len(remote))
 	}
@@ -362,12 +376,27 @@ func testExisting(t *testing.T, e *s3env) {
 	for _, key := range b.keys() {
 		before[key] = b.get(key)
 	}
+	// The server keeps the markers, so the publisher gets to see them.
+	marked := before[typeKey]
+	for _, value := range []string{marked.contentType, marked.cacheControl, marked.encoding, marked.disposition,
+		marked.metadata[digestName], marked.metadata[strings.ToLower(privateText)]} {
+		if !strings.Contains(value, privateText) {
+			t.Fatalf("the server did not keep a marker: %q, metadata %v", value, marked.metadata)
+		}
+	}
 
 	p := e.newProxy(t)
 	g := e.target(b, p.url, "--site", s.dir)
 	time.Sleep(1100 * time.Millisecond)
 	for _, command := range []string{"compare", "upload"} {
-		g.expect(t, command, 1, bytesKey, bareKey, cacheKey, typeKey)
+		r := g.expect(t, command, 1, bytesKey, bareKey, cacheKey, typeKey,
+			"its size is not ", "it has no podcasts-sha256 metadata", "its podcasts-sha256 is not ",
+			`its Content-Type is not "audio/mpeg"`, "its Cache-Control is not ",
+			"it has a Content-Encoding, but none is expected", "it has a Content-Disposition, but none is expected")
+		// Metadata names arrive in lower case, which wait does not look for.
+		if strings.Contains(strings.ToLower(r.all()), strings.ToLower(privateText)) {
+			t.Errorf("the output repeats what the server said: %s", r)
+		}
 	}
 	if w := writes(p.take()); len(w) > 0 {
 		t.Errorf("writes despite conflicts: %q", w)
@@ -378,7 +407,8 @@ func testExisting(t *testing.T, e *s3env) {
 	for key, o := range before {
 		now := b.get(key)
 		if now.stamp != o.stamp || now.etag != o.etag || !bytes.Equal(now.body, o.body) ||
-			now.cacheControl != o.cacheControl || now.contentType != o.contentType || !maps.Equal(now.metadata, o.metadata) {
+			now.cacheControl != o.cacheControl || now.contentType != o.contentType || !maps.Equal(now.metadata, o.metadata) ||
+			now.encoding != o.encoding || now.disposition != o.disposition {
 			t.Errorf("%q was changed", key)
 		}
 	}
@@ -726,5 +756,90 @@ func testWrongSecret(t *testing.T, e *s3env) {
 	}
 	if keys := b.keys(); len(keys) > 0 {
 		t.Errorf("keys: %q", keys)
+	}
+}
+
+// testRestricted publishes with credentials that may only touch objects, as
+// recommended for R2 and possible on AWS. versitygw 1.12.0 answers such a user
+// 403 for HeadBucket, but 404 for a missing object, although the policy does not
+// grant s3:ListBucket. AWS answers 403 there, which only the unit tests cover.
+func testRestricted(t *testing.T, e *s3env) {
+	const small, big = "restricted/small.mp3", "restricted/big.mp3"
+	writer, stranger := e.newUser(t, "0002"), e.newUser(t, "0003")
+	b := e.newBucket(t)
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["` + writer.access + `"]},` +
+		`"Action":["s3:GetObject","s3:PutObject","s3:AbortMultipartUpload"],"Resource":["arn:aws:s3:::` + b.name + `/*"]}]}`
+	if _, err := e.client.PutBucketPolicy(context.Background(), &s3.PutBucketPolicyInput{Bucket: &b.name, Policy: &policy}); err != nil {
+		t.Fatalf("PutBucketPolicy: %v", err)
+	}
+	// Without this the test would prove nothing.
+	_, err := e.newClient(writer.access, writer.secret).HeadBucket(context.Background(), &s3.HeadBucketInput{Bucket: &b.name})
+	if response, ok := errors.AsType[*awshttp.ResponseError](err); !ok || response.HTTPStatusCode() != http.StatusForbidden {
+		t.Fatalf("HeadBucket of the restricted user: %v, want 403", err)
+	}
+
+	p := e.newProxy(t)
+	files := map[string][]byte{small: randomBytes(small, 4<<10), big: randomBytes(big, 11*mib)}
+	g := e.target(b, p.url, makeInventory(t, files).source()...)
+	g.extra = []string{"--part-size", "5"}
+	run := func(u user, g target, command string, code int, texts ...string) {
+		t.Helper()
+		e.start(t, u.environment(), g.args(command)...).wait(90*time.Second).require(t, code, texts...)
+	}
+
+	for _, command := range []string{"compare", "upload"} {
+		run(stranger, g, command, 1, "access denied")
+	}
+	run(writer, g, "compare", 3)
+	if w := writes(p.take()); len(w) > 0 {
+		t.Errorf("writes without permission or by compare: %q", w)
+	}
+	if keys := b.keys(); len(keys) > 0 {
+		t.Fatalf("keys: %q", keys)
+	}
+
+	run(writer, g, "upload", 0)
+	for key, body := range files {
+		checkStored(t, b, key, body)
+	}
+	if uploads := b.uploads(); len(uploads) > 0 {
+		t.Errorf("unfinished uploads: %q", uploads)
+	}
+	// Nothing was asked about the bucket itself.
+	for _, r := range p.take() {
+		if _, rest, _ := strings.Cut(r, " /"+b.name); !strings.HasPrefix(rest, "/") {
+			t.Errorf("a request to the bucket: %q", r)
+		}
+	}
+	run(writer, g, "upload", 0, "Unchanged: 2")
+	run(writer, g, "compare", 0)
+	if w := writes(p.take()); len(w) > 0 {
+		t.Errorf("writes for objects that are there: %q", w)
+	}
+
+	other := e.target(b, p.url, makeInventory(t, map[string][]byte{small: []byte("other")}).source()...)
+	before := b.get(small)
+	for _, command := range []string{"compare", "upload"} {
+		run(writer, other, command, 1, "conflict", small)
+	}
+	if w := writes(p.take()); len(w) > 0 {
+		t.Errorf("writes despite a conflict: %q", w)
+	}
+	if now := b.get(small); now.etag != before.etag || !bytes.Equal(now.body, files[small]) {
+		t.Errorf("%q was changed", small)
+	}
+}
+
+func testMissingBucket(t *testing.T, e *s3env) {
+	p := e.newProxy(t)
+	source := makeInventory(t, map[string][]byte{"none/a.mp3": []byte("x")}).source()
+	suffix := make([]byte, 6)
+	rand.Read(suffix)
+	g := e.target(&bucket{name: "missing-" + hex.EncodeToString(suffix)}, p.url, source...)
+	for _, command := range []string{"compare", "upload"} {
+		g.expect(t, command, 1, "NoSuchBucket", "does not create buckets")
+	}
+	if w := writes(p.take()); len(w) > 0 {
+		t.Errorf("writes to a missing bucket: %q", w)
 	}
 }

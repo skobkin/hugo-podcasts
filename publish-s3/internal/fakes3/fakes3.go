@@ -167,11 +167,11 @@ func (s *Server) ResetRequests() {
 	s.requests = nil
 }
 
-// Writes counts the requests that are not a HEAD.
+// Writes counts the requests that are neither HEAD nor GET.
 func (s *Server) Writes() int {
 	n := 0
 	for _, r := range s.Requests() {
-		if r.Op != "HeadBucket" && r.Op != "HeadObject" {
+		if r.Op != "HeadBucket" && r.Op != "HeadObject" && r.Op != "GetObject" {
 			n++
 		}
 	}
@@ -206,6 +206,8 @@ func classify(method, key string, q url.Values, h http.Header) string {
 	case key == "":
 	case method == http.MethodHead && params == "":
 		return "HeadObject"
+	case method == http.MethodGet && params == "":
+		return "GetObject"
 	case method == http.MethodPut && params == "":
 		return "PutObject"
 	case method == http.MethodPut && params == "partNumber&uploadId":
@@ -340,10 +342,10 @@ func (s *Server) handle(op, bucket, key string, q url.Values, h http.Header, bod
 	switch op {
 	case "HeadBucket":
 		return response{status: 200}
-	case "HeadObject":
+	case "HeadObject", "GetObject":
 		o, ok := s.objects[key]
 		if !ok {
-			return response{status: 404}
+			return errorResponse(404, "NoSuchKey", "The key does not exist") // serve drops the body for HEAD
 		}
 		header := o.Header.Clone()
 		if header.Get("Content-Type") == "" {
@@ -351,7 +353,7 @@ func (s *Server) handle(op, bucket, key string, q url.Values, h http.Header, bod
 		}
 		header.Set("Content-Length", strconv.Itoa(len(o.Body)))
 		header.Set("ETag", etag(o.Body))
-		return response{status: 200, header: header}
+		return response{status: 200, header: header, body: o.Body}
 	case "PutObject":
 		return s.commit(key, h, h, body, etag(body))
 	case "CreateMultipartUpload":

@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,7 +29,7 @@ const (
 )
 
 // secrets must never be printed.
-var secrets = []string{"AKIDSYNTHETIC", "synthetic-secret", "synthetic-session-token", "private-query", "server-private-message"}
+var secrets = []string{"AKIDSYNTHETIC", "synthetic-secret", "synthetic-session-token", "private-query", "server-private-message", "REMOTEMARKER"}
 
 // fixture is a built site and a fake service.
 type fixture struct {
@@ -121,7 +126,7 @@ func (f *fixture) invoke(ctx context.Context, args ...string) result {
 	r := result{code: run(ctx, args, &stdout, &stderr)}
 	r.stdout, r.stderr = stdout.String(), stderr.String()
 	for _, secret := range append(slices.Clone(secrets), f.server.URL()) {
-		if strings.Contains(r.stdout+r.stderr, secret) {
+		if strings.Contains(strings.ToLower(r.stdout+r.stderr), strings.ToLower(secret)) {
 			f.t.Errorf("the output contains %q:\n%s%s", secret, r.stdout, r.stderr)
 		}
 	}
@@ -456,4 +461,108 @@ func TestServiceIgnoringConditionsOfMultipartUploads(t *testing.T) {
 	}
 	f.expect(f.run("upload"), 1, "cannot protect existing objects", `not uploaded "a.mp3"`, `not uploaded "b.mp3"`)
 	f.absent("a.mp3", "b.mp3")
+}
+
+// foreign is an object whose every header and metadata value is private.
+func foreign() fakes3.Object {
+	header := http.Header{}
+	for _, name := range []string{"Content-Type", "Cache-Control", "Content-Encoding", "Content-Disposition",
+		"X-Amz-Meta-Podcasts-Sha256", "X-Amz-Meta-Remotemarker", "X-Other"} {
+		header.Set(name, "REMOTEMARKER/"+name)
+	}
+	return fakes3.Object{Body: []byte("REMOTEMARKER"), Header: header}
+}
+
+// Every report of a difference must name the fields and hide the remote values,
+// which invoke checks.
+func TestRemoteValuesStayPrivate(t *testing.T) {
+	fields := []string{"its size is not", "its podcasts-sha256 is not", "its Content-Type is not", "its Cache-Control is not",
+		"it has a Content-Encoding", "it has a Content-Disposition"}
+	replace := func(f *fixture, op, key string, after bool) {
+		f.server.Hook = func(r *fakes3.Request, n int) fakes3.Fault {
+			// after: when the written object is looked at.
+			if r.Op != op || r.Key != key || after && len(f.stored()) == 0 {
+				return fakes3.Fault{}
+			}
+			return fakes3.Fault{Before: func() { f.server.Put(key, foreign()) }}
+		}
+	}
+	for name, tc := range map[string]struct {
+		data  []byte
+		setup func(*fixture)
+		text  string
+	}{
+		"comparison":         {[]byte("first"), func(f *fixture) { f.server.Put("a.mp3", foreign()) }, `conflict "a.mp3"`},
+		"lost race":          {[]byte("first"), func(f *fixture) { replace(f, "PutObject", "a.mp3", false) }, `conflict "a.mp3"`},
+		"lost race, large":   {large(), func(f *fixture) { replace(f, "CompleteMultipartUpload", "a.mp3", false) }, `conflict "a.mp3"`},
+		"after the upload":   {[]byte("first"), func(f *fixture) { replace(f, "HeadObject", "a.mp3", true) }, "in another way than it was sent"},
+		"check object":       {[]byte("first"), func(f *fixture) { f.server.Put(checkKey, foreign()) }, "is not the check object"},
+		"check object, race": {[]byte("first"), func(f *fixture) { replace(f, "PutObject", checkKey, false) }, "is not the check object"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.add("a.mp3", inventory.S3, tc.data)
+			tc.setup(f)
+			if name == "comparison" {
+				f.expect(f.run("compare"), 1, append(fields, tc.text)...)
+			}
+			f.expect(f.run("upload"), 1, append(fields, tc.text)...)
+		})
+	}
+}
+
+// Without a lookup of the bucket, every object of a missing one looks absent.
+func TestMissingBucket(t *testing.T) {
+	f := newFixture(t)
+	f.add("a.mp3", inventory.S3, []byte("first"))
+	for _, command := range []string{"compare", "upload"} {
+		f.expect(f.run(command, "--bucket", "absent"), 1, "NoSuchBucket", "does not create buckets", "Not ready")
+	}
+	if n := f.server.Writes(); n != 0 {
+		t.Errorf("%d writes", n)
+	}
+}
+
+// TestMain can also be the program itself, with the real standard streams.
+func TestMain(m *testing.M) {
+	if os.Getenv("PUBLISH_S3_MAIN") == "1" {
+		main()
+	}
+	os.Exit(m.Run())
+}
+
+// A broken service sends more bytes than the answer has. Go's HTTP client logs
+// them to the standard error.
+func TestStrayBytesStayPrivate(t *testing.T) {
+	f := newFixture(t)
+	for i := range 20 { // it depends on timing
+		f.add(fmt.Sprintf("%d.mp3", i), inventory.S3, []byte("first"))
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+					return
+				}
+				io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nREMOTEMARKER")
+			}()
+		}
+	}()
+	cmd := exec.Command(os.Args[0], "compare", "--site", f.site, "--bucket", testBucket, "--region", "us-east-1",
+		"--endpoint", "http://"+l.Addr().String())
+	cmd.Env = append(os.Environ(), "PUBLISH_S3_MAIN=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "conflict") || strings.Contains(string(out), "REMOTEMARKER") {
+		t.Errorf("%v\n%s", err, out)
+	}
 }

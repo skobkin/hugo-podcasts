@@ -53,6 +53,7 @@ var hints = map[string]string{
 	"ServiceUnavailable":           "the service is busy; run the command again later",
 	"SignatureDoesNotMatch":        "check the secret access key, --region and --endpoint",
 	"SlowDown":                     "the service asks to slow down; run the command again later",
+	"Unauthorized":                 "check the credentials and --endpoint",
 	"XAmzContentSHA256Mismatch":    "the data was damaged on the way; run the command again",
 }
 
@@ -61,6 +62,7 @@ var statusHints = map[int]string{
 	307: "wrong region or endpoint; check --region and --endpoint",
 	308: "wrong region or endpoint; check --region and --endpoint",
 	400: "check --region, --endpoint and the credentials",
+	401: "check the credentials and --endpoint",
 	403: "access denied; check the credentials and their permissions",
 	404: "not found",
 	409: "another write was in progress",
