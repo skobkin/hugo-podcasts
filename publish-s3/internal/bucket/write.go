@@ -95,10 +95,23 @@ func (b *Bucket) Create(ctx context.Context, o Object, src Source) (present bool
 
 // refused reports whether the condition of a write did not hold, or could not be
 // checked because of another write.
-func refused(err error) bool {
+func refused(err error) bool { return precondition(err) || concurrent(err) }
+
+// precondition reports whether the key was taken.
+func precondition(err error) bool {
+	return failedWith(err, http.StatusPreconditionFailed, "PreconditionFailed")
+}
+
+// concurrent reports whether another write got in the way.
+func concurrent(err error) bool {
+	return failedWith(err, http.StatusConflict, "ConditionalRequestConflict")
+}
+
+// failedWith looks at the code too, because the completion of a multipart upload
+// may report an error in a response with status 200.
+func failedWith(err error, status int, code string) bool {
 	e, ok := errors.AsType[*opError](err)
-	return ok && (e.status == http.StatusPreconditionFailed || e.status == http.StatusConflict ||
-		e.code == "PreconditionFailed" || e.code == "ConditionalRequestConflict")
+	return ok && (e.status == status || e.code == code)
 }
 
 func pause(ctx context.Context, attempt int) error {

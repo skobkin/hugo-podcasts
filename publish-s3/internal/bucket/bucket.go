@@ -26,13 +26,16 @@ const (
 	digestName      = "podcasts-sha256"
 	defaultCheckKey = ".hugo-podcasts/write-check"
 	maxAttempts     = 5 // of one request
+	// The first pause is up to this long, and each further one up to twice as
+	// long. The SDK's default of 50 ms would not outlast a short network failure.
+	retryDelay = time.Second
 
 	credentialsTimeout = 2 * time.Minute // they may come from another service
 )
 
 // Variables so that tests do not have to wait.
 var (
-	retryBackoff retry.BackoffDelayer // of the SDK; nil means its default
+	retryBackoff retry.BackoffDelayer // of the SDK; nil means exponential, from retryDelay
 	restartPause = time.Second        // before an object is started again
 )
 
@@ -91,6 +94,7 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 		o.RetryMaxAttempts = 0
 		o.Retryer = retry.NewStandard(func(r *retry.StandardOptions) {
 			r.MaxAttempts = maxAttempts
+			r.BaseDelay = retryDelay
 			r.Backoff = retryBackoff
 		})
 		// Certificates from AWS_CA_BUNDLE are in the transport.

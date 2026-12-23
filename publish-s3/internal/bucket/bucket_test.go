@@ -419,6 +419,25 @@ func TestBoundedRetries(t *testing.T) {
 	}
 }
 
+// The pauses must outlast a short network failure.
+func TestRetryDelay(t *testing.T) {
+	old := retryBackoff
+	retryBackoff = nil
+	t.Cleanup(func() { retryBackoff = old })
+	_, b := start(t)
+	var longest time.Duration
+	for range 100 { // the pauses are random
+		d, err := b.client.Options().Retryer.RetryDelay(maxAttempts-1, io.ErrUnexpectedEOF)
+		if err != nil {
+			t.Fatal(err)
+		}
+		longest = max(longest, d)
+	}
+	if longest < 2*time.Second || longest > ownTimeout/2 {
+		t.Errorf("the longest last pause is %v", longest)
+	}
+}
+
 func TestSourceFails(t *testing.T) {
 	changed := errors.New("the file changed")
 	t.Run("second part", func(t *testing.T) {
@@ -592,6 +611,31 @@ func TestCheckCreateOnlyConcurrent(t *testing.T) {
 			}
 			if err := b.CheckCreateOnly(ctx, false); err != nil {
 				t.Fatal(err)
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
+// The completion of a multipart upload may report an error with status 200.
+func TestCheckCreateOnlyErrorIn200(t *testing.T) {
+	for code, attempts := range map[string]int{
+		"PreconditionFailed":         maxAttempts,     // a refusal, as wanted
+		"ConditionalRequestConflict": maxAttempts + 1, // then a new upload is refused with 412
+	} {
+		t.Run(code, func(t *testing.T) {
+			s, b := start(t)
+			s.Hook = func(r *fakes3.Request, n int) fakes3.Fault {
+				if r.Op == "CompleteMultipartUpload" && n < maxAttempts {
+					return fakes3.Fault{Status: 200, Code: code}
+				}
+				return fakes3.Fault{}
+			}
+			if err := b.CheckCreateOnly(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			if n := count(s, "CompleteMultipartUpload"); n != attempts {
+				t.Errorf("%d completions, want %d", n, attempts)
 			}
 			clean(t, s, b)
 		})

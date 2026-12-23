@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -98,7 +97,7 @@ func (b *Bucket) checkMarker(ctx context.Context, o Object) (State, error) {
 func (b *Bucket) retryCheck(ctx context.Context, write func() error) error {
 	for attempt := 1; ; attempt++ {
 		err := write()
-		if httpStatus(err) != http.StatusConflict || attempt == starts {
+		if !concurrent(err) || attempt == starts {
 			return err
 		}
 		if err := pause(ctx, attempt); err != nil {
@@ -116,8 +115,4 @@ func (b *Bucket) mustRefuse(err error) error {
 		return nil
 	}
 	return fmt.Errorf("cannot check create-only writes: %w", err)
-}
-
-func precondition(err error) bool {
-	return httpStatus(err) == http.StatusPreconditionFailed
 }
