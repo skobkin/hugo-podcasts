@@ -33,15 +33,6 @@
       {{- range .Resources -}}
         {{- $resources = $resources | append (dict "name" .Name "type" .ResourceType) -}}
       {{- end -}}
-      {{- /* The name of a renamed resource does not tell its output path. */ -}}
-      {{- $renames := false -}}
-      {{- with .Params.resources -}}
-        {{- if reflect.IsSlice . -}}
-          {{- range . -}}
-            {{- if reflect.IsMap . }}{{ if .name }}{{ $renames = true }}{{ end }}{{ end -}}
-          {{- end -}}
-        {{- end -}}
-      {{- end -}}
       {{- $pages = $pages | append (dict
         "path" .Path
         "file" $file
@@ -55,7 +46,6 @@
         "outputs" $outputs
         "aliases" .Aliases
         "resources" $resources
-        "renamesResources" $renames
         "podcast" .Params.podcast
       ) -}}
     {{- end -}}

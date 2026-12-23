@@ -72,7 +72,7 @@ without a user name, password or signature query parameter.
 | `media.s3.publicBaseURL` | URL | if any asset is `s3` | none | Public HTTPS base URL. |
 | `media.s3.prefix` | path | no | empty | Prefix of object keys. |
 
-Do not set `profile`; the helper does. The settings must be the same for all
+Do not set `profile` or `dataDir`; the helper does. The settings must be the same for all
 languages, so do not put them below `languages`.
 
 ```toml
@@ -331,7 +331,15 @@ podcast:
 
 The page with metadata also supplies the publication time, and its language is
 the primary language. It must be part of the build: a translation of a draft
-page fails. An episode may be translated even if the show is not. If no page of
+page fails. An episode may be translated even if the show is not: it then
+belongs to the nearest show section in another language. If several shows are
+possible, the show of the episode's translation is taken. If that does not
+decide either, the build fails; translate the `_index.md` of the show.
+
+Different shows may use the same path in different languages. Give their pages
+different `translationKey` values.
+
+If no page of
 a show has metadata besides `id`, the page in the default language is primary. A
 show without a page in the default language needs one more field, for example
 `feedLanguage`.
@@ -385,15 +393,20 @@ Hugo decides page addresses; the module checks them.
 
 ## Route conflicts
 
-A build fails, naming both owners and the path, when:
+A build fails and names the path when:
 
 - two owners write the same file (`/x/` and `/x/index.html` are the same);
-- two paths differ only by letter case and at least one belongs to a podcast
-  page, feed or media file;
+- two paths differ only by letter case or Unicode form, and at least one belongs
+  to a podcast page, feed or media file;
 - a path is a file for one owner and a directory for another.
 
 Owners are pages in every language and output format, aliases, files bundled
-with pages, static files, reserved feed paths and local media destinations.
+with pages, static files, reserved feed paths and local media destinations. The
+message names both owners. Conflicts of bundled files and processed resources are
+only visible in the rendered site, so `build` finds them, but `prepare` and
+`serve` do not, and the message names only the other owner. The same applies to a
+static file that Hugo also generates, such as `static/404.html` in a site with a
+404 template, or `static/robots.txt` with `enableRobotsTXT`.
 
 ```
 output path "/my-show/index.html" is claimed by both an alias of content file old.md (en) and content file my-show/_index.md (en)

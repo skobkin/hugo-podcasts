@@ -3,6 +3,7 @@ package content
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"maps"
 	"path"
 	"regexp"
@@ -45,10 +46,7 @@ type Result struct {
 	Settings Settings
 	Assets   []AssetUse
 	Claims   []routes.Claim
-	// HomeFiles are the output paths of files bundled with a home page. Hugo
-	// already publishes them while it writes the catalog.
-	HomeFiles map[string]bool
-	Warnings  Problems
+	Warnings Problems
 }
 
 // Resolve validates a source document. On failure it returns Problems.
@@ -59,7 +57,7 @@ func Resolve(src *Source, preview bool) (*Result, error) {
 		people:   map[string]*personFields{},
 		licenses: map[string]*licenseFields{},
 		shared:   map[string]*Asset{},
-		result: &Result{HomeFiles: map[string]bool{}, Catalog: Catalog{
+		result: &Result{Catalog: Catalog{
 			Schema:  CatalogSchema,
 			Version: CatalogVersion,
 			Profile: "production",
@@ -93,7 +91,7 @@ type resolver struct {
 	licenses map[string]*licenseFields
 	shared   map[string]*Asset
 
-	showByPage map[string]string // show page path to show ID, any language
+	showPages  map[string]map[string]string // page path to language to show ID
 	showFields map[string]*showFields
 }
 
@@ -269,7 +267,7 @@ func (r *resolver) isDefaultLanguage(key string) bool {
 }
 
 func (r *resolver) readShows() {
-	r.showByPage = map[string]string{}
+	r.showPages = map[string]map[string]string{}
 	r.showFields = map[string]*showFields{}
 	var pages []*SourcePage
 	for i := range r.src.Pages {
@@ -298,7 +296,10 @@ func (r *resolver) readShows() {
 	guids := map[string]string{}
 	for _, g := range r.group(pages, "show") {
 		for _, p := range g.pages {
-			r.showByPage[p.Path] = g.id
+			if r.showPages[p.Path] == nil {
+				r.showPages[p.Path] = map[string]string{}
+			}
+			r.showPages[p.Path][p.Language] = g.id
 			r.result.Catalog.Pages[p.Language+":"+p.Path] = PageRef{Show: g.id, Digest: p.Digest}
 		}
 		f := &showFields{}
@@ -388,18 +389,25 @@ func (r *resolver) feed(g *translations, feedPath string) Feed {
 }
 
 func (r *resolver) readEpisodes() {
-	byShow := map[string][]*SourcePage{}
+	var pages []*SourcePage
+	translated := map[string][]*SourcePage{}
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
-		if p.Type != EpisodePageType || p.Kind != "page" || p.url() == "" {
-			continue
+		if p.Type == EpisodePageType && p.Kind == "page" && p.url() != "" {
+			pages = append(pages, p)
+			translated[p.TranslationKey] = append(translated[p.TranslationKey], p)
 		}
-		show, ok := r.owningShow(p.Path)
-		if !ok {
+	}
+	byShow := map[string][]*SourcePage{}
+	for _, p := range pages {
+		switch shows := r.owningShows(p, translated[p.TranslationKey]); len(shows) {
+		case 0:
 			r.problems.Add(p.name(), "", "an episode must be below a section with type %q", ShowPageType)
-			continue
+		case 1:
+			byShow[shows[0]] = append(byShow[shows[0]], p)
+		default:
+			r.problems.Add(p.name(), "", "it is not clear which show this episode belongs to: %q; translate the _index.md of its show into the language %q", shows, p.Language)
 		}
-		byShow[show] = append(byShow[show], p)
 	}
 	for i := range r.result.Catalog.Shows {
 		show := &r.result.Catalog.Shows[i]
@@ -427,15 +435,54 @@ func (r *resolver) readEpisodes() {
 	}
 }
 
-// owningShow finds the nearest show section above a page. Paths are compared
-// across languages, so a translated episode does not need a translated show.
-func (r *resolver) owningShow(pagePath string) (string, bool) {
-	for dir := path.Dir(pagePath); ; dir = path.Dir(dir) {
-		if id, ok := r.showByPage[dir]; ok {
-			return id, true
+// owningShows returns the show an episode belongs to, or all candidates if that
+// is ambiguous. The nearest show section above the page in its own language is
+// the owner. A translated episode does not need a translated show, so sections
+// of other languages count too if they are nearer. If several shows remain, the
+// owner of a translation of the same episode decides.
+func (r *resolver) owningShows(p *SourcePage, translated []*SourcePage) []string {
+	var candidates []string
+	for dir := range parents(p.Path) {
+		languages := r.showPages[dir]
+		if own, ok := languages[p.Language]; ok {
+			candidates = append(candidates, own)
+			break
 		}
-		if dir == "/" || dir == "." {
-			return "", false
+		if len(candidates) == 0 { // only the nearest section of other languages
+			candidates = slices.Collect(maps.Values(languages))
+		}
+	}
+	candidates = distinct(candidates)
+	if len(candidates) < 2 {
+		return candidates
+	}
+	var owners []string
+	for _, t := range translated {
+		for dir := range parents(t.Path) {
+			if own, ok := r.showPages[dir][t.Language]; ok {
+				if t != p && slices.Contains(candidates, own) {
+					owners = append(owners, own)
+				}
+				break
+			}
+		}
+	}
+	if owners = distinct(owners); len(owners) == 1 {
+		return owners
+	}
+	return candidates
+}
+
+func distinct(values []string) []string {
+	slices.Sort(values)
+	return slices.Compact(values)
+}
+
+// parents yields the paths above a page path, nearest first.
+func parents(pagePath string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for dir := path.Dir(pagePath); yield(dir) && dir != "/" && dir != "."; {
+			dir = path.Dir(dir)
 		}
 	}
 }
@@ -693,12 +740,11 @@ func (r *resolver) checkURL(owner, field, value string) {
 	}
 }
 
-// claimPages claims the outputs, aliases and bundled files of every page.
+// claimPages claims the outputs and aliases of every page. Only the rendered
+// site shows where Hugo puts bundled files, so they are checked there.
 func (r *resolver) claimPages() {
-	resources := map[string]bool{}
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
-		directory := ""
 		claim := func(file, owner string) {
 			r.result.Claims = append(r.result.Claims, routes.Claim{Path: file, Owner: owner, Podcast: p.isPodcast()})
 		}
@@ -708,9 +754,6 @@ func (r *resolver) claimPages() {
 			}
 			if rel, ok := routes.Relative(r.src.BaseURL, o.URL); ok {
 				claim(routes.OutputFile(rel), p.name())
-				if o.Format == "html" {
-					directory = routes.ResourceDir(routes.OutputFile(rel))
-				}
 			}
 		}
 		if len(p.Outputs) == 0 {
@@ -724,19 +767,6 @@ func (r *resolver) claimPages() {
 		for _, res := range p.Resources {
 			if p.isPodcast() && (res.Type == "audio" || res.Type == "video") {
 				r.problems.Add(p.name(), "", "bundled file %q would be published by Hugo as is; move it to the media root and refer to it from podcast metadata", res.Name)
-			}
-			if directory == "" || p.RenamesResources {
-				continue // not published, or the output path is unknown
-			}
-			file := path.Join(directory, res.Name)
-			if p.Kind == "home" {
-				r.result.HomeFiles[file] = true
-			}
-			// Hugo publishes a bundled file once for all translations.
-			key := p.TranslationKey + "\x00" + res.Name
-			if !resources[key] {
-				resources[key] = true
-				claim(file, fmt.Sprintf("bundled file %q of %s", res.Name, p.name()))
 			}
 		}
 	}

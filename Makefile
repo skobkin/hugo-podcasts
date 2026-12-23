@@ -7,8 +7,10 @@ export GOFLAGS := -mod=readonly
 
 .PHONY: setup check fmt vet test example serve fixtures clean
 
-setup: ## Install the pinned Hugo into .tools/bin (needs network access)
+setup: ## Install the pinned Hugo and fetch dependencies (needs network access)
+	go mod download
 	GOBIN=$(CURDIR)/.tools/bin CGO_ENABLED=0 go install github.com/gohugoio/hugo@$(HUGO_VERSION)
+	cd exampleSite && $(HUGO) config >/dev/null # fills Hugo's own module cache
 
 check: fmt vet test example ## Run every check
 

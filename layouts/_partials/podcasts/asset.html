@@ -5,8 +5,7 @@
 */ -}}
 {{- $asset := false -}}
 {{- with . -}}
-  {{- $inventory := partialCached "podcasts/internal/data.html" "inventory.json" "inventory.json" -}}
-  {{- with index (where $inventory.assets "ref" .) 0 -}}
+  {{- with index (partialCached "podcasts/internal/lookup.html" "").assets . -}}
     {{- $asset = . -}}
   {{- else -}}
     {{- errorf "hugo-podcasts: asset %q is not in the inventory; run \"podcasts prepare\" again" $ -}}

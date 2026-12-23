@@ -51,8 +51,11 @@ this module in `hugo.toml`:
 path = "git.skobk.in/skobkin/hugo-podcasts"
 ```
 
-Then add the requirement with
-`hugo mod get git.skobk.in/skobkin/hugo-podcasts`.
+Then add the requirement, including what the helper needs:
+
+```sh
+go get git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts
+```
 
 To use a local checkout instead, add this to the site's `go.mod` and adjust the
 path:
@@ -62,6 +65,9 @@ require git.skobk.in/skobkin/hugo-podcasts v0.0.0-00010101000000-000000000000
 
 replace git.skobk.in/skobkin/hugo-podcasts => ../hugo-podcasts
 ```
+
+Copy the lines for `golang.org/x/text` from this module's `go.sum` to yours. The
+first Hugo command needs network access to download that module.
 
 Your theme or site must provide `layouts/baseof.html` with a `main` block. The
 module's show and episode templates only define that block.
@@ -108,6 +114,9 @@ podcasts <command> [flags]
 | `--media-root` | Read media from this directory, relative to the current directory. |
 | `--output` | `verify` only: the rendered site, relative to the current directory. Default: `public` in the site directory. |
 | `--port` | `serve` only. Default: 1313. |
+
+Commands that write the same profile wait for each other. `serve` has its own
+data and can run next to a build.
 
 `serve` prepares the data once. After you change a podcast page, data file or
 media file, restart it. It warns about changed or new podcast pages.

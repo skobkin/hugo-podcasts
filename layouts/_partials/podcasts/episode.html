@@ -1,7 +1,7 @@
 {{- /* Returns the resolved episode for an episode page. Context: page. */ -}}
 {{- $episode := false -}}
-{{- with partial "podcasts/show.html" . -}}
-  {{- $id := (partial "podcasts/internal/entry.html" $).episode -}}
-  {{- $episode = index (where .episodes "id" $id) 0 -}}
+{{- with partial "podcasts/internal/entry.html" . -}}
+  {{- $key := printf "%s/%s" .show .episode -}}
+  {{- $episode = index (partialCached "podcasts/internal/lookup.html" "").episodes $key -}}
 {{- end -}}
 {{- return $episode -}}

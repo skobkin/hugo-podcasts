@@ -29,6 +29,35 @@ func TestCheckPath(t *testing.T) {
 	}
 }
 
+// TestNormalization includes characters outside the combining diacritical marks
+// that still have a composed form, and sequences that have none.
+func TestNormalization(t *testing.T) {
+	for in, want := range map[string]string{
+		"cafe\u0301.mp3":     "caf\u00e9.mp3",
+		"\u212b.mp3":         "\u00c5.mp3",       // Angstrom sign
+		"\u0928\u093c.mp3":   "\u0929.mp3",       // Devanagari nukta
+		"a\u0301\u0323.mp3":  "\u1ea1\u0301.mp3", // marks in another order
+		"\u043c\u0430\u0301": "\u043c\u0430\u0301",
+		"\u1100\u1161/x":     "\uac00/x",
+	} {
+		if got := Normalize(in); got != want {
+			t.Errorf("Normalize(%+q) = %+q, want %+q", in, got, want)
+		}
+		if err := CheckSource(in); err != nil {
+			t.Errorf("CheckSource(%+q) = %v", in, err)
+		}
+		if err := CheckPath(in); (err == nil) != (in == want) {
+			t.Errorf("CheckPath(%+q) = %v", in, err)
+		}
+		if FoldPath(in) != FoldPath(strings.ToUpper(want)) {
+			t.Errorf("%+q and its composed upper-case form should fold to one value", in)
+		}
+	}
+	if CheckSource("../a") == nil || CheckSource("a\x00") == nil {
+		t.Error("CheckSource accepts an unsafe path")
+	}
+}
+
 func TestFoldPath(t *testing.T) {
 	for _, pair := range [][2]string{{"A/b.MP3", "a/B.mp3"}, {"ПОДКАСТ", "подкаст"}, {"Σ", "ς"}, {"I", "i"}} {
 		if FoldPath(pair[0]) != FoldPath(pair[1]) {

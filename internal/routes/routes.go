@@ -35,15 +35,6 @@ func OutputFile(p string) string {
 	return p
 }
 
-// ResourceDir returns the directory for the files bundled with a page, given the
-// output file of its HTML version: "x" for both "x/index.html" and "x.html".
-func ResourceDir(file string) string {
-	if path.Base(file) == "index.html" {
-		return path.Dir(file)
-	}
-	return strings.TrimSuffix(file, path.Ext(file))
-}
-
 // AliasFile converts a decoded alias to the redirect page Hugo writes for it.
 // Hugo treats an alias as a directory unless it ends with an HTML suffix.
 func AliasFile(p string) string {
@@ -99,7 +90,7 @@ func Conflicts(claims []Claim) []string {
 		if other, ok := folded[fold]; !ok {
 			folded[fold] = c
 		} else if c.Podcast || other.Podcast {
-			messages = append(messages, fmt.Sprintf("output paths %q (%s) and %q (%s) differ only by letter case", "/"+other.Path, other.Owner, "/"+c.Path, c.Owner))
+			messages = append(messages, fmt.Sprintf("output paths %q (%s) and %q (%s) differ only by letter case or Unicode form", "/"+other.Path, other.Owner, "/"+c.Path, c.Owner))
 		}
 		for dir := path.Dir(c.Path); dir != "."; dir = path.Dir(dir) {
 			if _, ok := directories[dir]; ok {

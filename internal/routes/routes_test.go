@@ -23,16 +23,6 @@ func TestOutputFile(t *testing.T) {
 	}
 }
 
-func TestResourceDir(t *testing.T) {
-	for in, want := range map[string]string{
-		"index.html": ".", "x/index.html": "x", "x/y.html": "x/y", "x/y.z.html": "x/y.z",
-	} {
-		if got := ResourceDir(in); got != want {
-			t.Errorf("ResourceDir(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestRelative(t *testing.T) {
 	const base = "https://site.example.org/radio/"
 	for in, want := range map[string]string{

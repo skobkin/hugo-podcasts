@@ -19,6 +19,23 @@ func PublicURL(base, rawPath string) string {
 	return strings.TrimSuffix(base, "/") + "/" + strings.Join(segments, "/")
 }
 
+// SameURLKey returns a value that is equal for URLs which address the same
+// resource according to RFC 3986: letter case of the host, a default port,
+// needless escapes, dot segments and a fragment make no difference. It may
+// contain sensitive parts of the URL and must not be shown.
+func SameURLKey(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", errors.New("is not a valid URL")
+	}
+	u = u.ResolveReference(u) // removes dot segments
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" && port != map[string]string{"http": "80", "https": "443"}[u.Scheme] {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host + "/" + strings.TrimPrefix(u.Path, "/") + "?" + u.RawQuery, nil
+}
+
 // The checks below never repeat the offending value, because a rejected URL may
 // contain credentials.
 

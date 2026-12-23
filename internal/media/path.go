@@ -8,15 +8,33 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // maxKeyBytes is the longest object key accepted by S3.
 const maxKeyBytes = 1024
 
-// CheckPath validates a raw, slash-separated relative path. The same rules
-// apply to media sources, local destinations, object keys and feed paths.
-// Characters are literal: "%20" means a percent sign followed by "20".
+// CheckPath validates a raw path that is published: a local destination, an
+// object key or a feed path. In addition to the rules of CheckSource it must be
+// in Unicode NFC, so that two different paths never look the same.
 func CheckPath(p string) error {
+	if err := CheckSource(p); err != nil {
+		return err
+	}
+	if !norm.NFC.IsNormalString(p) {
+		return fmt.Errorf("path %q is not in the composed Unicode form (NFC); write it as %+q", p, Normalize(p))
+	}
+	return nil
+}
+
+// Normalize returns the published form of a source path.
+func Normalize(p string) string { return norm.NFC.String(p) }
+
+// CheckSource validates a raw, slash-separated relative path of an existing
+// file. Characters are literal: "%20" means a percent sign followed by "20".
+// Any Unicode form is valid, because the name must match the file system.
+func CheckSource(p string) error {
 	switch {
 	case p == "":
 		return errors.New("path is empty")
@@ -33,9 +51,6 @@ func CheckPath(p string) error {
 		if unicode.IsControl(r) {
 			return fmt.Errorf("path %q contains a control character", p)
 		}
-		if isDecomposed(r) {
-			return fmt.Errorf("path %q contains a separate combining character (%U); use the precomposed (NFC) form", p, r)
-		}
 	}
 	for segment := range strings.SplitSeq(p, "/") {
 		switch segment {
@@ -51,25 +66,18 @@ func CheckPath(p string) error {
 	return nil
 }
 
-// isDecomposed reports whether r only appears in the decomposed (NFD) form of
-// Latin, Greek, Cyrillic, Japanese and Korean text. Rejecting these characters
-// keeps visually identical paths identical without a normalization library.
-func isDecomposed(r rune) bool {
-	return r >= 0x0300 && r <= 0x036F || // combining diacritical marks
-		r == 0x3099 || r == 0x309A || // combining kana voicing marks
-		r >= 0x1100 && r <= 0x11FF // conjoining Hangul jamo
-}
-
-// FoldPath maps paths that differ only by letter case to one value. It uses
-// Unicode simple folding, which does not depend on a locale.
+// FoldPath maps paths that differ only by letter case or Unicode normalization
+// to one value, which is only good for comparison. It uses Unicode simple
+// folding, which does not depend on a locale.
 func FoldPath(p string) string {
-	return strings.Map(func(r rune) rune {
+	folded := strings.Map(func(r rune) rune {
 		lowest := r
 		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 			lowest = min(lowest, f)
 		}
 		return lowest
-	}, p)
+	}, norm.NFD.String(p))
+	return norm.NFD.String(folded)
 }
 
 // JoinPrefix joins an optional directory-like prefix and a path below it. A

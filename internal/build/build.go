@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,15 +23,16 @@ import (
 	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
 )
 
-// Names of generated files. The templates read the first two from
+// Names of generated files. Templates read the first two, by default from
 // build/podcasts/<profile>/, so the paths must match layouts/_partials.
 const (
 	outputDir     = "build/podcasts"
 	catalogFile   = "catalog.json"
 	inventoryFile = "inventory.json"
 	publicDir     = "public"
-	staticTemp    = "static-*"
-	publicTemp    = "public-*"
+	previousDir   = "public.previous" // exists only while public is replaced
+	staticDir     = "static"          // copy of the static files, never published
+	runTemp       = "run-*"           // results of a run until they are complete
 )
 
 // hugoDirectories hold files that Hugo publishes or parses by itself.
@@ -46,6 +48,8 @@ type Options struct {
 	Clock       string // RFC 3339 time for Hugo; empty means now
 	MediaRoot   string // overrides the configured media root
 	Log         io.Writer
+
+	dataDir string // where templates find the data of this run, relative to Site
 }
 
 // Profile returns the name of the output profile.
@@ -63,44 +67,83 @@ func (o *Options) profileDir() string {
 // Prepare validates the site and writes the catalog and the inventory. It
 // removes the previous ones first, so a failure never leaves outdated files.
 func Prepare(o *Options) error {
-	dir := o.profileDir()
-	if err := removePrepared(dir); err != nil {
-		return err
+	return o.run(func(dir string) error { return o.prepare(dir) })
+}
+
+// Build prepares, renders and verifies the site. The finished site replaces
+// the previous one only if every step succeeds. It returns its directory.
+func Build(o *Options) (string, error) {
+	err := o.run(func(dir string) error {
+		if err := o.prepare(dir); err != nil {
+			return err
+		}
+		public := filepath.Join(dir, publicDir)
+		if err := os.Mkdir(public, 0o755); err != nil {
+			return err
+		}
+		if err := o.render(public); err != nil {
+			return err
+		}
+		if err := checkStatic(filepath.Join(dir, staticDir), public); err != nil {
+			return err
+		}
+		return verifyOutput(o, dir, public)
+	})
+	if err != nil {
+		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// An interrupted run may have left its temporary directories.
-	entries, err := os.ReadDir(dir)
+	return filepath.Join(o.profileDir(), publicDir), nil
+}
+
+// run executes one operation that replaces results of the profile. Operations
+// on one profile run one after another. Each works in its own directory, whose
+// contents become the results only if work succeeds.
+func (o *Options) run(work func(dir string) error) error {
+	profile := o.profileDir()
+	unlock, err := o.lockProfile()
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		for _, pattern := range []string{staticTemp, publicTemp} {
-			// The pattern covers the name only: the path may contain brackets.
-			if ok, err := filepath.Match(pattern, e.Name()); err != nil {
-				return err
-			} else if !ok {
-				continue
-			}
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return err
-			}
-		}
+	defer unlock()
+	if err := os.MkdirAll(profile, 0o755); err != nil {
+		return err
 	}
+	if err := cleanUp(profile); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(profile, runTemp)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	o.dataDir = path.Join(outputDir, o.Profile(), filepath.Base(dir))
+	defer func() { o.dataDir = "" }()
+	if err := work(dir); err != nil {
+		return err
+	}
+	return install(dir, profile)
+}
+
+// prepare writes the catalog, the inventory and a copy of the static files.
+func (o *Options) prepare(dir string) error {
 	if o.Clock == "" {
 		o.Clock = time.Now().Format(time.RFC3339) // the same for all Hugo runs
 	}
-
 	// Without pages, Hugo writes only static files next to the catalog.
-	static, err := os.MkdirTemp(dir, staticTemp)
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(static)
+	static := filepath.Join(dir, staticDir)
 	source, err := o.readCatalog(static)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(source.Pages, func(p content.SourcePage) bool { return p.Kind == "home" && len(p.Resources) > 0 }) {
+		// Files bundled with a home page came along and may have replaced
+		// static files.
+		if err := os.RemoveAll(static); err != nil {
+			return err
+		}
+		if err := o.copyStatic(static); err != nil {
+			return err
+		}
 	}
 	result, err := content.Resolve(source, o.Preview)
 	if err != nil {
@@ -114,7 +157,7 @@ func Prepare(o *Options) error {
 	if err != nil {
 		return err
 	}
-	staticClaims, err := claimStatic(static, inv, result.HomeFiles)
+	staticClaims, err := claimStatic(static, inv)
 	if err != nil {
 		return err
 	}
@@ -125,15 +168,6 @@ func Prepare(o *Options) error {
 		return err
 	}
 	return writeJSON(filepath.Join(dir, inventoryFile), inv)
-}
-
-func removePrepared(dir string) error {
-	for _, name := range []string{catalogFile, inventoryFile} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
 }
 
 func (o *Options) inventory(result *content.Result) (*inventory.Inventory, []routes.Claim, error) {
@@ -157,7 +191,7 @@ func (o *Options) openMediaRoot(configured string) (*os.Root, error) {
 	invalid := func(reason string) error {
 		return fmt.Errorf("site configuration: params.podcasts.media.root: %s", reason)
 	}
-	if err := media.CheckPath(configured); err != nil {
+	if err := media.CheckSource(configured); err != nil {
 		return nil, invalid(err.Error())
 	}
 	if first, _, _ := strings.Cut(configured, "/"); slices.Contains(hugoDirectories, first) {
@@ -176,9 +210,8 @@ func (o *Options) openMediaRoot(configured string) (*os.Root, error) {
 }
 
 // claimStatic claims every static file. A static file may stand in for a local
-// asset at the same path if the bytes are identical. Files bundled with a home
-// page are in dir as well, but they are not static files.
-func claimStatic(dir string, inv *inventory.Inventory, homeFiles map[string]bool) ([]routes.Claim, error) {
+// asset at the same path if the bytes are identical.
+func claimStatic(dir string, inv *inventory.Inventory) ([]routes.Claim, error) {
 	assets := map[string]string{}
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {
@@ -191,7 +224,7 @@ func claimStatic(dir string, inv *inventory.Inventory, homeFiles map[string]bool
 	}
 	var claims []routes.Claim
 	for _, f := range files {
-		if filepath.Base(f.path) == catalogOutput || homeFiles[f.path] {
+		if path.Base(f.path) == catalogOutput {
 			continue
 		}
 		if want, ok := assets[f.path]; ok {
@@ -208,40 +241,58 @@ func claimStatic(dir string, inv *inventory.Inventory, homeFiles map[string]bool
 	return claims, nil
 }
 
-// Build prepares, renders and verifies the site. The finished site replaces
-// the previous one only if every step succeeds. It returns its directory.
-func Build(o *Options) (_ string, err error) {
-	if err := Prepare(o); err != nil {
-		return "", err
-	}
-	defer func() {
-		if err != nil {
-			// Nobody should publish media for a site that failed its checks.
-			err = errors.Join(err, removePrepared(o.profileDir()))
-		}
-	}()
-	next, err := os.MkdirTemp(o.profileDir(), publicTemp)
+// checkStatic compares the rendered site with the static files alone. A
+// difference means that Hugo has written another file to the same path: a file
+// of a page bundle, a processed resource or a page that is not in the catalog.
+func checkStatic(static, public string) error {
+	files, err := listFiles(os.DirFS(static))
 	if err != nil {
-		return "", err
+		return err
 	}
-	defer os.RemoveAll(next)
-	if err := os.Chmod(next, 0o755); err != nil {
-		return "", err
+	var problems content.Problems
+	for _, f := range files {
+		if path.Base(f.path) == catalogOutput {
+			continue
+		}
+		same, err := sameFile(filepath.Join(static, filepath.FromSlash(f.path)), filepath.Join(public, filepath.FromSlash(f.path)))
+		if err != nil {
+			return err
+		}
+		if !same {
+			problems.Add(fmt.Sprintf("static file %q", f.path), "", "Hugo also writes another file to output path %q, such as a file bundled with a page or a generated 404.html or robots.txt; rename or remove one of them", "/"+f.path)
+		}
 	}
-	if err := o.render(next); err != nil {
-		return "", err
-	}
-	if err := verifyOutput(o, next); err != nil {
-		return "", err
-	}
-	public := filepath.Join(o.profileDir(), publicDir)
-	if err := os.RemoveAll(public); err != nil {
-		return "", err
-	}
-	return public, os.Rename(next, public)
+	return problems.Err()
 }
 
-// Serve prepares a preview and runs Hugo's development server.
+// sameFile compares two copies of a static file. Hugo copies the modification
+// time, so the contents are read only if the times differ.
+func sameFile(a, b string) (bool, error) {
+	infoA, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	infoB, err := os.Stat(b)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if infoA.Size() != infoB.Size() {
+		return false, nil
+	}
+	if infoA.ModTime().Equal(infoB.ModTime()) {
+		return true, nil
+	}
+	digestA, errA := media.DigestFile(a)
+	digestB, errB := media.DigestFile(b)
+	return digestA == digestB, errors.Join(errA, errB)
+}
+
+// Serve prepares a preview and runs Hugo's development server. The server reads
+// its data for as long as it runs, so it has its own directory, which no other
+// command changes.
 func Serve(o *Options, port int) error {
 	o.Preview = true
 	if o.Environment == "" && os.Getenv("HUGO_ENVIRONMENT") == "" && os.Getenv("HUGO_ENV") == "" {
@@ -259,7 +310,30 @@ func Serve(o *Options, port int) error {
 		}
 		o.BaseURL = fmt.Sprintf("http://localhost:%d/%s", port, strings.TrimPrefix(u.Path, "/"))
 	}
-	if err := Prepare(o); err != nil {
+	name := fmt.Sprintf("serve-%d", port)
+	dir := filepath.Join(o.Site, filepath.FromSlash(outputDir), name)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	lock, err := tryLock(dir + lockSuffix)
+	if err != nil {
+		return err
+	}
+	if lock == nil {
+		return fmt.Errorf("another server for this site already uses port %d", port)
+	}
+	defer lock.Close()
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	o.dataDir = path.Join(outputDir, name)
+	if err := o.prepare(dir); err != nil {
+		return errors.Join(err, os.RemoveAll(dir))
+	}
+	if err := os.RemoveAll(filepath.Join(dir, staticDir)); err != nil {
 		return err
 	}
 	return o.runServer(port)
@@ -273,11 +347,7 @@ func writeJSON(name string, value any) error {
 	if err := e.Encode(value); err != nil {
 		return err
 	}
-	temporary := name + ".tmp"
-	if err := os.WriteFile(temporary, b.Bytes(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temporary, name)
+	return os.WriteFile(name, b.Bytes(), 0o644)
 }
 
 func readJSON(name string, target any) error {

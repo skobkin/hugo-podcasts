@@ -14,6 +14,7 @@ URLs.
    `catalog.json` and `inventory.json`.
 3. **Render.** An ordinary Hugo run. Module partials read the two files.
 4. **Verify.** The helper checks the rendered output.
+5. **Install.** The helper moves the results into place.
 
 ## Packages
 
@@ -36,11 +37,42 @@ and `podcasts/asset.html` (context: asset reference).
 In `build/podcasts/<production|preview>/`: `catalog.json`, `inventory.json` and,
 after `build`, `public/`. The helper never changes authored files.
 
+A run holds a lock on `build/podcasts/<profile>.lock`, which the operating system
+releases if the process dies. It works in `run-*` below the profile and passes
+that path to the templates as `params.podcasts.dataDir`. After success it renames
+`public` to `public.previous`, moves the new `public`, catalog and inventory into
+place, and removes `public.previous`. If a step fails, the old `public` is put
+back. The next run removes or restores what a killed run has left.
+
+`serve` uses `build/podcasts/serve-<port>/` with its own lock, so builds do not
+disturb it. Hugo's own `.hugo_build.lock` protects the shared `resources`
+directory.
+
+## Output path conflicts
+
+There are two checks:
+
+- **Before rendering**, from the catalog: pages, aliases, feeds, local assets and
+  static files. Messages name both owners.
+- **After rendering**, from the files Hugo has written. This covers files bundled
+  with pages, processed resources and pages that Hugo does not list. Hugo's
+  rules for their paths depend on languages, `uglyURLs` and front matter, and
+  templates cannot ask for a path without publishing the file.
+
+Hugo normally copies static files while it renders, so either file may win if
+both have one path. The helper uses `--cleanDestinationDir`, with which Hugo
+0.173.0 copies static files first. A static file that differs after rendering has
+been overwritten. A test checks this order.
+
 ## Offline
 
 The helper runs Hugo with `HUGO_MODULE_PROXY=off`, so Hugo downloads no modules
-during a build. Fetch dependencies during setup. The helper uses only the Go
-standard library.
+during a build. Fetch dependencies during setup. Hugo keeps its own module cache
+and needs every module in `go.mod` there, including those that only the helper
+uses. Any Hugo command with network access fills it, for example `hugo config`.
+
+The only dependency is `golang.org/x/text` (BSD 3-Clause), for Unicode
+normalization.
 
 ## Decisions
 
@@ -53,9 +85,11 @@ standard library.
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
-| Own claim check of output paths | Hugo's duplicate warning does not cover static files. |
+| Own check of output paths | Hugo's duplicate warning does not cover static files. |
+| Commands on one profile run one after another | The results are three files that belong together. |
+| No inventory without a complete run | A script can tell a finished build from a broken one. |
 | `+` encoded as `%2B` | S3-compatible services may read `+` as a space. |
-| Combining characters rejected | Enforces NFC for common scripts without a dependency. |
+| Published paths are NFC, sources are not changed | Names that look the same must not be two files or keys, but a file must be found under its own name. |
 
 ## Limitations
 
@@ -68,23 +102,27 @@ standard library.
 - The home page must keep its configured outputs: `outputs` in its front matter
   or in a language's configuration, or disabling the home page, hides the
   catalog, and `prepare` fails.
-- Hugo does not tell the output path of a bundled file that front matter gives
-  another `name`. The bundled files of such a page are not checked for
-  conflicts. Neither is a static file at the path of a file bundled with a home
-  page, because the catalog pass writes both to the same place.
-- If each language has its own content directory, Hugo publishes a file bundled
-  with a translated page below that language. The conflict check expects it at the
-  page of the first language instead. It can therefore report a conflict that does
-  not exist, or miss a static file that the bundled file overwrites.
-- Conflicts with files that Hugo generates without a page, such as `404.html`,
-  are found after rendering and reported without the owners.
+- Conflicts that are found after rendering are reported without the name of the
+  bundled file or resource. `prepare` and `serve` do not find them. If you run
+  Hugo yourself, `verify` finds those with podcast pages, feeds and local assets,
+  but not a static file that was overwritten.
+- A file written over a static file with the same bytes is not reported.
+- `public` cannot be replaced atomically. It is missing for a moment, so do not
+  let a web server read it directly. If the process is killed in that moment, it
+  is missing until the next `prepare` or `build` restores it. Files are not
+  flushed to disk, so a power failure can lose recent results.
+- On Windows, replacing `public` fails while another program has a file in it
+  open; the old site then stays. Windows and macOS are untested.
+- Locks work between processes on one computer, not reliably on network drives.
+  The helper does not compile for Solaris and AIX, where Go does not offer them.
+- `hugo` and `hugo server` that you start yourself do not take the helper's lock.
 - Hugo's `versions` and `roles` dimensions are untested.
 - Letter case is compared with Unicode simple folding, without locale rules.
-  A case-only difference is rejected only if a podcast page, feed or asset is
-  involved.
-- Paths are not Unicode-normalized; some decomposed forms are rejected instead.
-- Each `prepare` copies the static files once to learn their output paths. Keep
-  large media in the media root, not in `static`.
+  A difference only by case or Unicode form is rejected only if a podcast page,
+  feed or asset is involved.
+- Each `prepare` copies the static files once to learn their output paths, or
+  twice if a home page has bundled files. Keep large media in the media root, not
+  in `static`.
 - `serve` prepares data once and does not run `verify`.
 
 ## Add a field

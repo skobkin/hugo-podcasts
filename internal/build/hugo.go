@@ -20,9 +20,10 @@ import (
 // through the environment of one Hugo run, so sites need no configuration for
 // it and never publish it.
 const (
-	catalogFormat  = "podcastcatalog"
-	catalogOutput  = "podcasts-catalog.html"
-	catalogSegment = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]}}`
+	catalogFormat = "podcastcatalog"
+	catalogOutput = "podcasts-catalog.html"
+	staticFormat  = "podcaststatic" // matches no output, so only static files remain
+	segments      = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]},"podcaststatic":{"includes":[{"output":"podcaststatic"}]}}`
 )
 
 func (o *Options) command(extraEnv []string, args ...string) (*exec.Cmd, error) {
@@ -45,12 +46,20 @@ func (o *Options) command(extraEnv []string, args ...string) (*exec.Cmd, error) 
 		"HUGO_MODULE_PROXY=off", // modules are downloaded during setup, never during a build
 		"HUGO_PARAMS_PODCASTS_PROFILE="+o.Profile(),
 	)
+	if o.dataDir != "" {
+		cmd.Env = append(cmd.Env, "HUGO_PARAMS_PODCASTS_DATADIR="+o.dataDir)
+	}
 	cmd.Env = append(cmd.Env, extraEnv...)
 	return cmd, nil
 }
 
 // buildFlags are shared by the runs that must see the same content. Drafts,
 // scheduled and expired pages are controlled by the profile alone.
+//
+// The destination is always a new directory, so there is nothing to clean. The
+// flag is set because Hugo then copies all static files before it renders,
+// instead of doing both at once. A file written by both therefore always ends up
+// with the rendered contents, which checkStatic can detect.
 func (o *Options) buildFlags(destination string) ([]string, error) {
 	destination, err := filepath.Abs(destination)
 	if err != nil {
@@ -60,7 +69,7 @@ func (o *Options) buildFlags(destination string) ([]string, error) {
 	return []string{
 		"--destination", destination,
 		"--clock", o.Clock,
-		"--noBuildLock",
+		"--cleanDestinationDir",
 		"--buildDrafts=" + include, "--buildFuture=" + include, "--buildExpired=" + include,
 	}, nil
 }
@@ -79,6 +88,9 @@ func (o *Options) siteConfig() (*siteConfig, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if bytes.Contains(stderr.Bytes(), []byte("module lookup disabled")) {
+			return nil, errors.New("a Go module that the site needs is not in Hugo's module cache; run \"hugo config\" in the site directory once with network access")
+		}
 		return nil, fmt.Errorf("hugo cannot read the site configuration: %w\n%s%s", err, &stderr, &stdout)
 	}
 	var c siteConfig
@@ -111,7 +123,7 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 	cmd, err := o.command(
 		[]string{
 			"HUGO_OUTPUTS=" + string(outputs),
-			"HUGO_SEGMENTS=" + catalogSegment,
+			"HUGO_SEGMENTS=" + segments,
 			"HUGO_MINIFY_MINIFYOUTPUT=false", // would treat the catalog as HTML
 		},
 		append(flags, "--renderSegments", catalogFormat)...,
@@ -152,6 +164,22 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 	return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
 }
 
+// copyStatic lets Hugo write only the static files of the site and its modules.
+func (o *Options) copyStatic(destination string) error {
+	flags, err := o.buildFlags(destination)
+	if err != nil {
+		return err
+	}
+	cmd, err := o.command([]string{"HUGO_SEGMENTS=" + segments}, append(flags, "--renderSegments", staticFormat)...)
+	if err != nil {
+		return err
+	}
+	if log, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("hugo cannot copy the static files: %w\n%s", err, log)
+	}
+	return nil
+}
+
 func (o *Options) render(destination string) error {
 	flags, err := o.buildFlags(destination)
 	if err != nil {
@@ -178,7 +206,7 @@ func (o *Options) render(destination string) error {
 // in a directory that somebody might deploy.
 func (o *Options) runServer(port int) error {
 	cmd, err := o.command(nil, "server",
-		"--port", strconv.Itoa(port), "--appendPort=false", "--renderToMemory", "--noBuildLock",
+		"--port", strconv.Itoa(port), "--appendPort=false", "--renderToMemory",
 		"--buildDrafts", "--buildFuture", "--buildExpired",
 	)
 	if err != nil {

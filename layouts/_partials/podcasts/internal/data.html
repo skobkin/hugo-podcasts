@@ -1,10 +1,11 @@
 {{- /*
   Returns a file written by "podcasts prepare". Call it through partialCached
-  with the file name as the variant.
+  with the file name as the variant. The build helper sets dataDir, because it
+  installs the files only after the whole build has succeeded.
 */ -}}
-{{- $profile := "production" -}}
-{{- with site.Params.podcasts }}{{ $profile = .profile | default $profile }}{{ end -}}
-{{- $file := printf "build/podcasts/%s/%s" $profile . -}}
+{{- $settings := site.Params.podcasts | default dict -}}
+{{- $directory := $settings.dataDir | default (printf "build/podcasts/%s" ($settings.profile | default "production")) -}}
+{{- $file := printf "%s/%s" $directory . -}}
 {{- $data := dict -}}
 {{- if os.FileExists $file -}}
   {{- $data = os.ReadFile $file | transform.Unmarshal -}}

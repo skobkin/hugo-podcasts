@@ -85,21 +85,36 @@ No bucket name, endpoint or credential belongs in the site configuration.
 ## Path rules
 
 These apply to sources, destinations, the prefix, the media root and feed
-paths.
+paths. The Unicode rule differs, see below.
 
 - Relative, with `/` as separator. Not empty, at most 1024 bytes, valid UTF-8.
 - No empty, `.` or `..` segments, backslashes or control characters.
 - No segment starts or ends with whitespace.
-- No separate combining characters: U+0300 to U+036F, U+3099, U+309A and Hangul
-  jamo U+1100 to U+11FF. Use the precomposed (NFC) form. Otherwise two names
-  that look the same could be different files or keys. The check needs no
-  normalization library.
 - Characters are literal. `%20` means those three characters.
+
+### Unicode
+
+The same visible name can consist of different characters: `é` is one character
+in the composed form (NFC), and `e` plus an accent in the decomposed form (NFD).
+
+| Path | Rule |
+|---|---|
+| Source, media root | Any form. It must match the name in the file system exactly. |
+| Destination, by default | The source converted to NFC. |
+| Destination, prefix or feed path that you write | Must be NFC. Other forms are an error, which shows the right spelling with escapes. |
+
+So local output paths, object keys and their public URLs are always NFC. (A
+feed next to its show page is in the directory that Hugo has made for the page,
+spelled as Hugo spells it.) Combining characters without a composed form, such as a Cyrillic vowel with
+a stress mark, are valid NFC. Two sources that differ only by form get the same
+destination, which is a conflict; set another `destination` for one of them.
+
+### Encoding
 
 URLs are encoded exactly once, segment by segment: a space becomes `%20`, `#`
 `%23`, `%` `%25`, `?` `%3F`, `+` `%2B`, and non-ASCII characters their UTF-8
 bytes. Letter case is kept. Object keys are compared exactly. Local output
-paths that differ only by letter case are a conflict.
+paths that differ only by letter case or Unicode form are a conflict.
 
 The media root is opened as a confined directory: paths and symbolic links that
 lead outside it fail.
@@ -209,12 +224,20 @@ bytes. The same base URL and settings are part of that input.
 ## Profiles
 
 `production` (default) and `preview` (`--preview`, and `serve`) write to
-separate directories under `build/podcasts/`. Preview includes drafts,
-scheduled and expired content. It never changes production files.
+separate directories under `build/podcasts/`: `production`, `preview`, and
+`serve-<port>` for a running server. Preview includes drafts, scheduled and
+expired content. It never changes production files.
 
-`prepare` removes the old catalog and inventory first, so a failed run leaves
-none. The `public` directory of the last successful `build` stays. Deploy only
-if the command succeeds.
+A run removes the old catalog and inventory first and works in a temporary
+directory. Only complete results are moved into place, the inventory last. So a
+failed or killed run leaves no inventory, and the `public` directory of the last
+successful `build` stays. Deploy only if the command succeeds. After `prepare`
+alone, `public` is still from an earlier build and does not belong to the new
+inventory.
+
+Commands on the same profile wait for each other, so several can be started at
+once. This does not cover a sequence such as `prepare`, `hugo`, `verify`: do not
+run another `prepare` or `build` of that profile in between.
 
 ## What is selected
 
@@ -232,6 +255,9 @@ Conflicts are errors:
   `data/podcasts/assets` and use `ref`;
 - two local assets with the same destination, or a local destination that
   collides with another output path;
+- two references that share an address: the public or legacy URL of one is the
+  public or legacy URL of the other. Different spellings of one URL, such as
+  `%62` for `b` or `:443`, count as the same. `http` and `https` do not;
 - one shared asset used as two different kinds or types.
 
 ## What `verify` checks
@@ -241,14 +267,16 @@ Conflicts are errors:
 - The media files are still those in the inventory (`verify` only; `build` has
   just read them).
 - Every show and episode page exists in the output, in every language.
-- No file occupies a reserved feed path.
+- No file occupies a reserved feed path, or has a name that differs from a
+  podcast page, feed or local asset only by letter case or Unicode form.
 - A local asset that is in the output has the inventory digest.
 - No output file has the same bytes as the catalog, the inventory, an `s3`
   source or any other file in the media root that is not a selected local
   asset. A local asset at its own destination is allowed.
 
 It compares bytes, so it does not find resized or converted copies. `build`
-also fails if Hugo reports duplicate target paths.
+also fails if Hugo reports duplicate target paths, or if Hugo has written another
+file over a static file.
 
 Never deploy `catalog.json` or `inventory.json`. Deploy only the `public`
 directory.

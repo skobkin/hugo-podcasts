@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
@@ -54,7 +55,7 @@ type site struct {
 func newSite(t *testing.T) *site {
 	t.Helper()
 	root := t.TempDir()
-	for _, name := range []string{"go.mod", "hugo.toml", "layouts", "i18n", "cmd", "internal", "exampleSite"} {
+	for _, name := range []string{"go.mod", "go.sum", "hugo.toml", "layouts", "i18n", "cmd", "internal", "exampleSite"} {
 		copyTree(t, filepath.Join(repository, name), filepath.Join(root, name))
 	}
 	return &site{t: t, dir: filepath.Join(root, "exampleSite")}
@@ -131,6 +132,18 @@ func (s *site) write(name, body string) {
 		s.t.Fatal(err)
 	}
 	if err := os.WriteFile(s.path(name), []byte(body), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// script creates hugo.sh, which stands in for Hugo. No other test may start a
+// process meanwhile: it would inherit the open file, and Linux refuses to execute
+// a file that is open for writing.
+func (s *site) script(body string) {
+	s.t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(s.path("hugo.sh"), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -234,7 +247,9 @@ func TestReproducibleFromAnyPath(t *testing.T) {
 	a.build()
 	sameTree(t, "repeated build", first, tree(t, a.path("build/podcasts/production")))
 	after := tree(t, a.dir)
-	maps.DeleteFunc(after, func(name, _ string) bool { return strings.HasPrefix(name, "build/podcasts/production/") })
+	maps.DeleteFunc(after, func(name, _ string) bool {
+		return strings.HasPrefix(name, "build/podcasts/") || name == ".hugo_build.lock"
+	})
 	sameTree(t, "authored files after a build", authored, after)
 }
 
@@ -253,6 +268,12 @@ func TestConsumerCommand(t *testing.T) {
 			t.Errorf("%s has no heading", page)
 		}
 	}
+}
+
+// TestEmptyModuleCache is what a new checkout looks like without "make setup".
+func TestEmptyModuleCache(t *testing.T) {
+	t.Setenv("HUGO_CACHEDIR", filepath.Join(t.TempDir(), "cache"))
+	newSite(t).fail("module cache", "hugo config")
 }
 
 func TestIdentityAndOrder(t *testing.T) {
@@ -1015,16 +1036,13 @@ func TestServeEnvironment(t *testing.T) {
 	s := newSite(t)
 	s.write("config/development/params.toml", "[podcasts.media.s3]\nprefix = \"dev/\"\n")
 	// Stands in for Hugo, but only records how the server would be started.
-	s.write("hugo.sh", "#!/bin/sh\nif [ \"$1\" = server ]; then echo \"$@\" > server.txt; else exec '"+hugoPath+"' \"$@\"; fi\n")
-	if err := os.Chmod(s.path("hugo.sh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	s.script("if [ \"$1\" = server ]; then echo \"$@\" > server.txt; else exec '" + hugoPath + "' \"$@\"; fi\n")
 	o := s.options()
 	o.Hugo = s.path("hugo.sh")
 	if err := Serve(o, 1313); err != nil {
 		t.Fatalf("%v\n%s", err, &s.log)
 	}
-	if got := s.inventory("preview")["episode/example-show/pilot/audio"].Destination; !strings.HasPrefix(got, "dev/") {
+	if got := s.inventory("serve-1313")["episode/example-show/pilot/audio"].Destination; !strings.HasPrefix(got, "dev/") {
 		t.Errorf("object key %q does not use the development settings", got)
 	}
 	if got := s.read("server.txt"); !strings.Contains(got, "--environment development") {
@@ -1117,8 +1135,7 @@ func TestFailureAfterSuccess(t *testing.T) {
 	}
 	s.dir = brackets
 	output := tree(t, s.build())
-	s.write("build/podcasts/production/public-123/index.html", "interrupted")
-	s.write("build/podcasts/production/static-123/index.html", "interrupted")
+	s.write("build/podcasts/production/run-123/public/index.html", "interrupted")
 	s.replace(dawnFile, "audio: field-notes/dawn.mp3", "audio: field-notes/absent.mp3")
 	s.fail("field-notes/absent.mp3")
 	left := tree(t, s.path("build/podcasts/production"))

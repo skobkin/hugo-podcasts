@@ -561,9 +561,6 @@ func TestClaims(t *testing.T) {
 	p := &s.Pages[1]
 	// Hugo includes the base path in aliases.
 	p.Aliases = []string{"/radio/old/a/", "/radio/old.html", "/radio/bare"}
-	if err := json.Unmarshal([]byte(`{"resources": [{"name": "photo.png", "type": "image"}]}`), p); err != nil {
-		t.Fatal(err)
-	}
 	s.add("/about", "en", "page", "page", "")
 	got := map[string]bool{}
 	for _, c := range s.resolve().Claims {
@@ -576,7 +573,6 @@ func TestClaims(t *testing.T) {
 		"s/index.html":            true,
 		"s/feed.xml":              true,
 		"s/episodes/a/index.html": true,
-		"s/episodes/a/photo.png":  true,
 		"old/a/index.html":        true,
 		"old.html":                true,
 		"bare/index.html":         true,
@@ -628,23 +624,58 @@ func TestTranslatedNameUsesHugoLanguageKey(t *testing.T) {
 	}
 }
 
-// TestBundledFilesAreClaimedOnce matters because Hugo shares the files of a
-// bundle between translations.
-func TestBundledFilesAreClaimedOnce(t *testing.T) {
-	s := newSite(t)
-	for _, language := range []string{"en", "ru"} {
-		p := s.add("/news", language, "page", "page", "")
-		if err := json.Unmarshal([]byte(`{"resources": [{"name": "map.png", "type": "image"}]}`), p); err != nil {
-			t.Fatal(err)
+// TestOwnershipBetweenLanguages nests shows so that an untranslated show section
+// is nearer to an episode than the show section of its own language.
+func TestOwnershipBetweenLanguages(t *testing.T) {
+	for _, ids := range [][2]string{{"alpha", "zulu"}, {"zulu", "alpha"}} {
+		outer, inner := ids[0], ids[1]
+		nested := func() *site {
+			s := newSite(t)
+			s.show("/a", "en", `{"id": "`+outer+`", "author": "x"}`)
+			s.show("/a", "ru", `{"id": "`+outer+`"}`)
+			s.show("/a/b", "en", `{"id": "`+inner+`", "author": "x"}`)
+			return s
+		}
+
+		s := nested()
+		s.episode("/a/b/one", "ru", ep("one", ""))
+		s.fails("ru/a/b/one.md", "not clear which show", `"alpha"`, `"zulu"`)
+
+		// The translation says which show it is.
+		s = nested()
+		s.episode("/a/b/one", "ru", `{"id": "one"}`)
+		s.episode("/a/b/one", "en", ep("one", ""))
+		if got := s.resolve().Catalog.Pages["ru:/a/b/one"].Show; got != inner {
+			t.Errorf("the translated episode belongs to %q, want %q", got, inner)
+		}
+
+		// So does a translation of the show.
+		s = nested()
+		s.show("/a/b", "ru", `{"id": "`+inner+`"}`)
+		s.episode("/a/b/one", "ru", ep("one", ""))
+		if got := s.resolve().Catalog.Pages["ru:/a/b/one"].Show; got != inner {
+			t.Errorf("the episode belongs to %q, want %q", got, inner)
 		}
 	}
-	var paths []string
-	for _, c := range s.resolve().Claims {
-		if strings.HasSuffix(c.Path, "map.png") {
-			paths = append(paths, c.Path)
-		}
+}
+
+// TestOwnershipWithoutOwnShow has no show section in the language of the episode.
+func TestOwnershipWithoutOwnShow(t *testing.T) {
+	two := func() *site {
+		s := newSite(t)
+		s.Languages = append(s.Languages, content.Language{Key: "de", Locale: "de-DE", BaseURL: base})
+		s.show("/radio", "en", `{"id": "one", "author": "x"}`).TranslationKey = "show-en"
+		s.show("/radio", "ru", `{"id": "two", "author": "x"}`).TranslationKey = "show-ru"
+		return s
 	}
-	if !slices.Equal(paths, []string{"news/map.png"}) {
-		t.Errorf("claims = %q, want only news/map.png", paths)
+	s := two()
+	s.episode("/radio/a", "de", ep("a", ""))
+	s.fails("de/radio/a.md", "not clear which show", `"one"`, `"two"`, `"de"`)
+
+	s = two()
+	s.episode("/radio/a", "de", `{"id": "a"}`)
+	s.episode("/radio/a", "ru", ep("a", ""))
+	if got := s.resolve().Catalog.Pages["de:/radio/a"].Show; got != "two" {
+		t.Errorf("the translated episode belongs to %q, want two", got)
 	}
 }

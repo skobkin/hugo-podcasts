@@ -380,3 +380,73 @@ func TestErrorsDoNotRepeatSecrets(t *testing.T) {
 		})
 	}
 }
+
+// TestEquivalentURLs covers spellings that lead to the same file.
+func TestEquivalentURLs(t *testing.T) {
+	for _, legacy := range []string{
+		"https://site.example.org/radio/b%20c.mp3",
+		"https://SITE.example.org:443/radio/x/../%62%20c.mp3#t=10",
+	} {
+		f := newFixture(t, `{}`)
+		f.write("media/a.mp3", "a")
+		f.write("media/b c.mp3", "b")
+		f.episode("a", `"audio": {"source": "a.mp3", "legacyURL": "`+legacy+`"}`)
+		f.episode("b", `"audio": "b c.mp3"`)
+		f.fails(`"episode/s/a/audio"`, `"episode/s/b/audio"`, "legacyURL", "public URL")
+	}
+}
+
+// TestDistinctURLs covers addresses that look related but are not a conflict.
+func TestDistinctURLs(t *testing.T) {
+	f := newFixture(t, `{}`)
+	for _, name := range []string{"a", "b", "c", "d"} {
+		f.write("media/"+name+".mp3", name)
+	}
+	f.write("media/cover.png", "\x89PNG\r\n\x1a\n")
+	f.shared["cover"] = json.RawMessage(`{"source": "cover.png", "legacyURL": "https://old.example.org/cover.png"}`)
+	f.episode("a", `"artwork": {"ref": "cover"}, "audio": {"source": "a.mp3", "legacyURL": "https://old.example.org/get?id=1"}`)
+	f.episode("b", `"artwork": {"ref": "cover"}, "audio": {"source": "b.mp3", "legacyURL": "https://old.example.org/get?id=2"}`)
+	f.episode("c", `"audio": {"source": "c.mp3", "legacyURL": "https://site.example.org/radio/c.mp3"}`)
+	f.episode("d", `"audio": {"source": "d.mp3", "legacyURL": "https://old.example.org/C.mp3"}`)
+	if got := len(f.assets()); got != 5 {
+		t.Errorf("%d assets, want 5", got)
+	}
+}
+
+func TestURLConflictDoesNotRepeatTheURL(t *testing.T) {
+	f := newFixture(t, `{}`)
+	f.write("media/a.mp3", "a")
+	f.write("media/b.mp3", "b")
+	for _, id := range []string{"a", "b"} {
+		f.episode(id, `"audio": {"source": "`+id+`.mp3", "legacyURL": "https://old.example.org/hunter1/x.mp3?member=hunter2"}`)
+	}
+	if message := f.fails(`"episode/s/a/audio"`, `"episode/s/b/audio"`, "legacyURL"); strings.Contains(message, "hunter") {
+		t.Errorf("the message repeats the URL: %s", message)
+	}
+}
+
+// TestUnicodeForms uses file names as they are, but publishes only NFC.
+func TestUnicodeForms(t *testing.T) {
+	const nfc, nfd = "caf\u00e9.mp3", "cafe\u0301.mp3"
+	for _, mode := range []string{"local", "s3"} {
+		f := newFixture(t, `{"media": {"mode": "`+mode+`", `+s3Block+`}}`)
+		f.write("media/"+nfd, "decomposed")
+		f.episode("a", `"audio": "`+nfd+`"`)
+		a := f.assets()[audioRef]
+		if a.Source != nfd || !strings.HasSuffix(a.Destination, nfc) || !strings.HasSuffix(a.PublicURL, "/caf%C3%A9.mp3") {
+			t.Errorf("%s: %+q was published as %+q, %s", mode, a.Source, a.Destination, a.PublicURL)
+		}
+	}
+
+	f := newFixture(t, `{"media": {"mode": "s3", `+s3Block+`}}`)
+	f.write("media/"+nfd, "decomposed")
+	f.write("media/"+nfc, "composed")
+	f.episode("a", `"audio": "`+nfd+`"`)
+	f.episode("b", `"audio": "`+nfc+`"`)
+	f.fails("object key", `"episode/s/a/audio"`, `"episode/s/b/audio"`)
+
+	f = newFixture(t, `{}`)
+	f.write("media/a.mp3", "a")
+	f.episode("a", `"audio": {"source": "a.mp3", "destination": "`+nfd+`"}`)
+	f.fails("podcast.audio.destination", "NFC", `caf\u00e9.mp3`)
+}

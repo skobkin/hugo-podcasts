@@ -61,10 +61,7 @@ type SourcePage struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
 	} `json:"resources"`
-	// RenamesResources is set if front matter gives bundled files other names.
-	// Resource names are then not paths.
-	RenamesResources bool            `json:"renamesResources"`
-	Podcast          json.RawMessage `json:"podcast"`
+	Podcast json.RawMessage `json:"podcast"`
 }
 
 func (p *SourcePage) name() string {
@@ -94,6 +91,7 @@ func (p *SourcePage) url() string {
 // Settings is params.podcasts in the site configuration.
 type Settings struct {
 	Profile string         `json:"profile"` // set by the build helper only
+	DataDir string         `json:"dataDir"` // likewise
 	License *LicenseChoice `json:"license"`
 	Media   MediaSettings  `json:"media"`
 }

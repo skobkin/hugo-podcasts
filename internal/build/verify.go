@@ -16,14 +16,22 @@ import (
 // Verify checks a site that was rendered some time after Prepare. In addition
 // to the output, it checks that the media files are still the same.
 func Verify(o *Options, public string) error {
+	if !exists(o.profileDir()) {
+		return errNotPrepared(o)
+	}
+	unlock, err := o.lockProfile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := verifySources(o); err != nil {
 		return err
 	}
-	return verifyOutput(o, public)
+	return verifyOutput(o, o.profileDir(), public)
 }
 
 func verifySources(o *Options) error {
-	catalog, inv, err := readPrepared(o)
+	catalog, inv, err := readPrepared(o, o.profileDir())
 	if err != nil || len(inv.Assets) == 0 {
 		return err
 	}
@@ -44,24 +52,26 @@ func verifySources(o *Options) error {
 	return problems.Err()
 }
 
-func readPrepared(o *Options) (*content.Catalog, *inventory.Inventory, error) {
-	dir := o.profileDir()
+func readPrepared(o *Options, dir string) (*content.Catalog, *inventory.Inventory, error) {
 	catalog, inv := &content.Catalog{}, &inventory.Inventory{}
 	err := errors.Join(
 		readJSON(filepath.Join(dir, catalogFile), catalog),
 		readJSON(filepath.Join(dir, inventoryFile), inv),
 	)
 	if errors.Is(err, fs.ErrNotExist) {
-		err = fmt.Errorf("the %s catalog or inventory does not exist; run prepare first", o.Profile())
+		err = errNotPrepared(o)
 	}
 	return catalog, inv, err
 }
 
-// verifyOutput compares a rendered site with the prepared catalog and
-// inventory. It finds problems that are only visible in the output: missing
+func errNotPrepared(o *Options) error {
+	return fmt.Errorf("the %s catalog or inventory does not exist; run prepare first", o.Profile())
+}
+
+// verifyOutput compares a rendered site with the catalog and inventory in dir. It finds problems that are only visible in the output: missing
 // podcast pages, overwritten assets and files that should not be public.
-func verifyOutput(o *Options, public string) error {
-	catalog, inv, err := readPrepared(o)
+func verifyOutput(o *Options, dir, public string) error {
+	catalog, inv, err := readPrepared(o, dir)
 	if err != nil {
 		return err
 	}
@@ -83,6 +93,7 @@ func verifyOutput(o *Options, public string) error {
 			v.problems.Add(fmt.Sprintf("show %q", show.ID), "", "output file %q occupies the path reserved for its feed", show.Feed.Path)
 		}
 	}
+	v.checkNames(catalog, inv)
 	waiting := 0
 	for _, a := range inv.Assets {
 		if a.Mode != inventory.Local {
@@ -98,7 +109,7 @@ func verifyOutput(o *Options, public string) error {
 			v.problems.Add(inventory.Owner(a.Ref), "", "output file %q has different contents", a.Destination)
 		}
 	}
-	if err := v.checkPrivate(o, catalog, inv); err != nil {
+	if err := v.checkPrivate(o, dir, catalog, inv); err != nil {
 		return err
 	}
 	if err := v.problems.Err(); err != nil {
@@ -138,10 +149,47 @@ func (v *verifier) checkPages(base, owner string, pages map[string]content.Page)
 	}
 }
 
+// checkNames compares the paths of all output files with those of podcast pages,
+// feeds and local assets. It finds names that only some file systems and servers
+// keep apart, and files in the way of a directory. Prepare has done the same for
+// the files it knows of, but not for bundled files and processed resources.
+func (v *verifier) checkNames(catalog *content.Catalog, inv *inventory.Inventory) {
+	owners := map[string]string{}
+	pages := func(owner string, pages map[string]content.Page) {
+		for _, page := range pages {
+			if rel, ok := routes.Relative(catalog.BaseURL, page.URL); ok {
+				owners[routes.OutputFile(rel)] = "a page of " + owner
+			}
+		}
+	}
+	for _, show := range catalog.Shows {
+		pages(fmt.Sprintf("show %q", show.ID), show.Pages)
+		owners[show.Feed.Path] = fmt.Sprintf("the feed of show %q", show.ID)
+		for _, e := range show.Episodes {
+			pages(fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
+		}
+	}
+	for _, a := range inv.Assets {
+		if a.Mode == inventory.Local {
+			owners[a.Destination] = inventory.Owner(a.Ref)
+		}
+	}
+	claims := make([]routes.Claim, 0, len(owners)+len(v.sizes))
+	for p, owner := range owners {
+		claims = append(claims, routes.Claim{Path: p, Owner: owner, Podcast: true})
+	}
+	for p := range v.sizes {
+		if _, ok := owners[p]; !ok {
+			claims = append(claims, routes.Claim{Path: p, Owner: "an output file"})
+		}
+	}
+	v.problems = append(v.problems, routes.Conflicts(claims)...)
+}
+
 // checkPrivate looks for output files with the same bytes as an S3 asset, an
 // unselected file from the media root, the catalog or the inventory. Sizes are
 // compared first, so large files are read only if a leak is likely.
-func (v *verifier) checkPrivate(o *Options, catalog *content.Catalog, inv *inventory.Inventory) error {
+func (v *verifier) checkPrivate(o *Options, dir string, catalog *content.Catalog, inv *inventory.Inventory) error {
 	bySize := map[int64][]string{}
 	for p, size := range v.sizes {
 		if size > 0 {
@@ -177,7 +225,7 @@ func (v *verifier) checkPrivate(o *Options, catalog *content.Catalog, inv *inven
 	}
 
 	for _, name := range []string{catalogFile, inventoryFile} {
-		info, err := media.DigestFile(filepath.Join(o.profileDir(), name))
+		info, err := media.DigestFile(filepath.Join(dir, name))
 		if err != nil {
 			return err
 		}

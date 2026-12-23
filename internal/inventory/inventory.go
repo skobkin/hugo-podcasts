@@ -83,7 +83,7 @@ func Build(r *content.Result, root *os.Root) (*Inventory, []routes.Claim, error)
 		if failed[use.Ref] {
 			continue
 		}
-		if err := media.CheckPath(use.Asset.Source); err != nil {
+		if err := media.CheckSource(use.Asset.Source); err != nil {
 			problems.Add(use.Owner, join(use.Field, "source"), "%v", err)
 			continue
 		}
@@ -135,10 +135,48 @@ func Build(r *content.Result, root *os.Root) (*Inventory, []routes.Claim, error)
 		}
 		keys[a.Destination] = a.Ref
 	}
+	checkURLs(&problems, inv.Assets)
 	if err := problems.Err(); err != nil {
 		return nil, nil, err
 	}
 	return inv, claims, nil
+}
+
+// checkURLs makes sure that no address stands for two assets. Storage paths may
+// differ and still lead to one address, through a legacy URL or an S3 base URL
+// on the site itself. Messages name the fields but do not repeat the address,
+// because a legacy URL may contain a query that is nobody's business.
+func checkURLs(problems *content.Problems, assets []Asset) {
+	type use struct {
+		asset *Asset
+		what  string
+	}
+	seen := map[string]use{}
+	for i := range assets {
+		a := &assets[i]
+		for _, address := range []struct{ what, url string }{{"public URL", a.PublicURL}, {"legacyURL", a.LegacyURL}} {
+			if address.url == "" {
+				continue
+			}
+			key, err := media.SameURLKey(address.url)
+			if err != nil {
+				problems.Add(Owner(a.Ref), address.what, "%v", err)
+				continue
+			}
+			other, ok := seen[key]
+			switch {
+			case !ok:
+				seen[key] = use{a, address.what}
+			case other.asset == a:
+				// A legacy URL may repeat the asset's own public URL.
+			case other.asset.Mode == a.Mode && other.asset.Destination == a.Destination && other.what == address.what:
+				// The common destination is reported instead.
+			default:
+				problems.Add(Owner(a.Ref), "", "its %s is also the %s of %s, so one address would stand for two files; change one of them, or declare a common file once in data/podcasts/assets and use ref",
+					address.what, other.what, Owner(other.asset.Ref))
+			}
+		}
+	}
 }
 
 // Owner names an asset in diagnostics.
@@ -160,8 +198,9 @@ func resolve(problems *content.Problems, use content.AssetUse, settings content.
 		Mode: cmp.Or(use.Asset.Mode, settings.Mode), LegacyURL: use.Asset.LegacyURL, UsedBy: []string{use.UsedBy},
 	}
 	if a.Destination == "" {
-		a.Destination = a.Source
-	} else if err := media.CheckPath(a.Destination); err != nil {
+		a.Destination = media.Normalize(a.Source)
+	}
+	if err := media.CheckPath(a.Destination); err != nil {
 		problems.Add(use.Owner, field("destination"), "%v", err)
 		return a
 	}

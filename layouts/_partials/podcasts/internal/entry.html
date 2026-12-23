@@ -15,7 +15,9 @@
   {{- $problem = printf "was prepared for the base URL %s, not %s" $catalog.baseURL site.BaseURL -}}
 {{- end -}}
 {{- with $problem -}}
-  {{- $message := printf "hugo-podcasts: page %s (%s) %s; run \"podcasts prepare\" again" $.Path $.Language.Name . -}}
+  {{- $advice := "run \"podcasts prepare\" again" -}}
+  {{- if and hugo.IsServer site.Params.podcasts.dataDir }}{{ $advice = "restart \"podcasts serve\"" }}{{ end -}}
+  {{- $message := printf "hugo-podcasts: page %s (%s) %s; %s" $.Path $.Language.Name . $advice -}}
   {{- if hugo.IsServer }}{{ warnf "%s" $message }}{{ else }}{{ errorf "%s" $message }}{{ end -}}
 {{- end -}}
 {{- return $entry -}}

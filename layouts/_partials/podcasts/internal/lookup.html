@@ -1,0 +1,19 @@
+{{- /*
+  Returns maps for direct access to the prepared data, so that a page does not
+  search the lists: "assets" by reference, "shows" by ID and "episodes" by
+  "<show>/<episode>". Call it through partialCached without a variant.
+*/ -}}
+{{- $lookup := newScratch -}}
+{{- $lookup.Set "assets" dict -}}
+{{- $lookup.Set "shows" dict -}}
+{{- $lookup.Set "episodes" dict -}}
+{{- range (partialCached "podcasts/internal/data.html" "inventory.json" "inventory.json").assets -}}
+  {{- $lookup.SetInMap "assets" .ref . -}}
+{{- end -}}
+{{- range $show := (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").shows -}}
+  {{- $lookup.SetInMap "shows" .id . -}}
+  {{- range .episodes -}}
+    {{- $lookup.SetInMap "episodes" (printf "%s/%s" $show.id .id) . -}}
+  {{- end -}}
+{{- end -}}
+{{- return $lookup.Values -}}
