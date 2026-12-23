@@ -21,6 +21,9 @@ func TestExitStatus(t *testing.T) {
 		"nothing to verify": {
 			[]string{"verify", "--site", t.TempDir()}, 1, "run prepare first",
 		},
+		"nothing to copy": {
+			[]string{"copy-media", "--site", t.TempDir()}, 1, "run prepare first",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer

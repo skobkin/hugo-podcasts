@@ -87,7 +87,11 @@ func Build(o *Options) (string, error) {
 		if err := checkStatic(filepath.Join(dir, staticDir), public); err != nil {
 			return err
 		}
-		return verifyOutput(o, dir, public)
+		digests, err := o.publishBuilt(dir, public)
+		if err != nil {
+			return err
+		}
+		return verifyOutput(o, dir, public, digests)
 	})
 	if err != nil {
 		return "", err
@@ -139,6 +143,10 @@ func (o *Options) prepare(dir string) error {
 		// Files bundled with a home page came along and may have replaced
 		// static files.
 		if err := os.RemoveAll(static); err != nil {
+			return err
+		}
+		// Hugo creates it only if there are static files.
+		if err := os.Mkdir(static, 0o755); err != nil {
 			return err
 		}
 		if err := o.copyStatic(static); err != nil {

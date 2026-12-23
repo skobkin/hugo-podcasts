@@ -84,14 +84,14 @@ func Inspect(root *os.Root, source, wantType string) (Info, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return Info{}, fmt.Errorf("file %q does not exist below the media root", source)
 		}
-		return Info{}, fmt.Errorf("file %q cannot be opened below the media root: %w", source, cause(err))
+		return Info{}, fmt.Errorf("file %q cannot be opened below the media root: %w", source, Cause(err))
 	}
 	defer f.Close()
 
 	st, err := f.Stat()
 	switch {
 	case err != nil:
-		return Info{}, fmt.Errorf("file %q cannot be inspected: %w", source, cause(err))
+		return Info{}, fmt.Errorf("file %q cannot be inspected: %w", source, Cause(err))
 	case !st.Mode().IsRegular():
 		return Info{}, fmt.Errorf("%q is not a regular file", source)
 	case st.Size() == 0:
@@ -101,7 +101,7 @@ func Inspect(root *os.Root, source, wantType string) (Info, error) {
 	head := make([]byte, 512)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return Info{}, fmt.Errorf("file %q cannot be read: %w", source, cause(err))
+		return Info{}, fmt.Errorf("file %q cannot be read: %w", source, Cause(err))
 	}
 	head = head[:n]
 	if strings.HasPrefix(wantType, "image/") {
@@ -111,9 +111,20 @@ func Inspect(root *os.Root, source, wantType string) (Info, error) {
 	}
 	info, err := digest(io.MultiReader(bytes.NewReader(head), f))
 	if err != nil {
-		return Info{}, fmt.Errorf("file %q cannot be read: %w", source, cause(err))
+		return Info{}, fmt.Errorf("file %q cannot be read: %w", source, Cause(err))
 	}
 	return info, nil
+}
+
+// CopyAtMost streams at most limit bytes and returns the size and digest of what
+// it has written. A limit above the expected size shows that a file has grown.
+func CopyAtMost(w io.Writer, r io.Reader, limit int64) (Info, error) {
+	h := sha256.New()
+	size, err := io.Copy(io.MultiWriter(h, w), io.LimitReader(r, limit))
+	if err != nil {
+		return Info{}, err
+	}
+	return Info{Size: size, Digest: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
 // DigestFile streams the file at name and returns its size and digest.
@@ -135,8 +146,8 @@ func digest(r io.Reader) (Info, error) {
 	return Info{Size: size, Digest: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// cause drops the path from a file system error, because it may be absolute.
-func cause(err error) error {
+// Cause drops the path from a file system error, because it may be absolute.
+func Cause(err error) error {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		return pe.Err
 	}

@@ -18,6 +18,8 @@ const usage = `Usage: podcasts <command> [flags]
 Commands:
   prepare  validate the site and write build/podcasts/<profile>/{catalog,inventory}.json
   build    prepare, render with Hugo into build/podcasts/<profile>/public and verify it
+  copy-media
+           copy local assets into a site that Hugo rendered elsewhere after prepare
   verify   check a site that Hugo rendered elsewhere after prepare
   serve    prepare a preview and run Hugo's development server
 
@@ -43,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&o.Environment, "environment", "", "Hugo environment `name`")
 	flags.StringVar(&o.Clock, "clock", "", "build as if it were this RFC 3339 `time`")
 	flags.StringVar(&o.MediaRoot, "media-root", "", "read media from this `directory` instead of params.podcasts.media.root")
-	output := flags.String("output", "", "verify: `directory` with the rendered site (default <site>/public)")
+	output := flags.String("output", "", "copy-media, verify: `directory` with the rendered site (default <site>/public)")
 	port := flags.Int("port", 1313, "serve: `port` of the development server")
 
 	if len(args) == 0 {
@@ -68,11 +70,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if public, err = build.Build(o); err == nil {
 			fmt.Fprintln(stdout, public)
 		}
-	case "verify":
+	case "copy-media", "verify":
 		if *output == "" {
 			*output = filepath.Join(o.Site, "public")
 		}
-		err = build.Verify(o, *output)
+		if command == "copy-media" {
+			err = build.CopyMedia(o, *output)
+		} else {
+			err = build.Verify(o, *output)
+		}
 	case "serve":
 		err = build.Serve(o, *port)
 	case "help", "-h", "--help":

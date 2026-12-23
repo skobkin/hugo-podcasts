@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -27,7 +28,7 @@ func Verify(o *Options, public string) error {
 	if err := verifySources(o); err != nil {
 		return err
 	}
-	return verifyOutput(o, o.profileDir(), public)
+	return verifyOutput(o, o.profileDir(), public, nil)
 }
 
 func verifySources(o *Options) error {
@@ -68,9 +69,11 @@ func errNotPrepared(o *Options) error {
 	return fmt.Errorf("the %s catalog or inventory does not exist; run prepare first", o.Profile())
 }
 
-// verifyOutput compares a rendered site with the catalog and inventory in dir. It finds problems that are only visible in the output: missing
-// podcast pages, overwritten assets and files that should not be public.
-func verifyOutput(o *Options, dir, public string) error {
+// verifyOutput compares a rendered site with the catalog and inventory in dir.
+// It finds problems that are only visible in the output: missing podcast pages,
+// missing or overwritten assets, links and files that should not be public.
+// digests holds those of output files that are already known; it may be nil.
+func verifyOutput(o *Options, dir, public string, digests map[string]string) error {
 	catalog, inv, err := readPrepared(o, dir)
 	if err != nil {
 		return err
@@ -79,9 +82,10 @@ func verifyOutput(o *Options, dir, public string) error {
 	if err != nil {
 		return fmt.Errorf("cannot read the rendered site: %w", err)
 	}
-	v := &verifier{public: public, sizes: map[string]int64{}, digests: map[string]string{}}
-	for _, f := range files {
-		v.sizes[f.path] = f.size
+	v := newVerifier(public, files)
+	maps.Copy(v.digests, digests)
+	if err := v.checkLinks(); err != nil {
+		return fmt.Errorf("cannot read the rendered site: %w", err)
 	}
 
 	for _, show := range catalog.Shows {
@@ -94,31 +98,22 @@ func verifyOutput(o *Options, dir, public string) error {
 		}
 	}
 	v.checkNames(catalog, inv)
-	waiting := 0
 	for _, a := range inv.Assets {
 		if a.Mode != inventory.Local {
 			continue
 		}
 		if _, ok := v.sizes[a.Destination]; !ok {
-			waiting++
-			continue
-		}
-		if digest, err := v.digest(a.Destination); err != nil {
+			v.problems.Add(inventory.Owner(a.Ref), "", "output file %q is missing; local files are published by \"podcasts build\", or by \"podcasts copy-media\" after hugo", a.Destination)
+		} else if digest, err := v.digest(a.Destination); err != nil {
 			return err
-		} else if digest != a.Digest {
+		} else if digest != a.Digest || v.sizes[a.Destination] != a.Size {
 			v.problems.Add(inventory.Owner(a.Ref), "", "output file %q has different contents", a.Destination)
 		}
 	}
 	if err := v.checkPrivate(o, dir, catalog, inv); err != nil {
 		return err
 	}
-	if err := v.problems.Err(); err != nil {
-		return err
-	}
-	if waiting > 0 {
-		fmt.Fprintf(o.Log, "note: local assets from the inventory that are not in the output yet: %d; publishing them is a separate step\n", waiting)
-	}
-	return nil
+	return v.problems.Err()
 }
 
 type verifier struct {
@@ -126,6 +121,25 @@ type verifier struct {
 	problems content.Problems
 	sizes    map[string]int64  // by output path
 	digests  map[string]string // by output path, computed on demand
+}
+
+func newVerifier(public string, files []file) *verifier {
+	v := &verifier{public: public, sizes: map[string]int64{}, digests: map[string]string{}}
+	for _, f := range files {
+		v.sizes[f.path] = f.size
+	}
+	return v
+}
+
+// checkLinks rejects symbolic links: a published site must not depend on files
+// outside it. The output directory itself may be a link.
+func (v *verifier) checkLinks() error {
+	return fs.WalkDir(os.DirFS(v.public), ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type()&fs.ModeSymlink != 0 {
+			v.problems = append(v.problems, fmt.Sprintf("output file %q is a symbolic link; the published site must be self-contained", p))
+		}
+		return err
+	})
 }
 
 func (v *verifier) digest(p string) (string, error) {
@@ -196,12 +210,15 @@ func (v *verifier) checkPrivate(o *Options, dir string, catalog *content.Catalog
 			bySize[size] = append(bySize[size], p)
 		}
 	}
-	published := map[string]string{} // output path to digest
-	local := map[string]bool{}       // sources
+	published := map[string]string{}       // output path to digest
+	local := map[string]bool{}             // sources
+	remote := map[string]inventory.Asset{} // S3 assets by source
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {
 			published[a.Destination] = a.Digest
 			local[a.Source] = true
+		} else {
+			remote[a.Source] = a
 		}
 	}
 	check := func(size int64, name string, digest func() (string, error)) error {
@@ -250,6 +267,9 @@ func (v *verifier) checkPrivate(o *Options, dir string, catalog *content.Catalog
 			continue
 		}
 		err := check(s.size, fmt.Sprintf("media file %q", s.path), func() (string, error) {
+			if a, ok := remote[s.path]; ok && a.Size == s.size {
+				return a.Digest, nil // large files are not read again
+			}
 			info, err := media.Inspect(root, s.path, "")
 			return info.Digest, err
 		})

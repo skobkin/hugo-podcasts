@@ -563,7 +563,6 @@ podcast:
 				if err := errors.Join(os.Rename(s.path("media"), outside), os.Symlink(outside, s.path("media"))); err != nil {
 					s.t.Fatal(err)
 				}
-				s.replace("hugo.toml", `source = "media/images/example-show-cover.png"`, `source = "static/none"`)
 			},
 			[]string{"params.podcasts.media.root", "leads outside"},
 		},
@@ -619,13 +618,6 @@ func TestModes(t *testing.T) {
 			t.Parallel()
 			s := newSite(t)
 			tc.change(s)
-			if strings.Contains(s.read("hugo.toml"), `mode = "s3"`) {
-				// The example deliberately mounts one file as static, which is
-				// a leak as soon as that file belongs to the S3 bucket.
-				config := s.read("hugo.toml")
-				mount := regexp.MustCompile(`(?s)\[\[module\.mounts\]\]\s*source = "media/[^\[]*`)
-				s.write("hugo.toml", mount.ReplaceAllString(config, ""))
-			}
 			public := s.build()
 			assets := s.inventory("production")
 			for ref, mode := range tc.modes {
@@ -653,6 +645,7 @@ func TestModes(t *testing.T) {
 				}
 			}
 			checkRenderedAssets(t, public, assets)
+			checkPublishedAssets(t, s, public, assets)
 		})
 	}
 }
@@ -779,7 +772,8 @@ func TestNothingPrivateIsPublished(t *testing.T) {
 	digests[sum(s.read("build/podcasts/production/inventory.json"))] = "the inventory"
 	digests[sum(s.read("build/podcasts/production/catalog.json"))] = "the catalog"
 	for name, body := range output {
-		if private, ok := digests[sum(body)]; ok && private != "images/example-show-cover.png" {
+		// Only a selected local asset may repeat a file of the media root.
+		if private, ok := digests[sum(body)]; ok && !isLocalDestination(assets, name, sum(body)) {
 			t.Errorf("%s publishes %s", name, private)
 		}
 		for _, text := range []string{marker, "private/", "hugo-podcasts/inventory", "podcasts-catalog"} {
@@ -788,9 +782,7 @@ func TestNothingPrivateIsPublished(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := output["images/example-show-cover.png"]; !ok {
-		t.Error("the deliberately mounted cover is missing")
-	}
+	checkPublishedAssets(t, s, s.path("build/podcasts/production/public"), assets)
 }
 
 func TestVerifyFindsLeaks(t *testing.T) {
@@ -912,9 +904,60 @@ func TestPlainHugo(t *testing.T) {
 	if out, err := hugo(); err != nil {
 		t.Fatalf("hugo after prepare: %v\n%s", err, out)
 	}
-	if err := Verify(s.options(), s.path("public")); err != nil {
-		t.Errorf("Verify = %v", err)
+	err := Verify(s.options(), s.path("public"))
+	for _, want := range []string{`asset "show/example-show/artwork": output file "images/example-show-cover.png" is missing`, "copy-media"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Verify without the media = %v, want %q", err, want)
+		}
 	}
+	copyMedia := func() {
+		t.Helper()
+		if err := CopyMedia(s.options(), s.path("public")); err != nil {
+			t.Fatalf("CopyMedia = %v", err)
+		}
+		if err := Verify(s.options(), s.path("public")); err != nil {
+			t.Errorf("Verify = %v", err)
+		}
+	}
+	copyMedia()
+	checkPublishedAssets(t, s, s.path("public"), s.inventory("production"))
+	s.log.Reset()
+	copyMedia() // nothing left to do
+	if !strings.Contains(s.log.String(), "0 copied") {
+		t.Errorf("a repeated copy: %s", &s.log)
+	}
+
+	// An outdated file is never overwritten; Hugo removes it.
+	transcript := s.read("media/texts/dawn.srt")
+	s.write("media/texts/dawn.srt", transcript+"more\n")
+	if err := os.Rename(s.path("public/texts/dawn.srt"), s.path("dawn.kept")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopyMedia(s.options(), s.path("public")); err == nil || !strings.Contains(err.Error(), "run prepare again") {
+		t.Errorf("CopyMedia before prepare = %v", err)
+	}
+	if err := os.Rename(s.path("dawn.kept"), s.path("public/texts/dawn.srt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prepare(s.options()); err != nil {
+		t.Fatal(err)
+	}
+	err = CopyMedia(s.options(), s.path("public"))
+	for _, want := range []string{`output file "texts/dawn.srt" has different contents`, "hugo --cleanDestinationDir"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("CopyMedia over an old file = %v, want %q", err, want)
+		}
+	}
+	if got := s.read("public/texts/dawn.srt"); got != transcript {
+		t.Error("CopyMedia has overwritten a file")
+	}
+	clean := exec.Command(hugoPath, "--noBuildLock", "--cleanDestinationDir")
+	clean.Dir = s.dir
+	clean.Env = append(os.Environ(), "HUGO_MODULE_PROXY=off")
+	if out, err := clean.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	copyMedia()
 
 	inventoryFile := "build/podcasts/production/inventory.json"
 	prepared := s.read(inventoryFile)
