@@ -413,7 +413,7 @@ func TestServeBaseURL(t *testing.T) {
 func TestPublicHost(t *testing.T) {
 	for bind, want := range map[string]string{
 		"127.0.0.1": "localhost", "::1": "localhost", "0.0.0.0": "localhost", "::": "localhost",
-		"localhost": "localhost", "192.0.2.7": "192.0.2.7", "2001:db8::7": "2001:db8::7", "box.example.org": "box.example.org",
+		"127.0.0.2": "127.0.0.2", "localhost": "localhost", "192.0.2.7": "192.0.2.7", "2001:db8::7": "2001:db8::7", "box.example.org": "box.example.org",
 	} {
 		if got := publicHost(bind); got != want {
 			t.Errorf("publicHost(%q) = %q, want %q", bind, got, want)

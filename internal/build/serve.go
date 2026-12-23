@@ -104,10 +104,11 @@ func (o *Options) localBaseURL(bind string, port int) (string, error) {
 	return "http://" + host + "/" + strings.TrimPrefix(u.EscapedPath(), "/"), nil
 }
 
-// publicHost is the host name that reaches a server listening on bind. Only a
-// specific address of the network is not also known as localhost.
+// publicHost is the host name that reaches a server listening on bind. The name
+// localhost stands for 127.0.0.1 and ::1 only, not for other loopback addresses.
 func publicHost(bind string) string {
-	if ip := net.ParseIP(bind); bind == "" || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+	ip := net.ParseIP(bind)
+	if bind == "" || ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv6loopback) || ip.IsUnspecified() {
 		return "localhost"
 	}
 	return bind
