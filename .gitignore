@@ -6,3 +6,4 @@
 /exampleLocalSite/public/
 /exampleLocalSite/resources/
 .hugo_build.lock
+/publish-s3/publish-s3

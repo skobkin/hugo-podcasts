@@ -1,0 +1,788 @@
+package bucket
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
+
+	"git.skobk.in/skobkin/hugo-podcasts/publish-s3/internal/fakes3"
+)
+
+const (
+	mib      = 1 << 20
+	partSize = 5 * mib
+	key      = "shows/sample/Part 1+2 ü.mp3"
+)
+
+var ctx = context.Background()
+
+func TestMain(m *testing.M) {
+	retryBackoff = retry.BackoffDelayerFunc(func(int, error) (time.Duration, error) { return 0, nil })
+	restartPause = time.Millisecond
+	os.Exit(m.Run())
+}
+
+// environment isolates the test from the AWS settings of the machine.
+func environment(t *testing.T) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "AWS_") {
+			t.Setenv(name, "") // restores it later
+			os.Unsetenv(name)
+		}
+	}
+	dir := t.TempDir()
+	for name, value := range map[string]string{
+		"AWS_ACCESS_KEY_ID":           "test-id",
+		"AWS_SECRET_ACCESS_KEY":       "test-secret",
+		"AWS_SESSION_TOKEN":           "test-token",
+		"AWS_CONFIG_FILE":             filepath.Join(dir, "config"),
+		"AWS_SHARED_CREDENTIALS_FILE": filepath.Join(dir, "credentials"),
+		"AWS_EC2_METADATA_DISABLED":   "true",
+		// Must have no effect.
+		"AWS_REQUEST_CHECKSUM_CALCULATION": "when_supported",
+		"AWS_MAX_ATTEMPTS":                 "9",
+	} {
+		t.Setenv(name, value)
+	}
+}
+
+func settings(s *fakes3.Server) Settings {
+	return Settings{Bucket: "media", Region: "test", Endpoint: s.URL(), PathStyle: true}
+}
+
+func open(t *testing.T, s *fakes3.Server) *Bucket {
+	t.Helper()
+	b, err := Open(ctx, settings(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ResetRequests()
+	return b
+}
+
+func start(t *testing.T) (*fakes3.Server, *Bucket) {
+	t.Helper()
+	environment(t)
+	s := fakes3.New(t, "media")
+	return s, open(t, s)
+}
+
+// memory is a Source of bytes in memory.
+type memory struct {
+	data   []byte
+	part   int64
+	before func(part int) error // may fail a part
+	end    error                // instead of io.EOF
+}
+
+func (m *memory) Parts() int      { return int((int64(len(m.data)) + m.part - 1) / m.part) }
+func (m *memory) PartSize() int64 { return m.part }
+func (m *memory) Open() (PartReader, error) {
+	return &memoryReader{source: m}, nil
+}
+
+type memoryReader struct {
+	source *memory
+	next   int
+}
+
+func (r *memoryReader) Next(buf []byte) ([]byte, [32]byte, error) {
+	m := r.source
+	if r.next == m.Parts() {
+		if m.end != nil {
+			return nil, [32]byte{}, m.end
+		}
+		return nil, [32]byte{}, io.EOF
+	}
+	if m.before != nil {
+		if err := m.before(r.next); err != nil {
+			return nil, [32]byte{}, err
+		}
+	}
+	rest := m.data[int64(r.next)*m.part:]
+	data := buf[:min(int64(len(rest)), m.part)]
+	copy(data, rest)
+	r.next++
+	return data, sha256.Sum256(data), nil
+}
+
+func (r *memoryReader) Close() error { return nil }
+
+func content(size int) []byte {
+	b := make([]byte, size)
+	for i := range b {
+		b[i] = byte(i % 251)
+	}
+	return b
+}
+
+func object(data []byte) (Object, *memory) {
+	sum := sha256.Sum256(data)
+	return Object{Key: key, ContentType: "audio/mpeg", CacheControl: "public, max-age=86400",
+		Digest: hex.EncodeToString(sum[:]), Size: int64(len(data))}, &memory{data: data, part: partSize}
+}
+
+func single() (Object, *memory)    { return object([]byte("a small episode")) }
+func multipart() (Object, *memory) { return object(content(2*partSize + 17)) }
+
+var shapes = []struct {
+	name  string
+	make  func() (Object, *memory)
+	write string // the request that publishes
+}{
+	{"single", single, "PutObject"},
+	{"multipart", multipart, "CompleteMultipartUpload"},
+}
+
+func stored(o Object, data []byte) fakes3.Object {
+	return fakes3.Object{Body: data, Header: http.Header{
+		"Content-Type":               {o.ContentType},
+		"Cache-Control":              {o.CacheControl},
+		"X-Amz-Meta-Podcasts-Sha256": {o.Digest},
+	}}
+}
+
+func count(s *fakes3.Server, op string) int {
+	n := 0
+	for _, r := range s.Requests() {
+		if r.Op == op {
+			n++
+		}
+	}
+	return n
+}
+
+// fail injects the fault into every request of one operation.
+func fail(op string, f fakes3.Fault) func(*fakes3.Request, int) fakes3.Fault {
+	return func(r *fakes3.Request, _ int) fakes3.Fault {
+		if r.Op == op {
+			return f
+		}
+		return fakes3.Fault{}
+	}
+}
+
+// first injects the fault into the first request of one operation.
+func first(op string, f fakes3.Fault) func(*fakes3.Request, int) fakes3.Fault {
+	return func(r *fakes3.Request, n int) fakes3.Fault {
+		if r.Op == op && n == 0 {
+			return f
+		}
+		return fakes3.Fault{}
+	}
+}
+
+func clean(t *testing.T, s *fakes3.Server, b *Bucket) {
+	t.Helper()
+	if u := s.OpenUploads(); len(u) != 0 {
+		t.Errorf("open uploads: %v", u)
+	}
+	if w := b.Leftovers(); len(w) != 0 {
+		t.Errorf("warnings: %v", w)
+	}
+}
+
+func nothingStored(t *testing.T, s *fakes3.Server) {
+	t.Helper()
+	if k := s.Keys(); len(k) != 0 {
+		t.Errorf("stored: %v", k)
+	}
+}
+
+func TestCreate(t *testing.T) {
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := shape.make()
+			if state, _, err := b.Stat(ctx, o); state != Absent || err != nil {
+				t.Fatal(state, err)
+			}
+			present, err := b.Create(ctx, o, src)
+			if present || err != nil {
+				t.Fatal(present, err)
+			}
+			got, ok := s.Object(key)
+			want := stored(o, src.data)
+			if !ok || !bytes.Equal(got.Body, want.Body) || fmt.Sprint(got.Header) != fmt.Sprint(want.Header) {
+				t.Errorf("stored header %v", got.Header)
+			}
+			if state, diff, err := b.Stat(ctx, o); state != Same || diff != nil || err != nil {
+				t.Error(state, diff, err)
+			}
+			for _, r := range s.Requests() {
+				if (r.Op == shape.write) != (r.Header.Get("If-None-Match") == "*") {
+					t.Errorf("%s: If-None-Match %q", r.Op, r.Header.Get("If-None-Match"))
+				}
+				if r.Header.Get("X-Amz-Trailer") != "" || r.Header.Get("X-Amz-Sdk-Checksum-Algorithm") != "" {
+					t.Errorf("%s: checksum of the SDK: %v", r.Op, r.Header)
+				}
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestTLS(t *testing.T) {
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			environment(t)
+			s := fakes3.NewTLS(t, "media")
+			ca := filepath.Join(t.TempDir(), "ca.pem")
+			if err := os.WriteFile(ca, s.CertPEM(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("AWS_CA_BUNDLE", ca)
+			b := open(t, s)
+			o, src := shape.make()
+			if _, err := b.Create(ctx, o, src); err != nil {
+				t.Fatal(err)
+			}
+			var hashes []string
+			for part := range slices.Chunk(src.data, partSize) {
+				sum := sha256.Sum256(part)
+				hashes = append(hashes, hex.EncodeToString(sum[:]))
+			}
+			var sent []string
+			for _, r := range s.Requests() {
+				if r.Header.Get("X-Amz-Security-Token") != "test-token" {
+					t.Errorf("%s: no session token", r.Op)
+				}
+				if r.Header.Get("X-Amz-Acl") != "" {
+					t.Errorf("%s: ACL header", r.Op)
+				}
+				if r.Op == "PutObject" || r.Op == "UploadPart" {
+					sent = append(sent, r.Header.Get("X-Amz-Content-Sha256"))
+					if r.Header.Get("Content-Md5") == "" {
+						t.Errorf("%s: no Content-MD5", r.Op)
+					}
+				}
+			}
+			if !slices.Equal(sent, hashes) {
+				t.Errorf("payload hashes %v, want %v", sent, hashes)
+			}
+		})
+	}
+}
+
+func TestStatDifferences(t *testing.T) {
+	environment(t)
+	s := fakes3.New(t, "media")
+	var forbidden atomic.Bool
+	s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+		if r.Op == "HeadObject" && forbidden.Load() {
+			return fakes3.Fault{Status: 403}
+		}
+		return fakes3.Fault{}
+	}
+	b := open(t, s)
+	o, src := single()
+	for _, c := range []struct {
+		change func(*fakes3.Object)
+		want   string
+	}{
+		{func(f *fakes3.Object) { f.Body = append(f.Body, '!') }, "its size is 16 bytes instead of 15"},
+		{func(f *fakes3.Object) {
+			f.Body = []byte("another episode")
+			f.Header.Set("X-Amz-Meta-Podcasts-Sha256", strings.Repeat("0", 64))
+		}, "podcasts-sha256 is"},
+		{func(f *fakes3.Object) { f.Header.Del("X-Amz-Meta-Podcasts-Sha256") }, "it has no podcasts-sha256 metadata, so its contents cannot be verified"},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Type", "audio/mp4") }, `Content-Type is "audio/mp4" instead of "audio/mpeg"`},
+		{func(f *fakes3.Object) { f.Header.Set("Cache-Control", "x") }, `Cache-Control is "x" instead of "public, max-age=86400"`},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Encoding", "gzip") }, `Content-Encoding is "gzip" instead of ""`},
+		{func(f *fakes3.Object) { f.Header.Set("Content-Disposition", "attachment") }, `Content-Disposition is "attachment" instead of ""`},
+	} {
+		f := stored(o, bytes.Clone(src.data))
+		c.change(&f)
+		s.Put(key, f)
+		state, diff, err := b.Stat(ctx, o)
+		if err != nil || state != Different || len(diff) != 1 || !strings.HasPrefix(diff[0], c.want) {
+			t.Errorf("%q: %v %q %v", c.want, state, diff, err)
+		}
+	}
+	forbidden.Store(true)
+	if state, _, err := b.Stat(ctx, o); err == nil || !strings.Contains(err.Error(), "s3:ListBucket") {
+		t.Error(state, err)
+	}
+}
+
+func TestLostResponse(t *testing.T) {
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := shape.make()
+			s.Hook = first(shape.write, fakes3.Fault{DropAfter: true})
+			present, err := b.Create(ctx, o, src)
+			if !present || err != nil {
+				t.Fatal(present, err)
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestOtherPublisherWins(t *testing.T) {
+	for _, shape := range shapes {
+		for _, same := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s same=%v", shape.name, same), func(t *testing.T) {
+				s, b := start(t)
+				o, src := shape.make()
+				winner := stored(o, src.data)
+				if !same {
+					other := bytes.Clone(src.data)
+					other[0]++
+					wo, _ := object(other)
+					winner = stored(wo, other)
+				}
+				s.Hook = first(shape.write, fakes3.Fault{Before: func() { s.Put(key, winner) }})
+				present, err := b.Create(ctx, o, src)
+				if same && (!present || err != nil) {
+					t.Fatal(present, err)
+				}
+				if conflict, ok := errors.AsType[*ConflictError](err); !same && (!ok || conflict.Key != key || len(conflict.Differences) != 1) {
+					t.Fatal(err)
+				}
+				if got, _ := s.Object(key); !bytes.Equal(got.Body, winner.Body) {
+					t.Error("the winner's bytes were replaced")
+				}
+				clean(t, s, b)
+			})
+		}
+	}
+}
+
+func TestConcurrentWrite(t *testing.T) {
+	conflict := fakes3.Fault{Status: 409, Code: "ConditionalRequestConflict"}
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := shape.make()
+			s.Hook = first(shape.write, conflict)
+			if _, err := b.Create(ctx, o, src); err != nil || count(s, shape.write) != 2 {
+				t.Fatal(err, count(s, shape.write))
+			}
+			clean(t, s, b)
+
+			s, b = start(t)
+			s.Hook = fail(shape.write, conflict)
+			_, err := b.Create(ctx, o, src)
+			if err == nil || count(s, shape.write) != starts || !strings.Contains(err.Error(), "ConditionalRequestConflict") {
+				t.Fatal(err, count(s, shape.write))
+			}
+			nothingStored(t, s)
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestBoundedRetries(t *testing.T) {
+	for _, c := range []struct {
+		name, op string
+		fault    fakes3.Fault
+		shape    int
+	}{
+		{"error in 200", "CompleteMultipartUpload", fakes3.Fault{ErrorIn200: true}, 1},
+		{"500 on put", "PutObject", fakes3.Fault{Status: 500, Code: "InternalError"}, 0},
+		{"429 on part", "UploadPart", fakes3.Fault{Status: 429, Code: "TooMany"}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := shapes[c.shape].make()
+			s.Hook = fail(c.op, c.fault)
+			if _, err := b.Create(ctx, o, src); err == nil {
+				t.Fatal("no error")
+			}
+			if n := count(s, c.op); n != maxAttempts {
+				t.Errorf("%d requests", n)
+			}
+			nothingStored(t, s)
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestSourceFails(t *testing.T) {
+	changed := errors.New("the file changed")
+	t.Run("second part", func(t *testing.T) {
+		s, b := start(t)
+		o, src := multipart()
+		src.before = func(part int) error {
+			if part == 1 {
+				return changed
+			}
+			return nil
+		}
+		if _, err := b.Create(ctx, o, src); !errors.Is(err, changed) {
+			t.Fatal(err)
+		}
+		nothingStored(t, s)
+		clean(t, s, b)
+	})
+	for _, shape := range shapes {
+		t.Run("at the end, "+shape.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := shape.make()
+			src.end = changed
+			if _, err := b.Create(ctx, o, src); !errors.Is(err, changed) {
+				t.Fatal(err)
+			}
+			if n := count(s, shape.write); n != 0 {
+				t.Errorf("%d publishing requests", n)
+			}
+			nothingStored(t, s)
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestCancel(t *testing.T) {
+	s, b := start(t)
+	o, src := multipart()
+	cancelling, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+		if r.Op != "UploadPart" {
+			return fakes3.Fault{}
+		}
+		cancel()
+		return fakes3.Fault{Hang: true}
+	}
+	began := time.Now()
+	_, err := b.Create(cancelling, o, src)
+	if !errors.Is(err, context.Canceled) || time.Since(began) > 10*time.Second {
+		t.Fatal(err, time.Since(began))
+	}
+	if count(s, "AbortMultipartUpload") != 1 {
+		t.Error("not aborted")
+	}
+	nothingStored(t, s)
+	clean(t, s, b)
+}
+
+func TestAbort(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		abort    fakes3.Fault
+		warnings int
+	}{
+		{"fails", fakes3.Fault{Status: 403, Code: "AccessDenied"}, 1},
+		{"already gone", fakes3.Fault{Status: 404, Code: "NoSuchUpload"}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, b := start(t)
+			o, src := multipart()
+			s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+				switch r.Op {
+				case "UploadPart":
+					return fakes3.Fault{Status: 403, Code: "AccessDenied"}
+				case "AbortMultipartUpload":
+					return c.abort
+				}
+				return fakes3.Fault{}
+			}
+			if _, err := b.Create(ctx, o, src); err == nil {
+				t.Fatal("no error")
+			}
+			if w := b.Leftovers(); len(w) != c.warnings {
+				t.Error(w)
+			}
+		})
+	}
+}
+
+func TestLostUploadID(t *testing.T) {
+	s, b := start(t)
+	o, src := multipart()
+	s.Hook = first("CreateMultipartUpload", fakes3.Fault{DropAfter: true})
+	if _, err := b.Create(ctx, o, src); err != nil {
+		t.Fatal(err)
+	}
+	if w := b.Leftovers(); len(w) != 1 || !strings.Contains(w[0], "lifecycle") {
+		t.Error(w)
+	}
+	// The upload whose ID never arrived is left alone.
+	if u := s.OpenUploads(); len(u) != 1 {
+		t.Error(u)
+	}
+
+	// A clear refusal leaves nothing behind.
+	s, b = start(t)
+	s.Hook = fail("CreateMultipartUpload", fakes3.Fault{Status: 403, Code: "AccessDenied"})
+	if _, err := b.Create(ctx, o, src); err == nil {
+		t.Fatal("no error")
+	}
+	clean(t, s, b)
+}
+
+func TestOtherUploadUntouched(t *testing.T) {
+	s, b := start(t)
+	o, src := multipart()
+	other := open(t, s)
+	if _, err := other.startUpload(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	s.Hook = first("UploadPart", fakes3.Fault{Status: 403, Code: "AccessDenied"})
+	if _, err := b.Create(ctx, o, src); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := b.Create(ctx, o, src); err != nil {
+		t.Fatal(err)
+	}
+	if u := s.OpenUploads(); len(u) != 1 {
+		t.Error(u)
+	}
+}
+
+func TestCheckCreateOnly(t *testing.T) {
+	for _, multi := range []bool{false, true} {
+		t.Run(fmt.Sprintf("multipart=%v", multi), func(t *testing.T) {
+			s, b := start(t)
+			if err := b.CheckCreateOnly(ctx, multi); err != nil {
+				t.Fatal(err)
+			}
+			marker, ok := s.Object(defaultCheckKey)
+			if !ok || string(marker.Body) != markerText || marker.Header.Get("Content-Type") != "text/plain" {
+				t.Fatal(marker.Header)
+			}
+			clean(t, s, b)
+
+			s.ResetRequests()
+			if err := b.CheckCreateOnly(ctx, multi); err != nil {
+				t.Fatal(err)
+			}
+			if again, _ := s.Object(defaultCheckKey); fmt.Sprint(again) != fmt.Sprint(marker) {
+				t.Error("the check object changed")
+			}
+			if count(s, "PutObject") != 1 {
+				t.Error(count(s, "PutObject"))
+			}
+			clean(t, s, b)
+		})
+	}
+}
+
+func TestCheckCreateOnlyFails(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(*fakes3.Server)
+		want  string
+	}{
+		{"conditions ignored", func(s *fakes3.Server) { s.IgnoreConditions = true }, "cannot protect"},
+		{"ignored for completion", func(s *fakes3.Server) {
+			s.Hook = fail("CompleteMultipartUpload", fakes3.Fault{Before: func() { s.IgnoreConditions = true }})
+		}, "cannot protect"},
+		{"metadata dropped", func(s *fakes3.Server) { s.DropMetadata = true }, "cannot be verified"},
+		{"412 before completion", func(s *fakes3.Server) {
+			s.Hook = fail("UploadPart", fakes3.Fault{Status: 412, Code: "PreconditionFailed"})
+		}, "cannot check"},
+		{"put refused", func(s *fakes3.Server) {
+			s.Hook = fail("PutObject", fakes3.Fault{Status: 501, Code: "NotImplemented"})
+		}, "NotImplemented"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, b := start(t)
+			c.setup(s)
+			err := b.CheckCreateOnly(ctx, true)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatal(err)
+			}
+			clean(t, s, b)
+		})
+	}
+
+	t.Run("ignored on a later run", func(t *testing.T) {
+		s, b := start(t)
+		if err := b.CheckCreateOnly(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		s.IgnoreConditions = true
+		if err := b.CheckCreateOnly(ctx, false); err == nil || !strings.Contains(err.Error(), "cannot protect") {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("foreign object", func(t *testing.T) {
+		s, b := start(t)
+		foreign := fakes3.Object{Body: []byte("mine"), Header: http.Header{"Content-Type": {"text/plain"}}}
+		s.Put(defaultCheckKey, foreign)
+		err := b.CheckCreateOnly(ctx, true)
+		if err == nil || !strings.Contains(err.Error(), "--check-key") || s.Writes() != 0 {
+			t.Fatal(err, s.Writes())
+		}
+		if got, _ := s.Object(defaultCheckKey); string(got.Body) != "mine" {
+			t.Error("replaced")
+		}
+	})
+}
+
+func TestEndpoint(t *testing.T) {
+	for _, good := range []string{"https://s3.example.com", "https://s3.example.com/", "http://localhost:9000",
+		"http://127.1.2.3", "http://[::1]:9000"} {
+		if err := checkEndpoint(good); err != nil {
+			t.Error(good, err)
+		}
+	}
+	bad := []string{"http://s3.example.com", "http://10.0.0.1", "http://localhost.example.com", "s3.example.com",
+		"ftp://localhost", "https://user:secret@s3.example.com", "https://s3.example.com?x=1",
+		"https://s3.example.com/#a", "https://s3.example.com/path", "https://"}
+	environment(t)
+	for _, endpoint := range bad {
+		_, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: endpoint})
+		if err == nil || !strings.Contains(err.Error(), "endpoint") || strings.Contains(err.Error(), "secret@") {
+			t.Error("settings", endpoint, err)
+		}
+		t.Setenv("AWS_ENDPOINT_URL_S3", endpoint)
+		_, err = Open(ctx, Settings{Bucket: "media", Region: "test"})
+		if err == nil || !strings.Contains(err.Error(), "endpoint") || strings.Contains(err.Error(), "secret@") {
+			t.Error("environment", endpoint, err)
+		}
+		os.Unsetenv("AWS_ENDPOINT_URL_S3")
+	}
+}
+
+// A redirect could lead credentials to any address, also to plain http.
+func TestRedirectNotFollowed(t *testing.T) {
+	environment(t)
+	var followed atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Add(1) }))
+	defer target.Close()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		service := httptest.NewServer(http.RedirectHandler(target.URL, status))
+		_, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: service.URL, PathStyle: true})
+		service.Close()
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+			t.Errorf("status %d: %v", status, err)
+		}
+	}
+	if n := followed.Load(); n != 0 {
+		t.Errorf("%d redirects were followed", n)
+	}
+}
+
+func TestOpenFromEnvironment(t *testing.T) {
+	environment(t)
+	s := fakes3.New(t, "media")
+	t.Setenv("AWS_ENDPOINT_URL_S3", s.URL())
+	t.Setenv("AWS_REGION", "test")
+	if _, err := Open(ctx, Settings{Bucket: "media", PathStyle: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenFails(t *testing.T) {
+	const marker = "SECRETMARKER"
+	environment(t)
+	s := fakes3.New(t, "media")
+	var status atomic.Int32 // of HeadBucket, if not 0
+	s.Hook = func(*fakes3.Request, int) fakes3.Fault { return fakes3.Fault{Status: int(status.Load())} }
+	check := func(t *testing.T, st Settings, want string) {
+		t.Helper()
+		_, err := Open(ctx, st)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), marker) {
+			t.Errorf("want %q: %v", want, err)
+		}
+	}
+	other := settings(s)
+	other.Bucket = "absent"
+	check(t, other, "does not create buckets")
+	status.Store(403)
+	check(t, settings(s), "s3:ListBucket")
+	status.Store(301)
+	check(t, settings(s), "wrong region or endpoint")
+	status.Store(0)
+
+	noRegion := settings(s)
+	noRegion.Region = ""
+	check(t, noRegion, "no region")
+
+	closed := settings(s)
+	closed.Endpoint = "http://127.0.0.1:1"
+	check(t, closed, "refused")
+
+	t.Run("no credentials", func(t *testing.T) {
+		os.Unsetenv("AWS_ACCESS_KEY_ID")
+		os.Unsetenv("AWS_SECRET_ACCESS_KEY")
+		check(t, settings(s), "no usable AWS credentials")
+		t.Setenv("AWS_PROFILE", marker)
+		check(t, settings(s), "profile does not exist")
+	})
+	t.Run("broken files", func(t *testing.T) {
+		os.Unsetenv("AWS_ACCESS_KEY_ID")
+		os.Unsetenv("AWS_SECRET_ACCESS_KEY")
+		file := filepath.Join(t.TempDir(), "credentials")
+		t.Setenv("AWS_SHARED_CREDENTIALS_FILE", file)
+		for _, text := range []string{
+			"[default\naws_secret_access_key " + marker,
+			"[default]\ncredential_process = false " + marker + "\n",
+			"[default]\naws_access_key_id = " + marker + "\n",
+		} {
+			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			check(t, settings(s), "AWS")
+		}
+	})
+}
+
+func TestNoSecretsInErrors(t *testing.T) {
+	const marker = "SECRETMARKER"
+	environment(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", marker+"ID")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", marker+"KEY")
+	t.Setenv("AWS_SESSION_TOKEN", marker+"TOKEN")
+	s := fakes3.New(t, "media")
+	b := open(t, s)
+	o, src := multipart()
+	var texts []string
+	// The fields of the server must not change after the first request.
+	var fault atomic.Pointer[fakes3.Fault]
+	var headWorks atomic.Bool
+	s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+		if f := fault.Load(); f != nil && !(r.Op == "HeadObject" && headWorks.Load()) {
+			return *f
+		}
+		return fakes3.Fault{}
+	}
+	for _, f := range []fakes3.Fault{
+		{Status: 403, Code: "AccessDenied", Message: marker},
+		{Status: 400, Code: marker, Message: marker},
+		{DropBefore: true},
+	} {
+		fault.Store(&f)
+		headWorks.Store(false)
+		_, _, statErr := b.Stat(ctx, o)
+		so, ssrc := single()
+		_, singleErr := b.Create(ctx, so, ssrc)
+		checkErr := b.CheckCreateOnly(ctx, true)
+		// So that the errors of the writes themselves are reached too.
+		headWorks.Store(true)
+		_, createErr := b.Create(ctx, o, src)
+		for _, err := range []error{statErr, singleErr, checkErr, createErr} {
+			if err == nil {
+				t.Fatal("no error")
+			}
+			texts = append(texts, err.Error())
+		}
+	}
+	texts = append(texts, b.Leftovers()...)
+	for _, text := range texts {
+		if strings.Contains(text, marker) || strings.Contains(text, "127.0.0.1") {
+			t.Error(text)
+		}
+	}
+}
