@@ -1,0 +1,13 @@
+# The smallest complete local-only podcast site. All media are in media/ and
+# are synthetic; there are no S3 settings and nothing is fetched. Because
+# params.podcasts.media is absent, the mode is "local" and the root is "media".
+#
+# Regenerate the media from the repository root:
+#   go run ./internal/fixtures local exampleLocalSite/media
+baseURL = "https://podcast.example.org/show/"
+title = "Local Example Podcast"
+# The site has no tags or categories.
+disableKinds = ["taxonomy", "term"]
+
+[[module.imports]]
+path = "git.skobk.in/skobkin/hugo-podcasts"

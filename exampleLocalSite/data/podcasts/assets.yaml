@@ -1,0 +1,3 @@
+# Used by both the show and the pilot, so it is declared once.
+banner:
+  source: images/show-banner.png

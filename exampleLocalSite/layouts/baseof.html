@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="{{ site.Language.Locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; }
+    img { max-width: 100%; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    {{- block "main" . }}{{ end }}
+  </main>
+</body>
+</html>

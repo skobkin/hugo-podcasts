@@ -9,7 +9,7 @@ picture or text comes from anywhere else.
 
 To regenerate them offline, run this from the repository root:
 
-    go run ./internal/fixtures exampleSite/media
+    go run ./internal/fixtures example exampleSite/media
 
 `go test ./internal/fixtures` checks that the committed files match the
 generator.

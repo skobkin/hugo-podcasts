@@ -2,4 +2,7 @@
 /exampleSite/build/
 /exampleSite/public/
 /exampleSite/resources/
+/exampleLocalSite/build/
+/exampleLocalSite/public/
+/exampleLocalSite/resources/
 .hugo_build.lock

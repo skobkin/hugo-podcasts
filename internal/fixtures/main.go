@@ -1,4 +1,4 @@
-// Command fixtures generates the synthetic media of the example site. The
+// Command fixtures generates the synthetic media of the example sites. The
 // output is deterministic, so that the committed files can be checked.
 package main
 
@@ -16,19 +16,20 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./internal/fixtures <directory>")
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: go run ./internal/fixtures <example|local> <directory>")
 		os.Exit(2)
 	}
-	if err := generate(os.Args[1]); err != nil {
+	if err := generate(os.Args[1], os.Args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-// generate writes all fixtures below dir and leaves other files alone.
-func generate(dir string) error {
-	files, err := fixtures()
+// generate writes the fixtures of one site below dir and leaves other files
+// alone.
+func generate(site, dir string) error {
+	files, err := fixtures(site)
 	if err != nil {
 		return err
 	}
@@ -44,12 +45,21 @@ func generate(dir string) error {
 	return nil
 }
 
-// fixtures returns the content of every file by its slash-separated path.
-func fixtures() (map[string][]byte, error) {
-	files := map[string][]byte{}
+// spec describes the files of one site by their slash-separated paths.
+type spec struct {
+	audio  map[string]string     // ID3 title
+	images map[string]color.RGBA // fill colour
+	texts  map[string]string     // whole content
+}
 
-	// The titles keep the files distinct although all of them are silent.
-	for name, title := range map[string]string{
+// The titles and colours keep the files distinct.
+var specs = map[string]spec{
+	"example": exampleSpec,
+	"local":   localSpec,
+}
+
+var exampleSpec = spec{
+	audio: map[string]string{
 		"example-show/pilot.mp3":    "Synthetic pilot episode",
 		"example-show/Part 1+2.mp3": "Synthetic parts one and two",
 		"example-show/outtakes.mp3": "Synthetic outtakes",
@@ -60,25 +70,16 @@ func fixtures() (map[string][]byte, error) {
 		"private/scheduled.mp3":     "Synthetic scheduled episode",
 		"private/retired.mp3":       "Synthetic retired episode",
 		"private/unreferenced.mp3":  "Synthetic unreferenced file",
-	} {
-		files[name] = silentMP3(title)
-	}
-
-	for name, c := range map[string]color.RGBA{
+	},
+	images: map[string]color.RGBA{
 		"images/example-show-cover.png":  {R: 0x1f, G: 0x6f, B: 0xb2, A: 0xff},
 		"images/example-show-banner.png": {R: 0x2e, G: 0x8b, B: 0x57, A: 0xff},
 		"images/field-notes-cover.png":   {R: 0xc8, G: 0x7f, B: 0x0a, A: 0xff},
 		"images/bonus-cover.png":         {R: 0x8e, G: 0x44, B: 0xad, A: 0xff},
 		"images/ada.png":                 {R: 0xc0, G: 0x39, B: 0x2b, A: 0xff},
-	} {
-		b, err := solidPNG(c)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		files[name] = b
-	}
-
-	files["texts/pilot.en.srt"] = []byte(`1
+	},
+	texts: map[string]string{
+		"texts/pilot.en.srt": `1
 00:00:00,000 --> 00:00:00,400
 This is a synthetic transcript.
 
@@ -86,8 +87,8 @@ This is a synthetic transcript.
 00:00:00,400 --> 00:00:01,000
 The audio is silent,
 so these words are made up.
-`)
-	files["texts/pilot.ru.srt"] = []byte(`1
+`,
+		"texts/pilot.ru.srt": `1
 00:00:00,000 --> 00:00:00,400
 Это синтетическая расшифровка.
 
@@ -95,23 +96,81 @@ so these words are made up.
 00:00:00,400 --> 00:00:01,000
 Звука здесь нет,
 поэтому эти слова выдуманы.
-`)
-	files["texts/dawn.srt"] = []byte(`1
+`,
+		"texts/dawn.srt": `1
 00:00:00,000 --> 00:00:00,500
 Synthetic field notes at dawn.
 
 2
 00:00:00,500 --> 00:00:01,000
 Nothing was recorded.
-`)
-	files["chapters/pilot.json"] = []byte(`{
+`,
+		"chapters/pilot.json": `{
   "version": "1.2.0",
   "chapters": [
     {"startTime": 0, "title": "Synthetic introduction"},
     {"startTime": 0.5, "title": "Synthetic ending"}
   ]
 }
-`)
+`,
+	},
+}
+
+var localSpec = spec{
+	audio: map[string]string{
+		"audio/pilot.mp3": "Synthetic local pilot",
+		"audio/short.mp3": "Synthetic local short episode",
+	},
+	images: map[string]color.RGBA{
+		"images/show-cover.png":  {R: 0x00, G: 0x80, B: 0x80, A: 0xff},
+		"images/show-banner.png": {R: 0x55, G: 0x6b, B: 0x2f, A: 0xff},
+		"images/pilot-cover.png": {R: 0x80, G: 0x00, B: 0x40, A: 0xff},
+		"images/host.png":        {R: 0x46, G: 0x46, B: 0x8c, A: 0xff},
+	},
+	texts: map[string]string{
+		"texts/pilot.vtt": `WEBVTT
+
+00:00.000 --> 00:01.000
+This local transcript is synthetic.
+`,
+		"texts/pilot.json": `{
+  "version": "1.0.0",
+  "segments": [
+    {"startTime": 0, "endTime": 1, "body": "This local transcript is synthetic."}
+  ]
+}
+`,
+		"chapters/pilot.json": `{
+  "version": "1.2.0",
+  "chapters": [
+    {"startTime": 0, "title": "Synthetic local chapter"}
+  ]
+}
+`,
+	},
+}
+
+// fixtures returns the content of every file of a site by its slash-separated
+// path.
+func fixtures(site string) (map[string][]byte, error) {
+	s, ok := specs[site]
+	if !ok {
+		return nil, fmt.Errorf("unknown site %q", site)
+	}
+	files := map[string][]byte{}
+	for name, title := range s.audio {
+		files[name] = silentMP3(title)
+	}
+	for name, c := range s.images {
+		b, err := solidPNG(c)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		files[name] = b
+	}
+	for name, text := range s.texts {
+		files[name] = []byte(text)
+	}
 	return files, nil
 }
 

@@ -1,0 +1,7 @@
+{{ define "main" }}
+  <h1>{{ .Title }}</h1>
+  {{ .Content }}
+  {{- with site.GetPage "/show" }}
+    <p><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></p>
+  {{- end }}
+{{ end }}
