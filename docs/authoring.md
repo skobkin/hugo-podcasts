@@ -29,8 +29,8 @@ podcast:
 
 `media/pilot.mp3` must exist.
 
-The default media mode is `local`. The module does not copy local files into
-the site yet; see [assets](assets.md#local-files-are-not-copied).
+The default media mode is `local`: `build` copies the file into the site. See
+[hosting](hosting.md) for this and for S3.
 
 ## File locations
 

@@ -12,11 +12,13 @@ helper written in Go.
   files would both claim.
 - Resolves every media file to a public URL, size, media type and SHA-256
   digest, and writes a JSON inventory.
-- Gives templates the resolved data, and checks the rendered site for files
-  that must not be public.
+- Gives templates the resolved data.
+- Copies the selected local media into the site, so that any static web server can
+  host it, and checks the result for missing, changed and private files.
+- Previews the site together with its local media.
 
-It does **not** generate RSS feeds, provide an audio player, copy local media
-files into the site or upload anything. A feed path is only reserved.
+It does **not** generate RSS feeds, provide an audio player or upload anything. A
+feed path is only reserved, and files for S3 are only listed.
 
 ## Requirements
 
@@ -28,18 +30,24 @@ files into the site or upload anything. A feed path is only reserved.
 From this checkout:
 
 ```sh
-make setup    # install the pinned Hugo; needs network access
-make serve    # preview the example site
-make example  # build the example site
-make check    # run all checks
+make setup        # install the pinned Hugo; needs network access
+make serve        # preview the example site
+make serve-local  # preview the site without any S3 settings
+make example      # build both example sites
+make check        # run all checks
 ```
 
-`make example` writes the site to
-`exampleSite/build/podcasts/production/public`, and the inventory to
-`exampleSite/build/podcasts/production/inventory.json`. `make clean` removes
-`exampleSite/build`.
+| Site | Shows |
+|---|---|
+| `exampleLocalSite` | The smallest configuration. The site hosts all of its media itself. |
+| `exampleSite` | Two shows, two languages, drafts, and audio in S3 next to local files. |
 
-Builds and checks need no network after setup.
+`make example` writes each site to `build/podcasts/production/public` in its
+directory, and the inventory next to `public`. `make clean` removes both `build`
+directories.
+
+Builds and checks need no network after setup. `make test-large` is not part of
+`make check`. It tests a 5 GiB file and needs about 10 GB below `TMPDIR`.
 
 ## Use in your site
 
@@ -78,8 +86,9 @@ Build from the site directory, with `hugo` on `PATH` (or pass `--hugo`):
 go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts build
 ```
 
-The site is written to `build/podcasts/production/public`. Add the generated
-files to `.gitignore`:
+The complete site, including local media, is written to
+`build/podcasts/production/public`. [Hosting](docs/hosting.md) explains how to
+deploy it. Add the generated files to `.gitignore`:
 
 ```
 build/
@@ -99,9 +108,10 @@ podcasts <command> [flags]
 | Command | What it does |
 |---|---|
 | `prepare` | Validate, then write `catalog.json` and `inventory.json` to `build/podcasts/<profile>/`. |
-| `build` | `prepare`, render into `build/podcasts/<profile>/public`, verify. The previous output is replaced only if all steps succeed. |
-| `verify` | Check a site that you rendered with `hugo` after `prepare`. |
-| `serve` | Prepare a preview and run `hugo server`. |
+| `build` | `prepare`, render into `build/podcasts/<profile>/public`, add local media, verify. The previous output is replaced only if all steps succeed. |
+| `copy-media` | Add local media to a site that you rendered with `hugo` after `prepare`. |
+| `verify` | Check such a site. |
+| `serve` | Prepare a preview and serve it together with its local media. |
 
 | Flag | Meaning |
 |---|---|
@@ -112,19 +122,35 @@ podcasts <command> [flags]
 | `--environment` | Hugo environment. Default: `development` for `serve`, otherwise `production`. |
 | `--clock` | Build as if it were this RFC 3339 time. |
 | `--media-root` | Read media from this directory, relative to the current directory. |
-| `--output` | `verify` only: the rendered site, relative to the current directory. Default: `public` in the site directory. |
+| `--output` | `copy-media` and `verify` only: the rendered site, relative to the current directory. Default: `public` in the site directory. |
 | `--port` | `serve` only. Default: 1313. |
+| `--bind` | `serve` only: the address to listen on. Default: 127.0.0.1, which only this computer can reach. |
 
 Commands that write the same profile wait for each other. `serve` has its own
 data and can run next to a build.
 
-`serve` prepares the data once. After you change a podcast page, data file or
-media file, restart it. It warns about changed or new podcast pages.
+`serve` prepares the data once. After you change a podcast page or data file,
+restart it. It warns about changed or new podcast pages. A changed media file is
+served at once, but pages show its old size and digest until a restart.
+
+`build` is the recommended way. If you must run Hugo yourself, use this order:
+
+```sh
+podcasts prepare
+hugo --cleanDestinationDir
+podcasts copy-media
+podcasts verify
+```
+
+Here `podcasts` stands for the `go run` command above. Without
+`--cleanDestinationDir`, media files of an earlier run stay in `public`.
 
 ## Documentation
 
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Assets](docs/assets.md): media paths, URLs and the inventory
+- [Hosting](docs/hosting.md): local and S3 media, preview, deployment, server
+  requirements, disk space
 - [Architecture](docs/architecture.md): how it works, decisions and limits
 
 ## License

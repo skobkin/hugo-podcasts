@@ -272,10 +272,14 @@ Conflicts are errors:
 - Every show and episode page exists in the output, in every language.
 - No file occupies a reserved feed path, or has a name that differs from a
   podcast page, feed or local asset only by letter case or Unicode form.
-- A local asset that is in the output has the inventory digest.
+- Every local asset is in the output, with the size and digest in the inventory.
+- The output has no symbolic links.
 - No output file has the same bytes as the catalog, the inventory, an `s3`
   source or any other file in the media root that is not a selected local
   asset. A local asset at its own destination is allowed.
+
+`build` hashes local assets when it publishes them and does not read them again
+here. `verify` reads them all.
 
 It compares bytes, so it does not find resized or converted copies. `build`
 also fails if Hugo reports duplicate target paths, or if Hugo has written another
@@ -284,28 +288,24 @@ file over a static file.
 Never deploy `catalog.json` or `inventory.json`. Deploy only the `public`
 directory.
 
-## Local files are not copied
+## Publishing local files
 
-The module does not copy local assets into the output. Their URLs are correct,
-but the files are missing until something puts them there. The helper prints
-how many are missing.
+`build` copies every selected `local` asset from its source to its destination in
+the output, byte for byte and once. The inventory alone decides what is copied;
+the media root is never published as a whole. `s3` assets are not copied.
 
-You can mount a chosen file as a static file. The bytes must be the same as the
-source, and the static path must equal the destination. The example site does
-this for one image:
+- The copied bytes are hashed while they are written. If they are not those in
+  the inventory, the build fails, so a file that changes during a build is not
+  published half old and half new.
+- A file that is already in the output at a destination, for example from a
+  static mount, is kept if its contents are the same. Otherwise the build fails.
+- Each build starts with an empty output, so removed assets and old destinations
+  disappear.
+- An unchanged file is taken over from the previous output of the profile, after
+  its contents have been compared, see [hosting](hosting.md#disk-space-and-time).
+  Therefore do not edit files in `public` in place.
 
-```toml
-[[module.mounts]]
-source = "static"
-target = "static"
+`serve` does not copy local assets. It serves them from the media root.
 
-[[module.mounts]]
-source = "media/images/example-show-cover.png"
-target = "static/images/example-show-cover.png"
-```
-
-The first mount is needed because declaring any mount for `static` replaces
-Hugo's default one.
-
-Do not mount the whole media root: it would publish private and `s3` files, and
-`verify` fails.
+You do not need static mounts for media. In particular, do not mount the whole
+media root: it would publish private and `s3` files, and `verify` fails.

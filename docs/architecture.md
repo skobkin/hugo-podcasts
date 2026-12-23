@@ -13,15 +13,19 @@ URLs.
    claims output paths, reads media files for size and digest, and writes
    `catalog.json` and `inventory.json`.
 3. **Render.** An ordinary Hugo run. Module partials read the two files.
-4. **Verify.** The helper checks the rendered output.
-5. **Install.** The helper moves the results into place.
+4. **Publish.** The helper adds the local assets of the inventory to the output.
+5. **Verify.** The helper checks the complete output.
+6. **Install.** The helper moves the results into place.
+
+An S3 publication step needs only the inventory: the assets with mode `s3`, their
+sources, object keys, media types and digests. It does not depend on rendering.
 
 ## Packages
 
 | Path | Contents |
 |---|---|
 | `cmd/podcasts` | Command line |
-| `internal/build` | Hugo runs, file output, verification |
+| `internal/build` | Hugo runs, file output, local media, verification, preview server |
 | `internal/content` | Authoring format, validation, catalog |
 | `internal/inventory` | Asset resolution |
 | `internal/media` | Path rules, URLs, media types, digests |
@@ -45,8 +49,26 @@ place, and removes `public.previous`. If a step fails, the old `public` is put
 back. The next run removes or restores what a killed run has left.
 
 `serve` uses `build/podcasts/serve-<port>/` with its own lock, so builds do not
-disturb it. Hugo's own `.hugo_build.lock` protects the shared `resources`
+disturb it. The helper listens on the public port. It answers requests for
+selected local assets from the media root and passes all others to `hugo server`
+on a free port of the loopback interface. Hugo's own `.hugo_build.lock` protects the shared `resources`
 directory.
+
+## Local media
+
+Hugo never sees the media files. After rendering, the helper goes through the
+local assets in the inventory:
+
+- Reads are confined to the media root and writes to the output directory
+  (`os.Root`), also through symbolic links.
+- It only creates files. It never opens an existing one for writing.
+- If the previous `public` has a file of the right size at the same destination,
+  the helper hard-links it into the new output and hashes it. If the digest is
+  wrong or the file system has no hard links, it copies the source instead.
+- Otherwise it copies the source and hashes the bytes on the way.
+
+So a new file is read twice (inventory, copy) and written once. An unchanged file
+is also read twice (source, previous copy) and not written.
 
 ## Output path conflicts
 
@@ -88,12 +110,16 @@ normalization.
 | Own check of output paths | Hugo's duplicate warning does not cover static files. |
 | Commands on one profile run one after another | The results are three files that belong together. |
 | No inventory without a complete run | A script can tell a finished build from a broken one. |
+| Media copied by the helper, not by Hugo | Hugo would need a mount per file, and its server holds static files in memory. |
+| Unchanged media linked from the previous output | Otherwise old and new site together need twice the space of an archive. |
+| Contents always hashed | Size and modification time do not prove that a file is unchanged. |
+| Preview serves media itself | A copy or link in Hugo's output would cost space or let Hugo write to the source. |
 | `+` encoded as `%2B` | S3-compatible services may read `+` as a space. |
 | Published paths are NFC, sources are not changed | Names that look the same must not be two files or keys, but a file must be found under its own name. |
 
 ## Limitations
 
-- Feeds, a player, media copying and uploads are outside the current code.
+- Feeds, a player and uploads are outside the current code.
 - Languages cannot have different base URLs or podcast settings.
 - `uglyURLs` cannot be combined with `defaultContentLanguageInSubdir`: Hugo
   0.173.0 itself then writes the default home page twice.
@@ -124,6 +150,14 @@ normalization.
   twice if a home page has bundled files. Keep large media in the media root, not
   in `static`.
 - `serve` prepares data once and does not run `verify`.
+- `build` notices a source that changes while it is copied. If an unchanged copy
+  comes from the previous output, a change of the source with the same size after
+  the inventory was made is not noticed until the next build. The published file
+  still matches the inventory.
+- If `copy-media` is killed, it can leave an incomplete file in the output, which
+  the next `copy-media` and `verify` report. Render again with
+  `--cleanDestinationDir`. `build` does not have this problem.
+- Media files are copied and hashed one after another.
 
 ## Add a field
 
