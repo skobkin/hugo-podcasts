@@ -442,3 +442,18 @@ func TestLostResponse(t *testing.T) {
 	}
 	f.expect(f.run("upload"), 0, `present "a.mp3"`, "already present: 1.")
 }
+
+// Such a service protects small files only, so nothing may be written.
+func TestServiceIgnoringConditionsOfMultipartUploads(t *testing.T) {
+	f := newFixture(t)
+	f.add("a.mp3", inventory.S3, []byte("small"))
+	f.add("b.mp3", inventory.S3, large())
+	f.server.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+		if r.Op == "CompleteMultipartUpload" {
+			return fakes3.Fault{Before: func() { f.server.IgnoreConditions = true }}
+		}
+		return fakes3.Fault{}
+	}
+	f.expect(f.run("upload"), 1, "cannot protect existing objects", `not uploaded "a.mp3"`, `not uploaded "b.mp3"`)
+	f.absent("a.mp3", "b.mp3")
+}

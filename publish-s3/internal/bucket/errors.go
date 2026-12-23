@@ -156,7 +156,11 @@ func configError(ctx context.Context, err error) error {
 }
 
 func credentialsError(ctx context.Context, err error) error {
-	if cause := cancelled(ctx, err); cause != nil {
+	switch cause := cancelled(ctx, err); cause {
+	case nil:
+	case context.DeadlineExceeded:
+		return fmt.Errorf("getting the AWS credentials took too long: %w", cause)
+	default:
 		return fmt.Errorf("getting the AWS credentials was cancelled: %w", cause)
 	}
 	return errors.New("no usable AWS credentials; set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (with AWS_SESSION_TOKEN for temporary ones), or AWS_PROFILE")

@@ -26,6 +26,8 @@ const (
 	digestName      = "podcasts-sha256"
 	defaultCheckKey = ".hugo-podcasts/write-check"
 	maxAttempts     = 5 // of one request
+
+	credentialsTimeout = 2 * time.Minute // they may come from another service
 )
 
 // Variables so that tests do not have to wait.
@@ -86,8 +88,6 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 		o.RetryMaxAttempts = 0
 		o.Retryer = retry.NewStandard(func(r *retry.StandardOptions) {
 			r.MaxAttempts = maxAttempts
-			r.Retryables = append(r.Retryables, retry.RetryableHTTPStatusCode{
-				Codes: map[int]struct{}{http.StatusTooManyRequests: {}}})
 			r.Backoff = retryBackoff
 		})
 		// Certificates from AWS_CA_BUNDLE are in the transport.
@@ -95,9 +95,8 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 		if c, ok := o.HTTPClient.(*awshttp.BuildableClient); ok {
 			transport = c.GetTransport()
 		}
-		transport.ResponseHeaderTimeout = 2 * time.Minute
 		o.HTTPClient = &http.Client{
-			Transport: transport,
+			Transport: watchdog{transport},
 			// A redirect could lead the session token to an address that
 			// checkEndpoint would refuse.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -113,7 +112,9 @@ func Open(ctx context.Context, s Settings) (*Bucket, error) {
 	if cfg.Credentials == nil {
 		return nil, credentialsError(ctx, nil)
 	}
-	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
+	limited, cancel := context.WithTimeout(ctx, credentialsTimeout)
+	defer cancel()
+	if _, err := cfg.Credentials.Retrieve(limited); err != nil {
 		return nil, credentialsError(ctx, err)
 	}
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"git.skobk.in/skobkin/hugo-podcasts/publish-s3/internal/fakes3"
 )
@@ -784,5 +787,150 @@ func TestNoSecretsInErrors(t *testing.T) {
 		if strings.Contains(text, marker) || strings.Contains(text, "127.0.0.1") {
 			t.Error(text)
 		}
+	}
+}
+
+// The peer accepts the connection and then neither reads nor answers.
+func TestStalledConnection(t *testing.T) {
+	setStallTimeout(t, 50*time.Millisecond)
+	_, b := start(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close() // the connections stay in the backlog
+	b.client = s3.New(b.client.Options(), func(o *s3.Options) { o.BaseEndpoint = aws.String("http://" + l.Addr().String()) })
+	data := content(32 * mib) // more than the buffers of the socket
+	o, _ := object(data)
+	begin := time.Now()
+	_, err = b.Create(ctx, o, &memory{data: data, part: 64 * mib})
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("error %v, want a timeout", err)
+	}
+	if d := time.Since(begin); d > 20*time.Second {
+		t.Errorf("gave up after %v", d)
+	}
+}
+
+// A slow peer that makes progress is not cut off.
+func TestSlowConnection(t *testing.T) {
+	setStallTimeout(t, time.Second)
+	environment(t)
+	const size = 32 * mib
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			return
+		}
+		requests.Add(1)
+		for {
+			if _, err := io.CopyN(io.Discard, r.Body, mib); err != nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+	b, err := Open(ctx, Settings{Bucket: "media", Region: "test", Endpoint: server.URL, PathStyle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, _ := object(content(size))
+	begin := time.Now()
+	if err := b.put(ctx, o, content(size), sha256.Sum256(content(size))); err != nil {
+		t.Error(err)
+	}
+	if d := time.Since(begin); d < stallTimeout || requests.Load() != 1 {
+		t.Errorf("%d requests in %v, want one that takes longer than the limit", requests.Load(), d)
+	}
+}
+
+func setStallTimeout(t *testing.T, d time.Duration) {
+	old := stallTimeout
+	stallTimeout = d
+	t.Cleanup(func() { stallTimeout = old })
+}
+
+// The source changes while another publisher stores the right file.
+func TestChangedSourceIsNeverPresent(t *testing.T) {
+	s, b := start(t)
+	o, src := multipart()
+	changed := errors.New("the source has changed")
+	src.before = func(part int) error {
+		if part == 0 {
+			return nil
+		}
+		s.Put(o.Key, stored(o, src.data))
+		return changed
+	}
+	if present, err := b.Create(ctx, o, src); present || !errors.Is(err, changed) {
+		t.Errorf("present %v, error %v; want the error of the source", present, err)
+	}
+	clean(t, s, b)
+}
+
+// A service may say yes and store nothing, or something else.
+func TestSuccessIsChecked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*fakes3.Server, Object, []byte) fakes3.Fault
+		want   string
+	}{
+		"nothing stored": {func(*fakes3.Server, Object, []byte) fakes3.Fault { return fakes3.Fault{Status: 404} }, "does not have it"},
+		"other metadata": {func(s *fakes3.Server, o Object, data []byte) fakes3.Fault {
+			return fakes3.Fault{Before: func() { s.Put(o.Key, fakes3.Object{Body: data, Header: http.Header{}}) }}
+		}, "in another way"},
+		"unknown": {func(*fakes3.Server, Object, []byte) fakes3.Fault {
+			return fakes3.Fault{Status: 403, Code: "AccessDenied"}
+		}, "cannot be checked"},
+	} {
+		for shape, make := range map[string]func() (Object, *memory){"single": single, "multipart": multipart} {
+			t.Run(name+"/"+shape, func(t *testing.T) {
+				s, b := start(t)
+				o, src := make()
+				s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+					if r.Op == "HeadObject" {
+						return tc.change(s, o, src.data)
+					}
+					return fakes3.Fault{}
+				}
+				present, err := b.Create(ctx, o, src)
+				if present || err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("present %v, error %v; want %q", present, err, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// After a cancellation the tool still finds out whether the last write worked.
+func TestCancelledWriteIsResolved(t *testing.T) {
+	for op, make := range map[string]func() (Object, *memory){"PutObject": single, "CompleteMultipartUpload": multipart} {
+		t.Run(op, func(t *testing.T) {
+			s, b := start(t)
+			o, src := make()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stored := func() {
+				for range 1000 {
+					if _, ok := s.Object(o.Key); ok {
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+			s.Hook = func(r *fakes3.Request, _ int) fakes3.Fault {
+				switch r.Op {
+				case op:
+					return fakes3.Fault{Before: cancel, DropAfter: true}
+				case "AbortMultipartUpload", "HeadObject":
+					return fakes3.Fault{Before: stored} // the server is faster
+				}
+				return fakes3.Fault{}
+			}
+			if present, err := b.Create(ctx, o, src); !present || err != nil {
+				t.Errorf("present %v, error %v; the object was stored", present, err)
+			}
+			clean(t, s, b)
+		})
 	}
 }

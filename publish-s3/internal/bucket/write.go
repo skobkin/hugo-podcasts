@@ -60,6 +60,11 @@ func (e *ConflictError) Error() string {
 func (b *Bucket) Create(ctx context.Context, o Object, src Source) (present bool, err error) {
 	for attempt := 1; ; attempt++ {
 		writeErr := b.write(ctx, o, src)
+		if _, ok := errors.AsType[*opError](writeErr); writeErr != nil && !ok {
+			// No request has failed, but the source: it differs from the
+			// inventory, whatever the bucket holds.
+			return false, writeErr
+		}
 
 		own, cancel := context.WithTimeout(context.WithoutCancel(ctx), ownTimeout)
 		state, diff, statErr := b.Stat(own, o)
@@ -217,8 +222,9 @@ func (b *Bucket) startUpload(ctx context.Context, o Object) (string, error) {
 			// At the end of the step, so it sees every attempt.
 			return stack.Finalize.Add(middleware.FinalizeMiddlewareFunc("PodcastsUnclear",
 				func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+					sent := ctx.Err() == nil
 					out, meta, err := next.HandleFinalize(ctx, in)
-					if err != nil && unclear(err) {
+					if err != nil && sent && unclear(err) {
 						lost++
 					}
 					return out, meta, err
