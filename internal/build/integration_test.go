@@ -1085,10 +1085,11 @@ func TestServeEnvironment(t *testing.T) {
 	s.script("if [ \"$1\" = server ]; then echo \"$@\" > server.txt; else exec '" + hugoPath + "' \"$@\"; fi\n")
 	o := s.options()
 	o.Hugo = s.path("hugo.sh")
-	if err := Serve(o, 1313); err != nil {
+	port := testPort(t) // Serve listens itself, and 1313 may be in use
+	if err := Serve(o, port); err != nil {
 		t.Fatalf("%v\n%s", err, &s.log)
 	}
-	if got := s.inventory("serve-1313")["episode/example-show/pilot/audio"].Destination; !strings.HasPrefix(got, "dev/") {
+	if got := s.inventory(fmt.Sprintf("serve-%d", port))["episode/example-show/pilot/audio"].Destination; !strings.HasPrefix(got, "dev/") {
 		t.Errorf("object key %q does not use the development settings", got)
 	}
 	if got := s.read("server.txt"); !strings.Contains(got, "--environment development") {

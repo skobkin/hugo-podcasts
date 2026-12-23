@@ -16,12 +16,11 @@ import (
 const usage = `Usage: podcasts <command> [flags]
 
 Commands:
-  prepare  validate the site and write build/podcasts/<profile>/{catalog,inventory}.json
-  build    prepare, render with Hugo into build/podcasts/<profile>/public and verify it
-  copy-media
-           copy local assets into a site that Hugo rendered elsewhere after prepare
-  verify   check a site that Hugo rendered elsewhere after prepare
-  serve    prepare a preview and run Hugo's development server
+  prepare     validate the site and write build/podcasts/<profile>/{catalog,inventory}.json
+  build       prepare, render with Hugo into build/podcasts/<profile>/public, add local media and verify
+  copy-media  add local media to a site that you rendered with Hugo after prepare
+  verify      check such a site
+  serve       prepare a preview and serve it together with its local media
 
 Flags:
 `
@@ -45,6 +44,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&o.Environment, "environment", "", "Hugo environment `name`")
 	flags.StringVar(&o.Clock, "clock", "", "build as if it were this RFC 3339 `time`")
 	flags.StringVar(&o.MediaRoot, "media-root", "", "read media from this `directory` instead of params.podcasts.media.root")
+	flags.StringVar(&o.Bind, "bind", "127.0.0.1", "serve: `address` to listen on")
 	output := flags.String("output", "", "copy-media, verify: `directory` with the rendered site (default <site>/public)")
 	port := flags.Int("port", 1313, "serve: `port` of the development server")
 

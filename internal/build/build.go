@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -47,6 +46,7 @@ type Options struct {
 	Environment string // Hugo environment
 	Clock       string // RFC 3339 time for Hugo; empty means now
 	MediaRoot   string // overrides the configured media root
+	Bind        string // address Serve listens on; empty means 127.0.0.1
 	Log         io.Writer
 
 	dataDir string // where templates find the data of this run, relative to Site
@@ -284,55 +284,6 @@ func sameFile(a, b string) (bool, error) {
 	digestA, errA := media.DigestFile(a)
 	digestB, errB := media.DigestFile(b)
 	return digestA == digestB, errors.Join(errA, errB)
-}
-
-// Serve prepares a preview and runs Hugo's development server. The server reads
-// its data for as long as it runs, so it has its own directory, which no other
-// command changes.
-func Serve(o *Options, port int) error {
-	o.Preview = true
-	if o.Environment == "" && os.Getenv("HUGO_ENVIRONMENT") == "" && os.Getenv("HUGO_ENV") == "" {
-		// The default of Hugo's server. Prepare must read the same configuration.
-		o.Environment = "development"
-	}
-	if o.BaseURL == "" {
-		configured, err := o.siteConfig()
-		if err != nil {
-			return err
-		}
-		u, err := url.Parse(configured.BaseURL)
-		if err != nil {
-			return errors.New("site configuration: baseURL: is not a valid URL")
-		}
-		o.BaseURL = fmt.Sprintf("http://localhost:%d/%s", port, strings.TrimPrefix(u.Path, "/"))
-	}
-	name := fmt.Sprintf("serve-%d", port)
-	dir := filepath.Join(o.Site, filepath.FromSlash(outputDir), name)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return err
-	}
-	lock, err := tryLock(dir + lockSuffix)
-	if err != nil {
-		return err
-	}
-	if lock == nil {
-		return fmt.Errorf("another server for this site already uses port %d", port)
-	}
-	defer lock.Close()
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		return err
-	}
-	o.dataDir = path.Join(outputDir, name)
-	if err := o.prepare(dir); err != nil {
-		return errors.Join(err, os.RemoveAll(dir))
-	}
-	if err := os.RemoveAll(filepath.Join(dir, staticDir)); err != nil {
-		return err
-	}
-	return o.runServer(port)
 }
 
 func writeJSON(name string, value any) error {

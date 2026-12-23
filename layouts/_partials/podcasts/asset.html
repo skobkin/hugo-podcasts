@@ -1,12 +1,19 @@
 {{- /*
   Returns the inventory entry for an asset reference from the catalog, or false
   for an empty reference. This is the only source of media URLs in templates.
+
+  A development server serves local media itself. The effective URL of an asset
+  with a legacy URL points to the production site, where a preview file need not
+  exist, so under "hugo server" it is replaced by the public URL.
   Context: reference string.
 */ -}}
 {{- $asset := false -}}
 {{- with . -}}
   {{- with index (partialCached "podcasts/internal/lookup.html" "").assets . -}}
     {{- $asset = . -}}
+    {{- if and hugo.IsServer (eq .mode "local") -}}
+      {{- $asset = merge . (dict "effectiveUrl" .publicUrl) -}}
+    {{- end -}}
   {{- else -}}
     {{- errorf "hugo-podcasts: asset %q is not in the inventory; run \"podcasts prepare\" again" $ -}}
   {{- end -}}

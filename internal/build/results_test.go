@@ -226,8 +226,9 @@ func TestServeHasItsOwnData(t *testing.T) {
 	s := newSite(t)
 	// Runs until the test stops it, or for half a minute if the test has died.
 	s.script("if [ \"$1\" = server ]; then echo \"$HUGO_PARAMS_PODCASTS_DATADIR\" > started.txt; mv started.txt started; i=0; while [ ! -e stop ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; else exec '" + hugoPath + "' \"$@\"; fi\n")
+	port := testPort(t) // Serve listens itself, and a fixed port may be in use
 	serve := func() error {
-		return Serve(&Options{Site: s.dir, Hugo: s.path("hugo.sh"), Log: &strings.Builder{}}, 1414)
+		return Serve(&Options{Site: s.dir, Hugo: s.path("hugo.sh"), Log: &strings.Builder{}}, port)
 	}
 	done := make(chan error, 1)
 	go func() { done <- serve() }()
@@ -243,7 +244,7 @@ func TestServeHasItsOwnData(t *testing.T) {
 	if len(before) != 2 {
 		t.Errorf("the server has %d files in %s, want the catalog and the inventory", len(before), data)
 	}
-	if err := serve(); err == nil || !strings.Contains(err.Error(), "port 1414") {
+	if err := serve(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("port %d", port)) {
 		t.Errorf("a second server on the port: %v", err)
 	}
 	o := s.options()

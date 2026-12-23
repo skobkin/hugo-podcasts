@@ -233,20 +233,6 @@ func (o *Options) render(destination string) error {
 	return nil
 }
 
-// runServer renders to memory, so that pages with preview addresses never end up
-// in a directory that somebody might deploy.
-func (o *Options) runServer(port int) error {
-	cmd, err := o.command(nil, "server",
-		"--port", strconv.Itoa(port), "--appendPort=false", "--renderToMemory",
-		"--buildDrafts", "--buildFuture", "--buildExpired",
-	)
-	if err != nil {
-		return err
-	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
-}
-
 func exists(name string) bool {
 	_, err := os.Stat(name)
 	return !errors.Is(err, fs.ErrNotExist)
