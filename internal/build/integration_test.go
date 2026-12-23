@@ -52,13 +52,16 @@ type site struct {
 	log bytes.Buffer
 }
 
-func newSite(t *testing.T) *site {
+func newSite(t *testing.T) *site { return copySite(t, "exampleSite") }
+
+// copySite copies the module and one of its example sites.
+func copySite(t *testing.T, example string) *site {
 	t.Helper()
 	root := t.TempDir()
-	for _, name := range []string{"go.mod", "go.sum", "hugo.toml", "layouts", "i18n", "cmd", "internal", "exampleSite"} {
+	for _, name := range []string{"go.mod", "go.sum", "hugo.toml", "layouts", "i18n", "cmd", "internal", example} {
 		copyTree(t, filepath.Join(repository, name), filepath.Join(root, name))
 	}
-	return &site{t: t, dir: filepath.Join(root, "exampleSite")}
+	return &site{t: t, dir: filepath.Join(root, example)}
 }
 
 func copyTree(t *testing.T, from, to string) {
@@ -69,7 +72,7 @@ func copyTree(t *testing.T, from, to string) {
 		}
 		rel, _ := filepath.Rel(from, name)
 		if d.IsDir() {
-			if rel == "build" && filepath.Base(from) == "exampleSite" {
+			if rel == "build" && strings.HasPrefix(filepath.Base(from), "example") {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(to, rel), 0o755)
