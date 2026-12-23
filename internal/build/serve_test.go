@@ -48,6 +48,9 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
+// testPort returns a free port, which Serve binds a little later. Tests that use
+// it must not be parallel: Go runs them before all parallel ones, whose servers
+// and connections could otherwise take the port in between.
 func testPort(t *testing.T) int {
 	t.Helper()
 	port, err := freePort()
@@ -204,7 +207,6 @@ var examplePages = []string{
 }
 
 func TestServeMedia(t *testing.T) {
-	t.Parallel()
 	s := newSite(t)
 	// A name that needs encoding, a local asset with a legacy URL and a draft.
 	const odd = "nested dir/Ünï +100%#?.mp3"
@@ -354,7 +356,6 @@ func TestServeMedia(t *testing.T) {
 }
 
 func TestServeLiveReload(t *testing.T) {
-	t.Parallel()
 	s := newSite(t)
 	srv := s.serve("")
 	_, page := srv.get(srv.base)
@@ -394,7 +395,6 @@ func TestServeLiveReload(t *testing.T) {
 }
 
 func TestServeBaseURL(t *testing.T) {
-	t.Parallel()
 	s := newSite(t)
 	srv := s.serve("https://preview.example.org/other/pod/")
 	_, page := srv.get(srv.base)
@@ -440,7 +440,6 @@ func TestServePortTaken(t *testing.T) {
 }
 
 func TestServeReportsHugoFailure(t *testing.T) {
-	t.Parallel()
 	s := newSite(t)
 	s.script("if [ \"$1\" = server ]; then exit 3; fi\nexec '" + hugoPath + "' \"$@\"\n")
 	o := s.options()
@@ -465,7 +464,6 @@ func checkPortFree(t *testing.T, port int) {
 // TestServeStops signals the built helper: SIGTERM to it alone, and an interrupt
 // to it and Hugo, as Ctrl-C in a terminal does.
 func TestServeStops(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot send signals")
 	}
@@ -483,7 +481,6 @@ func TestServeStops(t *testing.T) {
 		"Ctrl-C":  {signal: os.Interrupt, toHugo: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			s := newSite(t)
 			port := testPort(t)
 			cmd := exec.Command(helper, "serve", "--site", s.dir, "--hugo", s.recordingHugo(), "--port", strconv.Itoa(port), "--bind", "127.0.0.1")

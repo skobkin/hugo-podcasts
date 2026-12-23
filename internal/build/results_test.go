@@ -222,7 +222,6 @@ func TestCleanUpAfterInterruptedInstall(t *testing.T) {
 
 // TestServeHasItsOwnData builds a preview while a server is running.
 func TestServeHasItsOwnData(t *testing.T) {
-	t.Parallel()
 	s := newSite(t)
 	// Runs until the test stops it, or for half a minute if the test has died.
 	s.script("if [ \"$1\" = server ]; then echo \"$HUGO_PARAMS_PODCASTS_DATADIR\" > started.txt; mv started.txt started; i=0; while [ ! -e stop ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; else exec '" + hugoPath + "' \"$@\"; fi\n")

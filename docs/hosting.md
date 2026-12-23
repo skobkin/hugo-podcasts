@@ -81,18 +81,21 @@ address belongs to the production site.
 ## Deployment
 
 ```sh
-podcasts build && rsync -r --checksum --delete build/podcasts/production/public/ host:/srv/podcast/
+podcasts build && rsync -r --checksum --delete build/podcasts/production/public/ host:/srv/podcast/show/
 ```
+
+The `public` directory holds what belongs below the path of the base URL. With
+`https://podcast.example.org/show/`, it is the `show` directory of the server.
 
 - Deploy only after `build` has succeeded, and only the `public` directory.
 - Build with the base URL of the real site (`--base-url` or the configuration).
-  Pages and feeds contain absolute media URLs, so a site built for one address
+  Pages contain absolute media URLs, so a site built for one address
   does not work completely at another.
 - Upload new media before the pages that refer to it, or switch directories at
   once, if your tool allows it.
 - Unchanged media files keep their modification time between builds in the same
   checkout. A new checkout gives every file a new one, so compare checksums, as
-  above.
+  above. This reads all files on both sides.
 
 ## What the server must do
 
@@ -121,8 +124,10 @@ does not read it; it decides by extension. Check these:
 | `.m4a` | `audio/mp4` |
 | `.srt` | `application/x-subrip` |
 | `.vtt` | `text/vtt` |
+| transcript `.json` | `application/json` |
+| transcript `.html` | `text/html` |
 | chapters `.json` | `application/json+chapters` |
-| `.jpg`, `.png`, `.webp` | `image/jpeg`, `image/png`, `image/webp` |
+| `.jpg` and `.jpeg`, `.png`, `.webp` | `image/jpeg`, `image/png`, `image/webp` |
 
 Chapter files and other JSON files have the same extension. To give chapters
 their own type, keep them in one directory and set the type for it. Many servers
@@ -216,3 +221,14 @@ too. Hugo aliases are HTML pages and cannot redirect audio.
   depend on their size.
 - `make clean` or deleting `build/` frees the space. The next build is then a
   first build.
+
+## Limitations
+
+- Nothing is uploaded, neither the site nor `s3` files.
+- Podcast feeds are not generated yet.
+- If you run Hugo yourself, `--cleanDestinationDir` is required, and an
+  interrupted `copy-media` can leave an incomplete file, which `verify` reports.
+- Names with characters such as `:` or `?` cannot be written on Windows. Builds on
+  Windows and macOS are untested.
+
+See [architecture](architecture.md#limitations) for the complete list.

@@ -63,8 +63,9 @@ local assets in the inventory:
   (`os.Root`), also through symbolic links.
 - It only creates files. It never opens an existing one for writing.
 - If the previous `public` has a file of the right size at the same destination,
-  the helper hard-links it into the new output and hashes it. If the digest is
-  wrong or the file system has no hard links, it copies the source instead.
+  with the permissions of a new file, the helper hard-links it into the new output
+  and hashes it. If the digest is wrong or the file system has no hard links, it
+  copies the source instead.
 - Otherwise it copies the source and hashes the bytes on the way.
 
 So a new file is read twice (inventory, copy) and written once. An unchanged file
