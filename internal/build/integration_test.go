@@ -247,9 +247,12 @@ func TestReproducibleFromAnyPath(t *testing.T) {
 	a.build()
 	sameTree(t, "repeated build", first, tree(t, a.path("build/podcasts/production")))
 	after := tree(t, a.dir)
-	maps.DeleteFunc(after, func(name, _ string) bool {
-		return strings.HasPrefix(name, "build/podcasts/") || name == ".hugo_build.lock"
-	})
+	for _, files := range []map[string]string{authored, after} {
+		// Hugo's lock may already be in the example site that was copied.
+		maps.DeleteFunc(files, func(name, _ string) bool {
+			return strings.HasPrefix(name, "build/podcasts/") || name == ".hugo_build.lock"
+		})
+	}
 	sameTree(t, "authored files after a build", authored, after)
 }
 

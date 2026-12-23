@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,11 +21,14 @@ func PublicURL(base, rawPath string) string {
 }
 
 // SameURLKey returns a value that is equal for URLs which address the same
-// resource according to RFC 3986: letter case of the host, a default port,
-// needless escapes, dot segments and a fragment make no difference. It may
-// contain sensitive parts of the URL and must not be shown.
+// resource according to RFC 3986 section 6.2: letter case of the scheme, the
+// host and percent-encodings, a default port, escaped unreserved characters,
+// dot segments and a fragment make no difference. An escaped reserved character
+// differs from the literal one. The value may contain sensitive parts of the
+// URL and must not be shown.
 func SameURLKey(raw string) (string, error) {
-	u, err := url.Parse(raw)
+	// Escapes come first, because %2E is a dot in a dot segment.
+	u, err := url.Parse(escapePattern.ReplaceAllStringFunc(raw, normalizeEscape))
 	if err != nil {
 		return "", errors.New("is not a valid URL")
 	}
@@ -33,7 +37,24 @@ func SameURLKey(raw string) (string, error) {
 	if port := u.Port(); port != "" && port != map[string]string{"http": "80", "https": "443"}[u.Scheme] {
 		host += ":" + port
 	}
-	return u.Scheme + "://" + host + "/" + strings.TrimPrefix(u.Path, "/") + "?" + u.RawQuery, nil
+	key := u.Scheme + "://" + host + "/" + strings.TrimPrefix(u.EscapedPath(), "/")
+	if u.RawQuery != "" || u.ForceQuery {
+		key += "?" + u.RawQuery
+	}
+	return key, nil
+}
+
+var escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// normalizeEscape decodes an escaped unreserved character (RFC 3986 section
+// 2.3) and writes any other escape with upper-case digits.
+func normalizeEscape(escape string) string {
+	n, _ := strconv.ParseUint(escape[1:], 16, 8) // two hexadecimal digits
+	switch c := byte(n); {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', strings.IndexByte("-._~", c) >= 0:
+		return string(rune(c))
+	}
+	return strings.ToUpper(escape)
 }
 
 // The checks below never repeat the offending value, because a rejected URL may

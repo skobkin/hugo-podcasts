@@ -2,12 +2,14 @@ package build
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,10 +20,10 @@ import (
 
 // The catalog is a custom output format of the home page. It is enabled only
 // through the environment of one Hugo run, so sites need no configuration for
-// it and never publish it.
+// it and never publish it. That run also gives its files a random name, which
+// keeps them apart from any file of the site.
 const (
 	catalogFormat = "podcastcatalog"
-	catalogOutput = "podcasts-catalog.html"
 	staticFormat  = "podcaststatic" // matches no output, so only static files remain
 	segments      = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]},"podcaststatic":{"includes":[{"output":"podcaststatic"}]}}`
 )
@@ -75,9 +77,10 @@ func (o *Options) buildFlags(destination string) ([]string, error) {
 }
 
 type siteConfig struct {
-	BaseURL        string              `json:"baseurl"`
-	DisableAliases bool                `json:"disablealiases"`
-	Outputs        map[string][]string `json:"outputs"`
+	BaseURL        string                    `json:"baseurl"`
+	DisableAliases bool                      `json:"disablealiases"`
+	Outputs        map[string][]string       `json:"outputs"`
+	OutputFormats  map[string]map[string]any `json:"outputformats"`
 }
 
 func (o *Options) siteConfig() (*siteConfig, error) {
@@ -120,12 +123,22 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 	if err != nil {
 		return nil, err
 	}
+	name := "podcasts-catalog-" + strings.ToLower(rand.Text())
+	// An environment variable replaces the whole definition of the format, so
+	// every field of the module's definition is repeated.
+	var format []string
+	for field, value := range config.OutputFormats[catalogFormat] {
+		if field == "basename" {
+			value = name
+		}
+		format = append(format, fmt.Sprintf("HUGO_OUTPUTFORMATS_%s_%s=%v", strings.ToUpper(catalogFormat), strings.ToUpper(field), value))
+	}
 	cmd, err := o.command(
-		[]string{
-			"HUGO_OUTPUTS=" + string(outputs),
-			"HUGO_SEGMENTS=" + segments,
+		append(format,
+			"HUGO_OUTPUTS="+string(outputs),
+			"HUGO_SEGMENTS="+segments,
 			"HUGO_MINIFY_MINIFYOUTPUT=false", // would treat the catalog as HTML
-		},
+		),
 		append(flags, "--renderSegments", catalogFormat)...,
 	)
 	if err != nil {
@@ -138,30 +151,48 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 		return nil, fmt.Errorf("hugo cannot read the content: %w\n%s", err, log)
 	}
 
-	// With defaultContentLanguageInSubdir the file is below a language directory.
+	source, err := takeCatalog(destination, name+".html")
+	if err != nil {
+		return nil, err
+	}
+	if config.DisableAliases {
+		for i := range source.Pages {
+			source.Pages[i].Aliases = nil // Hugo writes no redirects
+		}
+	}
+	return source, nil
+}
+
+// takeCatalog reads the catalog and removes all files that Hugo wrote for it,
+// which leaves only static files behind. Every language writes one, but only
+// the first site's has content. With defaultContentLanguageInSubdir they are
+// all below language directories.
+func takeCatalog(destination, name string) (*content.Source, error) {
 	files, err := listFiles(os.DirFS(destination))
 	if err != nil {
 		return nil, err
 	}
+	var catalog *content.Source
 	for _, f := range files {
-		if filepath.Base(f.path) != catalogOutput {
+		if path.Base(f.path) != name {
 			continue
 		}
+		file := filepath.Join(destination, filepath.FromSlash(f.path))
 		var source content.Source
-		err := readJSON(filepath.Join(destination, filepath.FromSlash(f.path)), &source)
-		if err != nil {
+		if err := readJSON(file, &source); err != nil {
 			return nil, fmt.Errorf("unexpected content catalog from hugo: %w", err)
 		}
 		if source.Pages != nil {
-			if config.DisableAliases {
-				for i := range source.Pages {
-					source.Pages[i].Aliases = nil // Hugo writes no redirects
-				}
-			}
-			return &source, nil
+			catalog = &source
+		}
+		if err := os.Remove(file); err != nil {
+			return nil, err
 		}
 	}
-	return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
+	if catalog == nil {
+		return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
+	}
+	return catalog, nil
 }
 
 // copyStatic lets Hugo write only the static files of the site and its modules.

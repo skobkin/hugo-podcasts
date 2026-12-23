@@ -224,9 +224,6 @@ func claimStatic(dir string, inv *inventory.Inventory) ([]routes.Claim, error) {
 	}
 	var claims []routes.Claim
 	for _, f := range files {
-		if path.Base(f.path) == catalogOutput {
-			continue
-		}
 		if want, ok := assets[f.path]; ok {
 			info, err := media.DigestFile(filepath.Join(dir, filepath.FromSlash(f.path)))
 			if err != nil {
@@ -251,9 +248,6 @@ func checkStatic(static, public string) error {
 	}
 	var problems content.Problems
 	for _, f := range files {
-		if path.Base(f.path) == catalogOutput {
-			continue
-		}
 		same, err := sameFile(filepath.Join(static, filepath.FromSlash(f.path)), filepath.Join(public, filepath.FromSlash(f.path)))
 		if err != nil {
 			return err
@@ -265,8 +259,8 @@ func checkStatic(static, public string) error {
 	return problems.Err()
 }
 
-// sameFile compares two copies of a static file. Hugo copies the modification
-// time, so the contents are read only if the times differ.
+// sameFile reports whether b exists and has the contents of a. Sizes are
+// compared first; equal sizes and modification times prove nothing.
 func sameFile(a, b string) (bool, error) {
 	infoA, err := os.Stat(a)
 	if err != nil {
@@ -276,14 +270,8 @@ func sameFile(a, b string) (bool, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil {
+	if err != nil || infoA.Size() != infoB.Size() {
 		return false, err
-	}
-	if infoA.Size() != infoB.Size() {
-		return false, nil
-	}
-	if infoA.ModTime().Equal(infoB.ModTime()) {
-		return true, nil
 	}
 	digestA, errA := media.DigestFile(a)
 	digestB, errB := media.DigestFile(b)

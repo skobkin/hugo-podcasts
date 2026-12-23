@@ -256,8 +256,11 @@ Conflicts are errors:
 - two local assets with the same destination, or a local destination that
   collides with another output path;
 - two references that share an address: the public or legacy URL of one is the
-  public or legacy URL of the other. Different spellings of one URL, such as
-  `%62` for `b` or `:443`, count as the same. `http` and `https` do not;
+  public or legacy URL of the other. Spellings that RFC 3986 treats as one URL
+  count as the same, such as `%62` for `b`, `%c3` for `%C3`, `:443` or a `/./`
+  segment. `http` and `https` do not, and neither does a reserved character and
+  its escape, such as `/` and `%2F` or `(` and `%28`. Some servers do not tell
+  the latter apart, and such a pair is not reported;
 - one shared asset used as two different kinds or types.
 
 ## What `verify` checks
