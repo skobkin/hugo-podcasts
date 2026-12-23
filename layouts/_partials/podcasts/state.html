@@ -1,0 +1,7 @@
+{{- /*
+  Returns "true", "false" or "null" so that an omitted flag is never shown as
+  false. Context: a value from the catalog.
+*/ -}}
+{{- $state := "null" -}}
+{{- if eq (printf "%T" .) "bool" }}{{ $state = printf "%t" . }}{{ end -}}
+{{- return $state -}}

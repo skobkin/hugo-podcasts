@@ -1,0 +1,7 @@
+{{- /*
+  Stops the build if a language has no interface strings, which would leave
+  headings empty. Hugo falls back to the default content language only.
+*/ -}}
+{{- if not (T "podcasts_episodes") -}}
+  {{- errorf "hugo-podcasts: there are no interface strings for the language %q; copy i18n/en.toml of the module to i18n/%s.toml in the site and translate it" .Language.Name .Language.Name -}}
+{{- end -}}

@@ -1,0 +1,23 @@
+{{- /*
+  The license in effect. Nothing is shown if there is none.
+  Context: dict with "license" and "lang" (of the authored texts, may be empty).
+*/ -}}
+{{- $lang := .lang -}}
+{{- with .license -}}
+  <section data-podcast-license="{{ .id }}">
+    <h2>{{ T "podcasts_license" }}</h2>
+    <p>{{ if .url }}<a href="{{ .url }}" rel="license">{{ .name }}</a>{{ else }}{{ .name }}{{ end }}</p>
+    {{- if or .attribution .exceptions }}
+      <dl>
+        {{- with .attribution }}
+          <dt>{{ T "podcasts_attribution" }}</dt>
+          <dd{{ with $lang }} lang="{{ . }}"{{ end }}>{{ . }}</dd>
+        {{- end }}
+        {{- with .exceptions }}
+          <dt>{{ T "podcasts_exceptions" }}</dt>
+          <dd{{ with $lang }} lang="{{ . }}"{{ end }}>{{ . }}</dd>
+        {{- end }}
+      </dl>
+    {{- end }}
+  </section>
+{{- end -}}

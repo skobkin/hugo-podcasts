@@ -1,0 +1,20 @@
+{{- /*
+  Lists the episodes of a show in catalog order (newest first).
+  Context: dict with "page" and "show".
+*/ -}}
+{{- $page := .page -}}
+{{- with .show.episodes -}}
+  <section>
+    <h2>{{ T "podcasts_episodes" }}</h2>
+    <ol>
+      {{- range . }}
+        {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" .pages "primary" .primaryLanguage) }}
+        <li data-podcast-episode="{{ .id }}">
+          <a href="{{ $title.url }}"{{ with $title.lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}>{{ $title.title }}</a>
+          {{ partial "podcasts/time.html" .publishedAt }}
+          <span>{{ partial "podcasts/label.html" (dict "kind" "episode_type" "value" .episodeType) }}</span>
+        </li>
+      {{- end }}
+    </ol>
+  </section>
+{{- end -}}

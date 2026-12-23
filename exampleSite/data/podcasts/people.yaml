@@ -1,0 +1,14 @@
+ada:
+  name: Ada Example
+  names:
+    ru: Ада Пример
+  url: https://ada.example.net/
+  avatar: images/ada.png
+  social:
+    - name: Example Social
+      url: https://social.example.net/@ada
+brook:
+  name: Brook Sample
+casey:
+  name: Casey Placeholder
+  url: ""

@@ -1,0 +1,202 @@
+# Interface strings of the hugo-podcasts module. A site can override any of them.
+
+[podcasts_type]
+other = "Media type"
+
+[podcasts_size]
+other = "Size in bytes"
+
+[podcasts_digest]
+other = "SHA-256 digest"
+
+[podcasts_episodes]
+other = "Episodes"
+
+[podcasts_credits]
+other = "Credits"
+
+[podcasts_license]
+other = "License"
+
+[podcasts_attribution]
+other = "Attribution"
+
+[podcasts_exceptions]
+other = "Exceptions"
+
+[podcasts_platforms]
+other = "Where to listen"
+
+[podcasts_social]
+other = "Social profiles"
+
+[podcasts_profile_of]
+other = "{{ .Name }} on {{ .Service }}"
+
+[podcasts_author]
+other = "Author"
+
+[podcasts_owner]
+other = "Owner"
+
+[podcasts_copyright]
+other = "Copyright"
+
+[podcasts_show_type]
+other = "Listening order"
+
+[podcasts_explicit]
+other = "Explicit content"
+
+[podcasts_explicit_stated]
+other = "Explicit content, as stated"
+
+[podcasts_explicit_effective]
+other = "Explicit content, in effect"
+
+[podcasts_state_true]
+other = "Yes"
+
+[podcasts_state_false]
+other = "No"
+
+[podcasts_state_null]
+other = "Not stated"
+
+[podcasts_feed]
+other = "Feed"
+
+[podcasts_feed_language]
+other = "Feed language"
+
+[podcasts_feed_reserved]
+other = "This address is reserved for the feed, which is not published yet."
+
+[podcasts_spoken_languages]
+other = "Spoken languages"
+
+[podcasts_inline_chapters]
+other = "Inline chapters"
+
+[podcasts_categories]
+other = "Categories"
+
+[podcasts_back_to_show]
+other = "All episodes of"
+
+[podcasts_published]
+other = "Published"
+
+[podcasts_episode_type]
+other = "Kind of episode"
+
+[podcasts_season]
+other = "Season"
+
+[podcasts_episode_number]
+other = "Episode number"
+
+[podcasts_duration]
+other = "Duration in seconds"
+
+[podcasts_audio]
+other = "Audio"
+
+[podcasts_audio_file]
+other = "Audio file of “{{ .Title }}”"
+
+[podcasts_chapters]
+other = "Chapters"
+
+[podcasts_chapters_file]
+other = "Chapter list of “{{ .Title }}” (JSON)"
+
+[podcasts_transcripts]
+other = "Transcripts"
+
+[podcasts_transcript_file]
+other = "Transcript in {{ .Language }} ({{ .Format }})"
+
+[podcasts_artwork_alt]
+other = "Artwork of “{{ .Title }}”"
+
+[podcasts_artwork_file]
+other = "Artwork file of “{{ .Title }}”"
+
+[podcasts_banner_alt]
+other = "Banner of “{{ .Title }}”"
+
+[podcasts_banner_file]
+other = "Banner file of “{{ .Title }}”"
+
+[podcasts_discussion]
+other = "Discussion"
+
+[podcasts_discussion_open]
+other = "Join the discussion of “{{ .Title }}”"
+
+[podcasts_discussion_root]
+other = "Thread identifier"
+
+[podcasts_guid]
+other = "GUID"
+
+[podcasts_permalink]
+other = "GUID is a permanent link"
+
+[podcasts_show_type_episodic]
+other = "Newest first"
+
+[podcasts_show_type_serial]
+other = "In order, oldest first"
+
+[podcasts_episode_type_full]
+other = "Full episode"
+
+[podcasts_episode_type_trailer]
+other = "Trailer"
+
+[podcasts_episode_type_bonus]
+other = "Bonus"
+
+[podcasts_inline_chapters_off]
+other = "Off"
+
+[podcasts_inline_chapters_manual]
+other = "Written by hand"
+
+[podcasts_inline_chapters_auto]
+other = "Generated automatically"
+
+[podcasts_role_host]
+other = "Host"
+
+[podcasts_role_editor]
+other = "Editor"
+
+[podcasts_role_producer]
+other = "Producer"
+
+[podcasts_role_composer]
+other = "Composer"
+
+[podcasts_role_guest]
+other = "Guest"
+
+[podcasts_group_cast]
+other = "Cast"
+
+[podcasts_group_crew]
+other = "Crew"
+
+[podcasts_language_en]
+other = "English"
+
+[podcasts_language_en-gb]
+other = "English (United Kingdom)"
+
+[podcasts_language_ru]
+other = "Russian"
+
+[podcasts_language_ru-ru]
+other = "Russian (Russia)"

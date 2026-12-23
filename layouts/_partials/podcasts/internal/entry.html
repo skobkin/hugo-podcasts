@@ -1,0 +1,21 @@
+{{- /*
+  Finds the catalog entry of a page and makes sure that it is up to date. The
+  development server only warns, so that a page stays usable while it is edited.
+*/ -}}
+{{- $catalog := partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json" -}}
+{{- $entry := index ($catalog.pages | default dict) (printf "%s:%s" .Language.Name .Path) -}}
+{{- $problem := "" -}}
+{{- if not $entry -}}
+  {{- $problem = "is not in the prepared catalog (is it new, or hidden by build.list?)" -}}
+{{- else if ne $entry.digest (partial "podcasts/internal/digest.html" .) -}}
+  {{- $problem = "has changed since the catalog was prepared" -}}
+{{- else if ne $catalog.digest (partialCached "podcasts/internal/site-digest.html" site) -}}
+  {{- $problem = "uses podcast settings or data that have changed since the catalog was prepared" -}}
+{{- else if ne $catalog.baseURL site.BaseURL -}}
+  {{- $problem = printf "was prepared for the base URL %s, not %s" $catalog.baseURL site.BaseURL -}}
+{{- end -}}
+{{- with $problem -}}
+  {{- $message := printf "hugo-podcasts: page %s (%s) %s; run \"podcasts prepare\" again" $.Path $.Language.Name . -}}
+  {{- if hugo.IsServer }}{{ warnf "%s" $message }}{{ else }}{{ errorf "%s" $message }}{{ end -}}
+{{- end -}}
+{{- return $entry -}}

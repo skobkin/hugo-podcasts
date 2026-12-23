@@ -1,0 +1,3 @@
+{{- /* A publication instant, shown in the time zone it was written in. Context: RFC 3339 string. */ -}}
+{{- $time := time.AsTime . -}}
+<time datetime="{{ . }}">{{ time.Format ":date_long" $time }}, {{ $time.Format "15:04 -07:00" }}</time>

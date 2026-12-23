@@ -1,0 +1,41 @@
+# A small site that uses the hugo-podcasts module from this checkout.
+baseURL = "https://site.example.org/radio/"
+title = "Example Radio"
+defaultContentLanguage = "en"
+
+[languages.en]
+weight = 1
+contentDir = "content/en"
+locale = "en-GB"
+label = "English"
+
+[languages.ru]
+weight = 2
+contentDir = "content/ru"
+locale = "ru-RU"
+label = "Русский"
+
+[[module.imports]]
+path = "git.skobk.in/skobkin/hugo-podcasts"
+
+# Mounting a file into static replaces the default static mount, so both are
+# listed. The cover shows that one deliberately chosen local asset can be part
+# of the output; publishing the other local files is a separate step.
+[[module.mounts]]
+source = "static"
+target = "static"
+
+[[module.mounts]]
+source = "media/images/example-show-cover.png"
+target = "static/images/example-show-cover.png"
+
+[params.podcasts.license]
+id = "cc-by-4-0"
+
+[params.podcasts.media]
+mode = "local"
+
+# Used by the assets that choose the "s3" mode. No bucket is contacted.
+[params.podcasts.media.s3]
+publicBaseURL = "https://media.example.org/"
+prefix = "shows/"

@@ -1,0 +1,7 @@
+{{- /* Returns the resolved episode for an episode page. Context: page. */ -}}
+{{- $episode := false -}}
+{{- with partial "podcasts/show.html" . -}}
+  {{- $id := (partial "podcasts/internal/entry.html" $).episode -}}
+  {{- $episode = index (where .episodes "id" $id) 0 -}}
+{{- end -}}
+{{- return $episode -}}

@@ -1,0 +1,9 @@
+{{- /*
+  Shows artwork or a banner with the metadata of its file.
+  Context: dict with "ref", "alt" and "label".
+*/ -}}
+{{- $alt := .alt -}}
+{{- with partial "podcasts/asset.html" .ref -}}
+  <p><img src="{{ .effectiveUrl }}" alt="{{ $alt }}" data-podcast-asset="{{ .ref }}"></p>
+{{- end -}}
+{{- partial "podcasts/asset-details.html" (dict "ref" .ref "label" .label) -}}

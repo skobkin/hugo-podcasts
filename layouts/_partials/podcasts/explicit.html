@@ -1,0 +1,4 @@
+{{- /* One term and value for an explicit flag. Context: dict with "term", "hook" and "value". */ -}}
+{{- $state := partial "podcasts/state.html" .value -}}
+<dt>{{ .term }}</dt>
+<dd {{ .hook | safeHTMLAttr }}="{{ $state }}">{{ T (printf "podcasts_state_%s" $state) }}</dd>

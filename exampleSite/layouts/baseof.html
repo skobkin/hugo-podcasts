@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="{{ site.Language.Locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}{{ if not .IsHome }} | {{ site.Title }}{{ end }}</title>
+  <style>
+    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.5; }
+    img { max-width: 100%; }
+    code { overflow-wrap: anywhere; }
+    nav ul { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }
+    dt { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="{{ T "example_navigation" }}">
+      <ul>
+        {{- range slice "/" "/@example-show" "/field-notes" "/about" }}
+          {{- partial "nav-link.html" (dict "path" . "current" $) }}
+        {{- end }}
+      </ul>
+    </nav>
+    {{- with .Translations }}
+      <nav aria-label="{{ T "example_translations" }}">
+        <ul>
+          {{- range . }}
+            <li><a href="{{ .RelPermalink }}" lang="{{ .Language.Locale }}" hreflang="{{ .Language.Locale }}">{{ .Language.Label }}: {{ .Title }}</a></li>
+          {{- end }}
+        </ul>
+      </nav>
+    {{- end }}
+  </header>
+  <main>
+    {{- block "main" . }}{{ end }}
+  </main>
+</body>
+</html>

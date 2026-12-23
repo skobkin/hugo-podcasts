@@ -1,0 +1,9 @@
+{{- /* Returns the locale of a Hugo language for lang attributes. Context: language key. */ -}}
+{{- $key := . -}}
+{{- $locale := . -}}
+{{- range hugo.Sites -}}
+  {{- if eq .Language.Name $key -}}
+    {{- with .Language.Locale }}{{ $locale = . }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $locale -}}

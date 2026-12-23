@@ -1,0 +1,6 @@
+# Strings of the example site itself.
+[example_navigation]
+other = "Site"
+
+[example_translations]
+other = "This page in other languages"

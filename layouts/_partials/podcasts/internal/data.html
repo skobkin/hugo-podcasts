@@ -1,0 +1,14 @@
+{{- /*
+  Returns a file written by "podcasts prepare". Call it through partialCached
+  with the file name as the variant.
+*/ -}}
+{{- $profile := "production" -}}
+{{- with site.Params.podcasts }}{{ $profile = .profile | default $profile }}{{ end -}}
+{{- $file := printf "build/podcasts/%s/%s" $profile . -}}
+{{- $data := dict -}}
+{{- if os.FileExists $file -}}
+  {{- $data = os.ReadFile $file | transform.Unmarshal -}}
+{{- else -}}
+  {{- errorf "hugo-podcasts: %s does not exist; run \"podcasts prepare\" before hugo" $file -}}
+{{- end -}}
+{{- return $data -}}

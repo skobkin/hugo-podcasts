@@ -1,0 +1,19 @@
+---
+title: Parts one and two
+type: podcast-episode
+date: 2024-03-15T09:00:00+01:00
+podcast:
+  id: mixing
+  guid:
+    value: example-show-0002
+    isPermaLink: false
+  season: 1
+  episode: 2
+  audio:
+    # Spaces and "+" are written as they are; URLs are encoded by the module.
+    source: "example-show/Part 1+2.mp3"
+    destination: "sample/Part 1+2.mp3"
+    mode: s3
+  inlineChapters: manual
+---
+Two recordings joined into one episode.

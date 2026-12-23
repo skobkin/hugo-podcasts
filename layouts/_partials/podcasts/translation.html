@@ -1,0 +1,13 @@
+{{- /*
+  Returns the title and URL of a show or episode in the current language. If it
+  is not translated, the primary language is used and "lang" names it, so that
+  the caller can mark the text and the link. "lang" is empty otherwise.
+  Context: dict with "page", "pages" (by language key) and "primary".
+*/ -}}
+{{- $translation := index .pages .page.Language.Name -}}
+{{- $lang := "" -}}
+{{- if not $translation -}}
+  {{- $translation = index .pages .primary -}}
+  {{- $lang = partial "podcasts/locale.html" .primary -}}
+{{- end -}}
+{{- return dict "title" $translation.title "url" $translation.url "lang" $lang -}}

@@ -1,0 +1,15 @@
+{{- /*
+  A navigation entry. A page without a translation is linked in the default
+  language and marked as such. Context: dict with "path" and "current".
+*/ -}}
+{{- $lang := "" -}}
+{{- $target := site.GetPage .path -}}
+{{- if not $target -}}
+  {{- $fallback := index hugo.Sites 0 -}}
+  {{- $target = $fallback.GetPage .path -}}
+  {{- $lang = $fallback.Language.Locale -}}
+{{- end -}}
+{{- $current := .current -}}
+{{- with $target }}
+  <li><a href="{{ .RelPermalink }}"{{ with $lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}{{ if eq . $current }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+{{- end -}}

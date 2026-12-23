@@ -1,0 +1,6 @@
+{{- /*
+  Returns the translation of an open-ended value such as a role, or the value
+  itself if there is none. Context: dict with "kind" and "value".
+*/ -}}
+{{- $label := T (printf "podcasts_%s_%s" .kind (lower .value)) | default .value -}}
+{{- return $label -}}

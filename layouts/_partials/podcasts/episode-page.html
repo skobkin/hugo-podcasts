@@ -1,0 +1,92 @@
+{{- /* The body of an episode page. Context: dict with "page", "show" and "episode". */ -}}
+{{- $page := .page -}}
+{{- $show := .show -}}
+{{- $episode := .episode -}}
+{{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $episode.pages "primary" $episode.primaryLanguage) -}}
+{{- $showTitle := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) -}}
+{{- $textLang := "" -}}
+{{- if ne $page.Language.Name $episode.primaryLanguage }}{{ $textLang = partial "podcasts/locale.html" $episode.primaryLanguage }}{{ end -}}
+<article data-podcast-episode-page="{{ $episode.id }}">
+  <h1{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h1>
+  <p><a href="{{ $showTitle.url }}" data-podcast-show="{{ $show.id }}"{{ with $showTitle.lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_back_to_show" }} <span{{ with $showTitle.lang }} lang="{{ . }}"{{ end }}>{{ $showTitle.title }}</span></a></p>
+  <dl>
+    <dt>{{ T "podcasts_published" }}</dt>
+    <dd>{{ partial "podcasts/time.html" $episode.publishedAt }}</dd>
+    <dt>{{ T "podcasts_episode_type" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "episode_type" "value" $episode.episodeType) }}</dd>
+    {{- /* Absent numbers are omitted; "with" would also drop a zero. */}}
+    {{- if ne (printf "%T" $episode.season) "<nil>" }}
+      <dt>{{ T "podcasts_season" }}</dt>
+      <dd data-podcast-season>{{ int $episode.season }}</dd>
+    {{- end }}
+    {{- if ne (printf "%T" $episode.episode) "<nil>" }}
+      <dt>{{ T "podcasts_episode_number" }}</dt>
+      <dd data-podcast-number>{{ int $episode.episode }}</dd>
+    {{- end }}
+    {{- if ne (printf "%T" $episode.duration) "<nil>" }}
+      <dt>{{ T "podcasts_duration" }}</dt>
+      <dd><time datetime="PT{{ int $episode.duration }}S" data-podcast-duration>{{ int $episode.duration }}</time></dd>
+    {{- end }}
+    {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit_stated") "hook" "data-podcast-explicit" "value" $episode.explicit) }}
+    {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit_effective") "hook" "data-podcast-effective-explicit" "value" $episode.effectiveExplicit) }}
+    <dt>{{ T "podcasts_spoken_languages" }}</dt>
+    <dd>{{ partial "podcasts/languages.html" $episode.spokenLanguages }}</dd>
+    <dt>{{ T "podcasts_inline_chapters" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "inline_chapters" "value" $episode.inlineChapters) }}</dd>
+  </dl>
+  {{ $page.Content }}
+  {{ with $episode.artwork }}{{ partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_artwork_alt" (dict "Title" $title.title)) "label" (T "podcasts_artwork_file" (dict "Title" $title.title))) }}{{ end }}
+  {{ with $episode.banner }}{{ partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_banner_alt" (dict "Title" $title.title)) "label" (T "podcasts_banner_file" (dict "Title" $title.title))) }}{{ end }}
+  <section data-podcast-audio>
+    <h2>{{ T "podcasts_audio" }}</h2>
+    {{ partial "podcasts/asset-details.html" (dict "ref" $episode.audio "label" (T "podcasts_audio_file" (dict "Title" $title.title))) }}
+  </section>
+  {{- with $episode.chapters }}
+    <section data-podcast-chapters>
+      <h2>{{ T "podcasts_chapters" }}</h2>
+      {{ partial "podcasts/asset-details.html" (dict "ref" . "label" (T "podcasts_chapters_file" (dict "Title" $title.title))) }}
+    </section>
+  {{- end }}
+  {{- with $episode.transcripts }}
+    <section data-podcast-transcripts>
+      <h2>{{ T "podcasts_transcripts" }}</h2>
+      <ul>
+        {{- range . }}
+          {{- $language := partial "podcasts/label.html" (dict "kind" "language" "value" .language) }}
+          <li data-podcast-transcript="{{ .language }}">
+            {{- partial "podcasts/asset-details.html" (dict "ref" .asset "hreflang" .language "label" (T "podcasts_transcript_file" (dict "Language" $language "Format" (upper .format)))) -}}
+          </li>
+        {{- end }}
+      </ul>
+    </section>
+  {{- end }}
+  {{ partial "podcasts/credits.html" (dict "page" $page "credits" $episode.credits) }}
+  {{ partial "podcasts/license.html" (dict "license" $episode.license "lang" $textLang) }}
+  {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" $episode.platforms) }}
+  {{- with $episode.discussion }}
+    <section data-podcast-discussion>
+      <h2>{{ T "podcasts_discussion" }}</h2>
+      {{- with .url }}
+        <p><a href="{{ . }}">{{ T "podcasts_discussion_open" (dict "Title" $title.title) }}</a></p>
+      {{- end }}
+      {{- /* The root URI identifies the thread and need not open in a browser. */}}
+      {{- with .rootURI }}
+        <dl>
+          <dt>{{ T "podcasts_discussion_root" }}</dt>
+          <dd><code data-podcast-discussion-root>{{ . }}</code></dd>
+        </dl>
+      {{- end }}
+    </section>
+  {{- end }}
+  {{- with $episode.guid }}
+    {{- $state := partial "podcasts/state.html" .isPermaLink }}
+    <section>
+      <h2>{{ T "podcasts_guid" }}</h2>
+      <p><code data-podcast-guid>{{ .value }}</code></p>
+      <dl>
+        <dt>{{ T "podcasts_permalink" }}</dt>
+        <dd data-podcast-permalink="{{ $state }}">{{ T (printf "podcasts_state_%s" $state) }}</dd>
+      </dl>
+    </section>
+  {{- end }}
+</article>

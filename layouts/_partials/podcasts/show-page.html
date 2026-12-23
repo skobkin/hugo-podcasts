@@ -1,0 +1,69 @@
+{{- /* The body of a show page. Context: dict with "page" and "show". */ -}}
+{{- $page := .page -}}
+{{- $show := .show -}}
+{{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) -}}
+{{- /* Metadata is written on the primary page, so its texts are in that language. */ -}}
+{{- $textLang := "" -}}
+{{- if ne $page.Language.Name $show.primaryLanguage }}{{ $textLang = partial "podcasts/locale.html" $show.primaryLanguage }}{{ end -}}
+<article data-podcast-show="{{ $show.id }}">
+  <h1{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h1>
+  {{ $page.Content }}
+  {{ with $show.artwork }}{{ partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_artwork_alt" (dict "Title" $title.title)) "label" (T "podcasts_artwork_file" (dict "Title" $title.title))) }}{{ end }}
+  {{ with $show.banner }}{{ partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_banner_alt" (dict "Title" $title.title)) "label" (T "podcasts_banner_file" (dict "Title" $title.title))) }}{{ end }}
+  <dl>
+    {{- with $show.author }}
+      <dt>{{ T "podcasts_author" }}</dt>
+      <dd{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ . }}</dd>
+    {{- end }}
+    {{- with $show.owner }}
+      <dt>{{ T "podcasts_owner" }}</dt>
+      <dd{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ .name }}</dd>
+    {{- end }}
+    {{- with $show.copyright }}
+      <dt>{{ T "podcasts_copyright" }}</dt>
+      <dd{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ . }}</dd>
+    {{- end }}
+    <dt>{{ T "podcasts_show_type" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "show_type" "value" $show.showType) }}</dd>
+    {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit") "hook" "data-podcast-explicit" "value" $show.explicit) }}
+    <dt>{{ T "podcasts_feed_language" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "language" "value" $show.feedLanguage) }}</dd>
+    <dt>{{ T "podcasts_spoken_languages" }}</dt>
+    <dd>{{ partial "podcasts/languages.html" $show.spokenLanguages }}</dd>
+    <dt>{{ T "podcasts_inline_chapters" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "inline_chapters" "value" $show.inlineChapters) }}</dd>
+    {{- with $show.guid }}
+      <dt>{{ T "podcasts_guid" }}</dt>
+      <dd><code data-podcast-guid>{{ . }}</code></dd>
+    {{- end }}
+  </dl>
+  {{ partial "podcasts/episode-list.html" . }}
+  {{ partial "podcasts/credits.html" (dict "page" $page "credits" $show.credits) }}
+  {{ partial "podcasts/license.html" (dict "license" $show.license "lang" $textLang) }}
+  {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" $show.platforms) }}
+  {{ partial "podcasts/links.html" (dict "kind" "social" "heading" (T "podcasts_social") "links" $show.social) }}
+  <section>
+    <h2>{{ T "podcasts_feed" }}</h2>
+    <p>{{ T "podcasts_feed_reserved" }}</p>
+    <p><code data-podcast-feed>{{ $show.feed.url }}</code></p>
+  </section>
+  {{- with $show.categories }}
+    <section data-podcast-categories>
+      <h2>{{ T "podcasts_categories" }}</h2>
+      {{- /* Category names come from the English list used by directories. */}}
+      <ul lang="en">
+        {{- range . }}
+          <li>{{ .name }}
+            {{- with .subcategories }}
+              <ul>
+                {{- range . }}
+                  <li>{{ . }}</li>
+                {{- end }}
+              </ul>
+            {{- end }}
+          </li>
+        {{- end }}
+      </ul>
+    </section>
+  {{- end }}
+</article>

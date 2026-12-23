@@ -1,0 +1,6 @@
+{{- /* Lists language codes, each with its name where one is known. Context: slice of codes. */ -}}
+<ul>
+  {{- range . }}
+    <li>{{ partial "podcasts/label.html" (dict "kind" "language" "value" .) }}</li>
+  {{- end }}
+</ul>

@@ -1,0 +1,10 @@
+{{- /*
+  Returns the resolved show for a show or episode page, or nil with an error if
+  the page is unknown. Context: page.
+*/ -}}
+{{- $catalog := partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json" -}}
+{{- $show := false -}}
+{{- with partial "podcasts/internal/entry.html" . -}}
+  {{- $show = index (where $catalog.shows "id" .show) 0 -}}
+{{- end -}}
+{{- return $show -}}

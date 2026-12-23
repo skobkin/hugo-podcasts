@@ -1,0 +1,15 @@
+{{- /*
+  Returns the inventory entry for an asset reference from the catalog, or false
+  for an empty reference. This is the only source of media URLs in templates.
+  Context: reference string.
+*/ -}}
+{{- $asset := false -}}
+{{- with . -}}
+  {{- $inventory := partialCached "podcasts/internal/data.html" "inventory.json" "inventory.json" -}}
+  {{- with index (where $inventory.assets "ref" .) 0 -}}
+    {{- $asset = . -}}
+  {{- else -}}
+    {{- errorf "hugo-podcasts: asset %q is not in the inventory; run \"podcasts prepare\" again" $ -}}
+  {{- end -}}
+{{- end -}}
+{{- return $asset -}}

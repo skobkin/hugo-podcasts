@@ -1,0 +1,202 @@
+# Russian interface strings; see en.toml.
+
+[podcasts_type]
+other = "Тип файла"
+
+[podcasts_size]
+other = "Размер в байтах"
+
+[podcasts_digest]
+other = "Контрольная сумма SHA-256"
+
+[podcasts_episodes]
+other = "Выпуски"
+
+[podcasts_credits]
+other = "Участники"
+
+[podcasts_license]
+other = "Лицензия"
+
+[podcasts_attribution]
+other = "Указание авторства"
+
+[podcasts_exceptions]
+other = "Исключения"
+
+[podcasts_platforms]
+other = "Где слушать"
+
+[podcasts_social]
+other = "Социальные сети"
+
+[podcasts_profile_of]
+other = "{{ .Name }}: профиль в {{ .Service }}"
+
+[podcasts_author]
+other = "Автор"
+
+[podcasts_owner]
+other = "Владелец"
+
+[podcasts_copyright]
+other = "Авторские права"
+
+[podcasts_show_type]
+other = "Порядок прослушивания"
+
+[podcasts_explicit]
+other = "Откровенный контент"
+
+[podcasts_explicit_stated]
+other = "Откровенный контент, как указано"
+
+[podcasts_explicit_effective]
+other = "Откровенный контент, действующее значение"
+
+[podcasts_state_true]
+other = "Да"
+
+[podcasts_state_false]
+other = "Нет"
+
+[podcasts_state_null]
+other = "Не указано"
+
+[podcasts_feed]
+other = "Лента"
+
+[podcasts_feed_language]
+other = "Язык ленты"
+
+[podcasts_feed_reserved]
+other = "Этот адрес зарезервирован для ленты, она пока не опубликована."
+
+[podcasts_spoken_languages]
+other = "Языки записи"
+
+[podcasts_inline_chapters]
+other = "Встроенные главы"
+
+[podcasts_categories]
+other = "Категории"
+
+[podcasts_back_to_show]
+other = "Все выпуски подкаста"
+
+[podcasts_published]
+other = "Опубликовано"
+
+[podcasts_episode_type]
+other = "Вид выпуска"
+
+[podcasts_season]
+other = "Сезон"
+
+[podcasts_episode_number]
+other = "Номер выпуска"
+
+[podcasts_duration]
+other = "Длительность в секундах"
+
+[podcasts_audio]
+other = "Аудио"
+
+[podcasts_audio_file]
+other = "Аудиофайл выпуска «{{ .Title }}»"
+
+[podcasts_chapters]
+other = "Главы"
+
+[podcasts_chapters_file]
+other = "Список глав выпуска «{{ .Title }}» (JSON)"
+
+[podcasts_transcripts]
+other = "Расшифровки"
+
+[podcasts_transcript_file]
+other = "Расшифровка, язык: {{ .Language }} ({{ .Format }})"
+
+[podcasts_artwork_alt]
+other = "Обложка «{{ .Title }}»"
+
+[podcasts_artwork_file]
+other = "Файл обложки «{{ .Title }}»"
+
+[podcasts_banner_alt]
+other = "Баннер «{{ .Title }}»"
+
+[podcasts_banner_file]
+other = "Файл баннера «{{ .Title }}»"
+
+[podcasts_discussion]
+other = "Обсуждение"
+
+[podcasts_discussion_open]
+other = "Обсудить выпуск «{{ .Title }}»"
+
+[podcasts_discussion_root]
+other = "Идентификатор обсуждения"
+
+[podcasts_guid]
+other = "GUID"
+
+[podcasts_permalink]
+other = "GUID является постоянной ссылкой"
+
+[podcasts_show_type_episodic]
+other = "Сначала новые"
+
+[podcasts_show_type_serial]
+other = "По порядку, начиная с первого"
+
+[podcasts_episode_type_full]
+other = "Полный выпуск"
+
+[podcasts_episode_type_trailer]
+other = "Трейлер"
+
+[podcasts_episode_type_bonus]
+other = "Бонус"
+
+[podcasts_inline_chapters_off]
+other = "Отключены"
+
+[podcasts_inline_chapters_manual]
+other = "Составлены вручную"
+
+[podcasts_inline_chapters_auto]
+other = "Создаются автоматически"
+
+[podcasts_role_host]
+other = "Ведущий"
+
+[podcasts_role_editor]
+other = "Редактор"
+
+[podcasts_role_producer]
+other = "Продюсер"
+
+[podcasts_role_composer]
+other = "Композитор"
+
+[podcasts_role_guest]
+other = "Гость"
+
+[podcasts_group_cast]
+other = "В эфире"
+
+[podcasts_group_crew]
+other = "Команда"
+
+[podcasts_language_en]
+other = "английский"
+
+[podcasts_language_en-gb]
+other = "английский (Великобритания)"
+
+[podcasts_language_ru]
+other = "русский"
+
+[podcasts_language_ru-ru]
+other = "русский (Россия)"
