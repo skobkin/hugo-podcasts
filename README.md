@@ -15,10 +15,11 @@ helper written in Go.
 - Gives templates the resolved data.
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.
+- Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
-It does **not** generate RSS feeds, provide an audio player or upload anything. A
-feed path is only reserved, and files for S3 are only listed.
+It does **not** generate RSS feeds or provide an audio player. A feed path is
+only reserved. It does not deploy the site.
 
 ## Requirements
 
@@ -35,6 +36,7 @@ make serve        # preview the example site
 make serve-local  # preview the site without any S3 settings
 make example      # build both example sites
 make check        # run all checks
+make test-s3      # test uploads against a local S3 service; needs Docker
 ```
 
 | Site | Shows |
@@ -146,10 +148,21 @@ Here `podcasts` stands for the `go run` command above. `--cleanDestinationDir` i
 required: without it, removed or renamed media of an earlier run stay public, and
 `verify` cannot always tell them from your own files.
 
+## Files in S3
+
+If the site has `s3` files, upload them between the build and the deployment:
+
+```sh
+go run git.skobk.in/skobkin/hugo-podcasts/publish-s3@VERSION upload --bucket my-media
+```
+
+See [publishing to S3](docs/s3.md).
+
 ## Documentation
 
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Assets](docs/assets.md): media paths, URLs and the inventory
+- [Publishing to S3](docs/s3.md): upload, AWS, R2, permissions, recovery
 - [Hosting](docs/hosting.md): local and S3 media, preview, deployment, server
   requirements, disk space
 - [Architecture](docs/architecture.md): how it works, decisions and limits

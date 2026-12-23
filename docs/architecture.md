@@ -17,8 +17,9 @@ URLs.
 5. **Verify.** The helper checks the complete output.
 6. **Install.** The helper moves the results into place.
 
-An S3 publication step needs only the inventory: the assets with mode `s3`, their
-sources, object keys, media types and digests. It does not depend on rendering.
+[Publishing to S3](s3.md) is a separate step after these. It takes the assets with
+mode `s3` from the inventory: sources, object keys, media types and digests. It
+does not depend on rendering.
 
 ## Packages
 
@@ -31,6 +32,11 @@ sources, object keys, media types and digests. It does not depend on rendering.
 | `internal/media` | Path rules, URLs, media types, digests |
 | `internal/routes` | Output path conflicts |
 | `internal/fixtures` | Generator of the example media |
+| `publish-s3` | S3 upload tool, a separate module |
+| `publish-s3/internal/artifact` | Inventory validation and verified reading of sources |
+| `publish-s3/internal/bucket` | S3 requests, object comparison, write check |
+| `publish-s3/internal/publish` | Order of work, cache rule, report |
+| `publish-s3/internal/fakes3` | S3 server with fault injection, for tests |
 | `layouts` | Catalog template, lookup partials, show and episode templates |
 
 Templates use `podcasts/show.html` and `podcasts/episode.html` (context: page)
@@ -110,8 +116,9 @@ during a build. Fetch dependencies during setup. Hugo keeps its own module cache
 and needs every module in `go.mod` there, including those that only the helper
 uses. Any Hugo command with network access fills it, for example `hugo config`.
 
-The only dependency is `golang.org/x/text` (BSD 3-Clause), for Unicode
-normalization.
+The only dependency of the main module is `golang.org/x/text` (BSD 3-Clause), for
+Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
+(Apache-2.0).
 
 ## Decisions
 
@@ -133,11 +140,16 @@ normalization.
 | No cache validators in the preview | They would be wrong after some edits, or need a complete read per request. |
 | Preview serves media itself | A copy or link in Hugo's output would cost space or let Hugo write to the source. |
 | `+` encoded as `%2B` | S3-compatible services may read `+` as a space. |
+| S3 upload in a separate module | Hugo downloads every module in a site's `go.mod`, so local-only sites would need the AWS SDK. |
+| Objects are only created, with `If-None-Match: *` | A published address must not change its contents, also with two publishers. |
+| Object equality by a digest in metadata | ETags, size and time do not prove equal contents. |
 | Published paths are NFC, sources are not changed | Names that look the same must not be two files or keys, but a file must be found under its own name. |
 
 ## Limitations
 
-- Feeds, a player and uploads are outside the current code.
+- Feeds and a player are outside the current code. The site itself is not
+  uploaded.
+- S3 publishing has its own [limitations](s3.md#limitations).
 - Languages cannot have different base URLs or podcast settings.
 - `uglyURLs` cannot be combined with `defaultContentLanguageInSubdir`: Hugo
   0.173.0 itself then writes the default home page twice.

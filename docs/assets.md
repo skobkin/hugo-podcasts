@@ -158,7 +158,8 @@ None of these formats needs two different values.
 
 ## Inventory
 
-`prepare` and `build` write it outside the site:
+`prepare` and `build` write it outside the site. [Publishing to S3](s3.md) reads
+it to upload the `s3` files.
 
 ```sh
 go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts prepare

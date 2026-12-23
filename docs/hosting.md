@@ -52,8 +52,8 @@ transcripts:
 ```
 
 `build` puts only the `local` files into the site. It does not upload the `s3`
-files or check that they are online. The inventory lists them for a separate
-upload. `exampleSite` is a site of this kind.
+files or check that they are online. [Publish them to S3](s3.md) after the build
+and before the deployment. `exampleSite` is a site of this kind.
 
 ## Preview with media
 
@@ -96,6 +96,8 @@ The `public` directory holds what belongs below the path of the base URL. With
 - Build with the base URL of the real site (`--base-url` or the configuration).
   Pages contain absolute media URLs, so a site built for one address
   does not work completely at another.
+- With `s3` files, deploy only if the [upload](s3.md#ci) of this build has
+  succeeded too.
 - Upload new media before the pages that refer to it, or switch directories at
   once, if your tool allows it.
 - Unchanged media files keep their modification time between builds in the same
@@ -232,7 +234,8 @@ too. Hugo aliases are HTML pages and cannot redirect audio.
 
 ## Limitations
 
-- Nothing is uploaded, neither the site nor `s3` files.
+- The site is not uploaded. `s3` files need a
+  [separate step](s3.md#limitations).
 - Podcast feeds are not generated yet.
 - If you run Hugo yourself, `--cleanDestinationDir` is required, and an
   interrupted `copy-media` can leave an incomplete file, which `verify` reports.
