@@ -34,9 +34,9 @@ type Input struct {
 	Catalog   *content.Catalog
 	Inventory *inventory.Inventory
 	Texts     map[string]Text // by key of Catalog.Pages
-	// CanonifyURLs is Hugo's setting with this name: an address that starts with
-	// a slash is relative to the base URL, not to the server root.
-	CanonifyURLs bool
+	// SlashIsBase says that an address with a leading slash is relative to the base
+	// URL, not to the server root. Hugo does this with canonifyURLs or relativeURLs.
+	SlashIsBase bool
 	// Serving makes local enclosures and images point to the development server,
 	// as podcasts/asset.html does, and not to their legacy URLs.
 	Serving bool
@@ -183,7 +183,7 @@ func (b *builder) text(language string, page content.Page) string {
 		b.problems.Add(t.Owner, "description", "%v", err)
 		return ""
 	}
-	resolve, err := newResolver(page.URL, b.Catalog.BaseURL, b.CanonifyURLs)
+	resolve, err := newResolver(page.URL, b.Catalog.BaseURL, b.SlashIsBase)
 	if err != nil {
 		b.problems.Add(t.Owner, "url", "%v", err)
 		return ""

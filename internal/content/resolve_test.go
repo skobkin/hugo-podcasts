@@ -679,3 +679,103 @@ func TestOwnershipWithoutOwnShow(t *testing.T) {
 		t.Errorf("the translated episode belongs to %q, want two", got)
 	}
 }
+
+func TestHubs(t *testing.T) {
+	r := one(t, `"hubs": [
+		"https://hub.example.org/",
+		"https://other.example.net/sub",
+		"https://HUB.example.org/",
+		"https://hub.example.org:443/",
+		"https://hub.example.org/",
+		"https://third.example.com/"
+	]`, "").resolve()
+	// The first spelling stays, at its place.
+	want := []string{"https://hub.example.org/", "https://other.example.net/sub", "https://third.example.com/"}
+	if got := r.Catalog.Shows[0].Feed.Hubs; !slices.Equal(got, want) {
+		t.Errorf("hubs = %q, want %q", got, want)
+	}
+
+	for _, invalid := range []string{"", "hub.example.org", "/hub", "ftp://hub.example.org/"} {
+		one(t, `"hubs": ["https://hub.example.org/", "`+invalid+`"]`, "").fails("en/s.md", "podcast.hubs[1]")
+	}
+
+	const secret = "0123456789abcdef"
+	s := one(t, `"hubs": ["https://hub.example.org/?X-Amz-Signature=`+secret+`"]`, "")
+	s.fails("en/s.md", "podcast.hubs[0]", "signed")
+	if _, err := content.Resolve(&s.Source, false); err == nil || strings.Contains(err.Error(), secret) {
+		t.Errorf("the diagnostic must not repeat the address: %v", err)
+	}
+}
+
+func TestPermaLink(t *testing.T) {
+	for _, tc := range []struct {
+		value, flag string
+		ok          bool
+	}{
+		{"urn:example:x", "true", false},
+		{"episode 1", "true", false},
+		{"http://old.example.net/?p=1", "true", true},
+		{"HTTPS://old.example.net/100%", "true", true}, // not valid, but known like this
+		{"https://old.example.net/?p=1", "false", true},
+	} {
+		s := newSite(t)
+		s.show("/s", "en", `{"id": "s", "author": "Example"}`)
+		s.episode("/s/a", "en", `{"id": "a", "audio": "a.mp3", "guid": {"value": "`+tc.value+`", "isPermaLink": `+tc.flag+`}}`)
+		if tc.ok {
+			s.resolve()
+		} else {
+			s.fails("en/s/a.md", "podcast.guid", "isPermaLink")
+		}
+	}
+}
+
+// TestTextCharacters rejects what XML cannot carry into a feed.
+func TestTextCharacters(t *testing.T) {
+	const bad = `a\u000bb` // as written in JSON
+	show := func(extra string) func(*testing.T) *site {
+		return func(t *testing.T) *site {
+			s := newSite(t)
+			s.show("/s", "en", `{"id": "s", `+extra+`}`)
+			return s
+		}
+	}
+	for _, tc := range []struct {
+		name, file, field string
+		site              func(*testing.T) *site
+	}{
+		{"title", "en/s/episodes/a.md", "title", func(t *testing.T) *site {
+			s := one(t, "", "")
+			s.Pages[1].Title = "a\vb"
+			return s
+		}},
+		{"author", "en/s.md", "podcast.author", show(`"author": "` + bad + `"`)},
+		{"copyright", "en/s.md", "podcast.copyright", show(`"copyright": "` + bad + `"`)},
+		{"owner name", "en/s.md", "podcast.owner.name", show(`"owner": {"name": "` + bad + `"}`)},
+		{"category", "en/s.md", "podcast.categories", show(`"categories": [{"name": "` + bad + `"}]`)},
+		{"subcategory", "en/s.md", "podcast.categories", show(`"categories": [{"name": "Arts", "subcategories": ["` + bad + `"]}]`)},
+		{"guid", "en/s/a.md", "podcast.guid", func(t *testing.T) *site {
+			s := newSite(t)
+			s.show("/s", "en", `{"id": "s"}`)
+			s.episode("/s/a", "en", `{"id": "a", "audio": "a.mp3", "guid": "`+bad+`"}`)
+			return s
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.site(t).fails(tc.file, ": "+tc.field+": ", "U+000B")
+		})
+	}
+}
+
+// TestTextDigest is what a later run compares to find stale feeds.
+func TestTextDigest(t *testing.T) {
+	s := one(t, "", "")
+	s.Pages[0].TextDigest = "text of the show"
+	s.Pages[1].TextDigest = "text of the episode"
+	pages := s.resolve().Catalog.Pages
+	if got := pages["en:/s"].TextDigest; got != "text of the show" {
+		t.Errorf("show text digest = %q", got)
+	}
+	if got := pages["en:/s/episodes/a"].TextDigest; got != "text of the episode" {
+		t.Errorf("episode text digest = %q", got)
+	}
+}

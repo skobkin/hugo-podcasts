@@ -3,7 +3,6 @@ package content
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 )
@@ -25,6 +24,6 @@ func CheckText(s string) error {
 // IsWebURL reports whether the identifier can be opened in a browser. It accepts
 // more than a valid URL, because old identifiers cannot be corrected.
 func (g *GUID) IsWebURL() bool {
-	u, err := url.Parse(g.Value)
-	return err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) && u.Host != ""
+	scheme, rest, ok := strings.Cut(g.Value, "://")
+	return ok && rest != "" && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
 }

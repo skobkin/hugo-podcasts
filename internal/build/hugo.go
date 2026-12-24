@@ -82,6 +82,7 @@ type siteConfig struct {
 	BaseURL        string                    `json:"baseurl"`
 	DisableAliases bool                      `json:"disablealiases"`
 	CanonifyURLs   bool                      `json:"canonifyurls"`
+	RelativeURLs   bool                      `json:"relativeurls"`
 	Outputs        map[string][]string       `json:"outputs"`
 	OutputFormats  map[string]map[string]any `json:"outputformats"`
 }

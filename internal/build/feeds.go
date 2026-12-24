@@ -32,7 +32,7 @@ func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.
 	}
 	feeds, err := feed.Build(feed.Input{
 		Catalog: catalog, Inventory: inv, Texts: texts,
-		CanonifyURLs: config.CanonifyURLs, Serving: o.serving,
+		SlashIsBase: config.CanonifyURLs || config.RelativeURLs, Serving: o.serving,
 	})
 	if err != nil {
 		return err

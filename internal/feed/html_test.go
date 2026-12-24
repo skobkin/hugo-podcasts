@@ -10,9 +10,9 @@ const (
 	pageURL  = siteBase + "@show/episodes/one/"
 )
 
-func convert(t *testing.T, source string, canonify bool) (string, error) {
+func convert(t *testing.T, source string, slashIsBase bool) (string, error) {
 	t.Helper()
-	resolve, err := newResolver(pageURL, siteBase, canonify)
+	resolve, err := newResolver(pageURL, siteBase, slashIsBase)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +95,8 @@ func TestStandaloneErrors(t *testing.T) {
 	}
 }
 
-// With canonifyURLs, Hugo puts the base URL in front of a leading slash.
-func TestCanonifiedAddresses(t *testing.T) {
+// With canonifyURLs or relativeURLs, Hugo reads a leading slash as the base URL.
+func TestSlashIsBase(t *testing.T) {
 	t.Parallel()
 	const source = `<a href="/about/"><a href="//e.example/"><a href="x">`
 	want := `<a href="` + siteBase + `about/"><a href="https://e.example/"><a href="` + pageURL + `x">`

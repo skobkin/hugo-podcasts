@@ -273,7 +273,7 @@ type resolver func(address string) (string, error)
 
 var schemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
-func newResolver(page, site string, canonify bool) (resolver, error) {
+func newResolver(page, site string, slashIsBase bool) (resolver, error) {
 	base, err := url.Parse(page)
 	if err != nil {
 		return nil, errors.New("is not a valid URL")
@@ -283,7 +283,7 @@ func newResolver(page, site string, canonify bool) (resolver, error) {
 		switch {
 		case schemePattern.MatchString(trimmed):
 			return address, nil // also "mailto:" and "data:"
-		case canonify && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//"):
+		case slashIsBase && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//"):
 			return strings.TrimSuffix(site, "/") + trimmed, nil
 		}
 		u, err := url.Parse(encode(trimmed))
