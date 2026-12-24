@@ -159,6 +159,8 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Credits index selected by a page type | The site owns the path, title and text, and other pages called `credits` are not affected. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
+| License tags only where they hold for everything | A channel tag would also cover an episode that has opted out, and no tag can state exceptions. |
+| No show GUID from the feed address | It would change with the address, or hide that the podcast already has one. |
 | Own check of output paths | Hugo's duplicate warning does not cover static files. |
 | Commands on one profile run one after another | The catalog, inventory and feeds belong together. |
 | No inventory without a complete run | A script can tell a finished build from a broken one. |
@@ -235,8 +237,14 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
    file, use the `asset` method so that it enters the inventory.
 4. Use it in a template.
 5. If it belongs in the feed, add the element to `internal/feed/format.go` and
-   fill it in `internal/feed/feed.go`.
-6. Document it in [authoring](authoring.md), and in [feeds](feeds.md) if it is
-   in the feed, and add tests.
+   fill it in `internal/feed/feed.go`. For the podcast namespace, the rules are
+   in `internal/content/namespace.go` and the output in
+   `internal/feed/namespace.go`.
+6. Document it in [authoring](authoring.md), and in [feeds](feeds.md) or
+   [Podcasting 2.0 tags](podcasting2.md) if it is in the feed, and add tests.
+
+A new XML namespace changes how a feed starts. Add the previous start to
+`prologues` in `internal/feed/feed.go`, or `verify` no longer recognizes old
+feeds.
 
 Increase `CatalogVersion` if the change breaks readers of the catalog.

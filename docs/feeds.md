@@ -179,8 +179,8 @@ The build does not create anything at a `legacyURL`. See
 | `itunes:block` | `Yes` in a preview | in production |
 | `item` | One for each episode of the show, newest first | without episodes |
 
-Other show fields, such as `guid`, `banner`, `credits`, `license`, `platforms`
-and `social`, are not in the feed.
+The channel can also have [Podcasting 2.0 tags](podcasting2.md). Other show
+fields, such as `banner`, `platforms` and `social`, are not in the feed.
 
 ## Item
 
@@ -200,8 +200,9 @@ and `social`, are not in the feed.
 | `itunes:explicit` | `explicit` of the episode, otherwise of the show | if neither states it |
 | `itunes:image` | `artwork` of the episode | if the episode declares none, or uses the same [`ref`](assets.md#forms) as the show |
 
-Other episode fields, such as `banner`, `chapters`, `transcripts`, `credits`,
-`license`, `platforms` and `discussion`, are not in the feed.
+An item can also have [Podcasting 2.0 tags](podcasting2.md). Other episode
+fields, such as `banner`, `chapters`, `transcripts` and `platforms`, are not in
+the feed.
 
 ## Text
 
@@ -297,6 +298,7 @@ The feeds of `serve` and of a `--preview` build differ from production:
 
 - Drafts, scheduled and expired episodes are included.
 - An episode without a GUID has no `guid` element.
+- Podcasting 2.0 tags are the same, for the episodes that are included.
 - `itunes:block` is `Yes`, and hubs are left out.
 
 In `serve`, links and the addresses of `local` files point to the preview
@@ -335,7 +337,8 @@ says what you have to add.
 | `itunes:type` | situational, required for a serial show | Always written. |
 | `copyright` | situational | Set `copyright`. |
 | `itunes:block` | situational | Only in a preview. |
-| `itunes:title`, `itunes:new-feed-url`, `itunes:complete`, `itunes:applepodcastsverify`, `generator` | situational | Not supported. |
+| `itunes:title`, `itunes:new-feed-url`, `itunes:complete`, `generator` | situational | Not supported. |
+| `itunes:applepodcastsverify` | situational | Not supported. Use a [`txt` record](podcasting2.md#funding-and-text-records) with the purpose `applepodcastsverify`. |
 
 | Item tag | For Apple | In this module |
 |---|---|---|
@@ -397,11 +400,14 @@ The build makes sure that:
 
 - the text of every feed can be written, the GUID rules hold and no two episodes
   of a show share an audio address;
+- the [Podcasting 2.0 tags](podcasting2.md#requirements-and-recommendations) have
+  valid values;
 - the feed path does not conflict with [other output](authoring.md#route-conflicts);
 - the file at the feed path is exactly the prepared feed. Another file there is
   an error and is not overwritten;
 - no other output file is a feed that this module has written, such as the feed
-  of a removed show or a copy at an old address. Podcast feeds from your own
+  of a removed show or a copy at an old address, also if an earlier version of
+  this module wrote it. Podcast feeds from your own
   templates are allowed.
 
 `prepare` also writes `feeds.json` with the profile and the digests of the feeds,
@@ -417,7 +423,8 @@ the rules of directories, or that links, enclosures and hubs answer.
 
 ## Limitations
 
-- Podcasting 2.0 tags, chapters and transcripts are not in the feed.
+- Chapters and transcripts are not in the feed.
+- Not all [Podcasting 2.0 tags](podcasting2.md#not-supported) are supported.
 - There is no `lastBuildDate`.
 - There is no paging: one file has all episodes.
 - The text of an item is stored twice, in `description` and `content:encoded`.

@@ -93,7 +93,7 @@ prefix = "shows/"
 | Field | Type | Required | Default or inheritance | Meaning |
 |---|---|---|---|---|
 | `id` | ID | yes | | Stable identity, unique in the site. |
-| `guid` | string | no | none | Public show identifier, unique in the site. |
+| `guid` | UUID of version 5 | no | none | Public [show identifier](podcasting2.md#show-guid), unique in the site. |
 | `feedLanguage` | language tag | no | locale of the page's language | Language of the feed. |
 | `spokenLanguages` | list of tags | no | `[feedLanguage]` | Languages spoken in episodes. |
 | `author` | string | no | none | Author. |
@@ -112,6 +112,19 @@ prefix = "shows/"
 | `hubs` | list of URL | no | none | WebSub [hubs](feeds.md#hubs) that the feed announces. |
 | `inlineChapters` | `off`, `manual`, `auto` | no | `off` | Inline chapter mode. Write `"off"` in quotes. |
 
+These are for the [Podcasting 2.0 tags](podcasting2.md) of the feed only. None is
+required, and without them the feed does not have the tag.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `medium` | `podcast`, `music`, `audiobook`, `newsletter`, `blog`, `course` | [Kind of content](podcasting2.md#medium). |
+| `locked` | `"yes"`, `"no"`, or `value` and `owner` | Whether other platforms may [import the feed](podcasting2.md#lock). The email in `owner` is public. |
+| `updateFrequency` | string | [Schedule](podcasting2.md#update-frequency) in plain words. |
+| `txt` | list of `value` and optional `purpose` | [Text records](podcasting2.md#funding-and-text-records), such as verification codes. |
+| `funding` | list of `url` and `text` | [Funding links](podcasting2.md#funding-and-text-records). |
+| `seasons` | list of `number` and `name` | [Names of seasons](podcasting2.md#numbers). |
+| `trailers` | list of `episode`, or `title`, `date`, `audio`; and `season` | [Trailers](podcasting2.md#trailers) of the show or a season. |
+
 ## Episode (`podcast` in an episode page)
 
 | Field | Type | Required | Default or inheritance | Meaning |
@@ -121,6 +134,7 @@ prefix = "shows/"
 | `episodeType` | `full`, `bonus`, `trailer` | no | `full` | Episode type. |
 | `season` | whole number above 0 | no | none | Season number. |
 | `episode` | whole number above 0 | no | none | Episode number. |
+| `episodeDisplay` | string | no | none | Text that apps may show [instead of the number](podcasting2.md#numbers). |
 | `duration` | whole seconds above 0 | no | none | Duration. It is not read from the audio. |
 | `explicit` | true or false | no | show | Explicit content. |
 | `spokenLanguages` | list of tags | no | show | Spoken languages. |
@@ -133,7 +147,9 @@ prefix = "shows/"
 | `credits` | list of credit | no | none | Episode credits. |
 | `license` | license choice | no | show, then site | License. |
 | `platforms` | list of link | no | none | Episode on listening platforms. |
-| `discussion` | `rootURI`, `url` | no | none | `rootURI` identifies the thread; `url` opens it in a browser. |
+| `discussion` | [discussion](#discussion) | no | none | `rootURI` identifies the thread; `url` opens it in a browser. |
+| `txt` | list of `value` and optional `purpose` | no | none | [Text records](podcasting2.md#funding-and-text-records) of the feed. |
+| `funding` | list of `url` and `text` | no | none | [Funding links](podcasting2.md#funding-and-text-records) in the feed. |
 
 The Hugo field `date` (or `publishDate`) is required. It is the publication
 time. Every show and episode page, translations included, needs a `title`.
@@ -164,7 +180,7 @@ Each pair of language and format may appear once.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `person` | person ID | yes | Who. |
-| `group` | string | no | For example `cast` or `crew`. |
+| `group` | string | no | For example `cast` or `crew`. In a feed, a missing group [means `cast`](podcasting2.md#people). |
 | `roles` | list of strings | yes, at least one | For example `host`. |
 
 ## Link (`platforms`, `social`)
@@ -181,6 +197,7 @@ Each pair of language and format may appear once.
 |---|---|---|
 | `rootURI` | no | Absolute URI of the first post, with any scheme. |
 | `url` | no | Address to open in a browser. |
+| `protocol` | no | `activitypub` if `rootURI` is a post there. Only then the feed [names the discussion](podcasting2.md#discussion). |
 
 ## License (`data/podcasts/licenses`)
 
@@ -189,6 +206,7 @@ Each pair of language and format may appear once.
 | (key) | yes | ID used in license choices. |
 | `name` | yes | License name. |
 | `url` | no | License text. |
+| `identifier` | no | Public name in [feeds](podcasting2.md#licenses), such as `cc-by-4.0`. Without it, the license is on pages only. |
 
 A **license choice** (in site settings, show or episode):
 
@@ -197,6 +215,7 @@ A **license choice** (in site settings, show or episode):
 | `id` | yes, unless `optOut` | License ID. |
 | `attribution` | no | Attribution text. |
 | `exceptions` | no | Parts not covered. |
+| `terms` | no | `identifier` and `url` of a public text that states the [exceptions](podcasting2.md#exceptions), for feeds. |
 | `optOut` | no | `true` means no license. No other field may be set. |
 
 The nearest choice wins: episode, then show, then site. It replaces the
@@ -395,7 +414,9 @@ order. Exact repetitions are dropped. A missing person is an error. So is a role
 that is empty or only whitespace, or a group that is only whitespace.
 
 A show or episode page lists its own contributors once each, in the order of
-their first credit. Show credits are not repeated on episodes. Only `name` is
+their first credit. Show credits are not repeated on episodes, neither there nor
+in the feed, where the credits of an episode [replace those of the
+show](podcasting2.md#people). Only `name` is
 required: without `url` the name is plain text, and a picture and social
 profiles are optional.
 

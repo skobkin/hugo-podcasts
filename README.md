@@ -16,14 +16,15 @@ helper written in Go.
 - Lists everyone who is credited on an optional [credits
   index](docs/authoring.md#list-all-contributors), with links to their shows and
   episodes.
-- Writes a podcast RSS [feed](docs/feeds.md) for every show.
+- Writes a podcast RSS [feed](docs/feeds.md) for every show, with optional
+  [Podcasting 2.0 tags](docs/podcasting2.md).
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
 It does **not** provide an audio player, deploy the site or notify WebSub hubs.
-The feeds have no Podcasting 2.0 tags.
+The feeds do not refer to chapters and transcripts yet.
 
 ## Requirements
 
@@ -173,6 +174,8 @@ See [publishing to S3](docs/s3.md).
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Assets](docs/assets.md): media paths, URLs and the inventory
 - [Feeds](docs/feeds.md): RSS elements, text, GUIDs, directory requirements
+- [Podcasting 2.0 tags](docs/podcasting2.md): people, trailers, licenses,
+  funding, moving a podcast
 - [Publishing to S3](docs/s3.md): upload, AWS, R2, permissions, recovery
 - [Hosting](docs/hosting.md): local and S3 media, preview, deployment, server
   requirements, disk space
