@@ -13,12 +13,20 @@ target = "layouts"
 source = "i18n"
 target = "i18n"
 
-# Used only by "podcasts prepare", which enables it for a single Hugo run. The
-# content is JSON. It has the media type of HTML pages because Hugo completes
-# aliases with the suffix of the format it is rendering if uglyURLs is set.
+# These two are used only by "podcasts prepare", which enables each for a single
+# Hugo run. The content is JSON. It has the media type of HTML pages because Hugo
+# completes aliases with the suffix of the format it is rendering if uglyURLs is
+# set.
 [outputFormats.podcastcatalog]
 mediaType = "text/html"
 baseName = "podcasts-catalog"
+isPlainText = true
+notAlternative = true
+permalinkable = false
+
+[outputFormats.podcasttexts]
+mediaType = "text/html"
+baseName = "podcasts-texts"
 isPlainText = true
 notAlternative = true
 permalinkable = false

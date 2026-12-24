@@ -93,8 +93,8 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		for _, e := range show.Episodes {
 			v.checkPages(catalog.BaseURL, fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
 		}
-		if _, ok := v.sizes[show.Feed.Path]; ok {
-			v.problems.Add(fmt.Sprintf("show %q", show.ID), "", "output file %q occupies the path reserved for its feed", show.Feed.Path)
+		if err := v.checkFeed(o, dir, show); err != nil {
+			return err
 		}
 	}
 	v.checkNames(catalog, inv)

@@ -36,8 +36,8 @@ type publication struct {
 	bytes             int64
 }
 
-// publishBuilt adds the local assets to the site that a run has rendered. Files
-// that the current site already has are linked, so that a large archive does not
+// publishBuilt adds the feeds and the local assets to the site that a run has
+// rendered. Media files that the current site already has are linked, so that a large archive does not
 // need a second copy on disk while both sites exist.
 func (o *Options) publishBuilt(dir, public string) (map[string]string, error) {
 	p := &publication{rerun: "run the command again"}
@@ -66,7 +66,7 @@ func (o *Options) publishBuilt(dir, public string) (map[string]string, error) {
 	return p.digests, nil
 }
 
-// CopyMedia adds the local assets to a site that Hugo rendered some time after
+// CopyMedia adds the feeds and the local assets to a site that Hugo rendered some time after
 // Prepare. It never overwrites a file.
 func CopyMedia(o *Options, public string) error {
 	if !exists(o.profileDir()) {
@@ -83,8 +83,8 @@ func CopyMedia(o *Options, public string) error {
 	}, o.profileDir(), public)
 }
 
-// publish copies what the inventory in dir lists as local. The media root is
-// never listed: the inventory alone says what is published.
+// publish copies the feeds in dir and what its inventory lists as local. The
+// media root is never listed: the inventory alone says what is published.
 func (o *Options) publish(p *publication, dir, public string) error {
 	catalog, inv, err := readPrepared(o, dir)
 	if err != nil {
@@ -94,14 +94,8 @@ func (o *Options) publish(p *publication, dir, public string) error {
 		return fmt.Errorf("cannot open the rendered site: %w", media.Cause(err))
 	}
 	defer p.output.Close()
-	var assets []inventory.Asset
-	for _, a := range inv.Assets {
-		if a.Mode == inventory.Local {
-			assets = append(assets, a)
-		}
-	}
-	if len(assets) == 0 {
-		return nil
+	if len(catalog.Shows) == 0 {
+		return nil // so there are no assets either
 	}
 
 	// Name conflicts are reported by name before they turn into file errors.
@@ -115,6 +109,18 @@ func (o *Options) publish(p *publication, dir, public string) error {
 		return err
 	}
 
+	if err := o.publishFeeds(p, dir, catalog); err != nil {
+		return err
+	}
+	var assets []inventory.Asset
+	for _, a := range inv.Assets {
+		if a.Mode == inventory.Local {
+			assets = append(assets, a)
+		}
+	}
+	if len(assets) == 0 {
+		return p.problems.Err()
+	}
 	if p.source, err = o.openMediaRoot(catalog.MediaRoot); err != nil {
 		return err
 	}

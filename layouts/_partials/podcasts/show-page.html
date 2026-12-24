@@ -44,8 +44,7 @@
   {{ partial "podcasts/links.html" (dict "kind" "social" "heading" (T "podcasts_social") "links" $show.social) }}
   <section>
     <h2>{{ T "podcasts_feed" }}</h2>
-    <p>{{ T "podcasts_feed_reserved" }}</p>
-    <p><code data-podcast-feed>{{ $show.feed.url }}</code></p>
+    <p><a href="{{ $show.feed.url }}" type="application/rss+xml" data-podcast-feed><code>{{ $show.feed.url }}</code></a></p>
   </section>
   {{- with $show.categories }}
     <section data-podcast-categories>

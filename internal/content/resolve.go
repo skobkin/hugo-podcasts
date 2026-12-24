@@ -275,6 +275,9 @@ func (r *resolver) readShows() {
 		if p.isPodcast() && strings.TrimSpace(p.Title) == "" {
 			r.problems.Add(p.name(), "title", "is required")
 		}
+		if p.isPodcast() {
+			r.checkText(p.name(), "title", p.Title)
+		}
 		switch {
 		case p.isPodcast() && p.url() == "":
 			r.problems.Add(p.name(), "", "a podcast page needs an HTML output; check its build and outputs settings")
@@ -300,7 +303,7 @@ func (r *resolver) readShows() {
 				r.showPages[p.Path] = map[string]string{}
 			}
 			r.showPages[p.Path][p.Language] = g.id
-			r.result.Catalog.Pages[p.Language+":"+p.Path] = PageRef{Show: g.id, Digest: p.Digest}
+			r.result.Catalog.Pages[p.key()] = PageRef{Show: g.id, Digest: p.Digest, TextDigest: p.TextDigest}
 		}
 		f := &showFields{}
 		if err := decode(g.primary.Podcast, f); err != nil {
@@ -354,15 +357,25 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 	r.checkLanguages(owner, "podcast.spokenLanguages", s.SpokenLanguages...)
 	r.checkLinks(owner, "podcast.platforms", f.Platforms)
 	r.checkLinks(owner, "podcast.social", f.Social)
-	if s.Owner != nil && s.Owner.Name == "" {
-		r.problems.Add(owner, "podcast.owner.name", "is required")
+	r.checkText(owner, "podcast.author", s.Author)
+	r.checkText(owner, "podcast.copyright", s.Copyright)
+	if s.Owner != nil {
+		if s.Owner.Name == "" {
+			r.problems.Add(owner, "podcast.owner.name", "is required")
+		}
+		r.checkText(owner, "podcast.owner.name", s.Owner.Name)
+		r.checkText(owner, "podcast.owner.email", s.Owner.Email)
 	}
 	for _, c := range s.Categories {
 		if c.Name == "" || slices.Contains(c.Subcategories, "") {
 			r.problems.Add(owner, "podcast.categories", "a category or subcategory has no name")
 		}
+		for _, name := range append([]string{c.Name}, c.Subcategories...) {
+			r.checkText(owner, "podcast.categories", name)
+		}
 	}
 	s.Feed = r.feed(g, f.FeedPath)
+	s.Feed.Hubs = r.hubs(owner, f.Hubs)
 	r.result.Catalog.Shows = append(r.result.Catalog.Shows, s)
 }
 
@@ -386,6 +399,33 @@ func (r *resolver) feed(g *translations, feedPath string) Feed {
 		Path: raw, Owner: fmt.Sprintf("the feed of show %q", g.id), Podcast: true,
 	})
 	return Feed{Path: raw, URL: media.PublicURL(r.src.BaseURL, raw)}
+}
+
+// hubs drops repetitions, also those written in another way, and keeps the order.
+func (r *resolver) hubs(owner string, addresses []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for i, address := range addresses {
+		field := fmt.Sprintf("podcast.hubs[%d]", i)
+		if address == "" {
+			r.problems.Add(owner, field, "is empty")
+			continue
+		}
+		if err := media.CheckLink(address); err != nil {
+			r.problems.Add(owner, field, "%v", err)
+			continue
+		}
+		key, err := media.SameURLKey(address)
+		if err != nil {
+			r.problems.Add(owner, field, "%v", err)
+			continue
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, address)
+		}
+	}
+	return out
 }
 
 func (r *resolver) readEpisodes() {
@@ -414,7 +454,7 @@ func (r *resolver) readEpisodes() {
 		guids := map[string]string{}
 		for _, g := range r.group(byShow[show.ID], "episode") {
 			for _, p := range g.pages {
-				r.result.Catalog.Pages[p.Language+":"+p.Path] = PageRef{Show: show.ID, Episode: g.id, Digest: p.Digest}
+				r.result.Catalog.Pages[p.key()] = PageRef{Show: show.ID, Episode: g.id, Digest: p.Digest, TextDigest: p.TextDigest}
 			}
 			e := r.episode(show, g)
 			show.Episodes = append(show.Episodes, e)
@@ -547,6 +587,11 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 			r.result.Warnings.Add(owner, "podcast.guid", "is required before publication")
 		} else {
 			r.problems.Add(owner, "podcast.guid", "is required and must never change after publication; to use the current address, add: guid: %q", g.primary.url())
+		}
+	} else {
+		r.checkText(owner, "podcast.guid", e.GUID.Value)
+		if p := e.GUID.IsPermaLink; p != nil && *p && !e.GUID.IsWebURL() {
+			r.problems.Add(owner, "podcast.guid", "isPermaLink is true, but the value is not a web address; set isPermaLink to false and keep the value")
 		}
 	}
 	for field, n := range map[string]*int{"season": e.Season, "episode": e.Episode, "duration": e.Duration} {
@@ -728,6 +773,12 @@ func (r *resolver) checkLinks(owner, field string, links []Link) {
 			r.problems.Add(owner, at+".url", "is required")
 		}
 		r.checkURL(owner, at+".url", l.URL)
+	}
+}
+
+func (r *resolver) checkText(owner, field, value string) {
+	if err := CheckText(value); err != nil {
+		r.problems.Add(owner, field, "%v", err)
 	}
 }
 

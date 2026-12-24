@@ -42,3 +42,6 @@ podcast:
     url: https://social.example.net/web/threads?id=1&view=full
 ---
 The first episode, published under another name.
+
+- 00:00 Welcome
+- 00:01 Our other show, [Field Notes](../../../field-notes/) & goodbye

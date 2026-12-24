@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"git.skobk.in/skobkin/hugo-podcasts/internal/feed"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
@@ -37,7 +39,7 @@ func Serve(o *Options, port int) error {
 	if port < 1 || port > 65535 { // the address is needed before the server runs
 		return fmt.Errorf("port %d is not between 1 and 65535", port)
 	}
-	o.Preview = true
+	o.Preview, o.serving = true, true
 	if o.Environment == "" && os.Getenv("HUGO_ENVIRONMENT") == "" && os.Getenv("HUGO_ENV") == "" {
 		// The default of Hugo's server. Prepare must read the same configuration.
 		o.Environment = "development"
@@ -115,11 +117,13 @@ func publicHost(bind string) string {
 	return bind
 }
 
-// mediaHandler serves the selected local assets and passes everything else on.
+// mediaHandler serves the feeds and the selected local assets and passes
+// everything else on.
 type mediaHandler struct {
 	base   string                     // base URL of the site
 	assets map[string]inventory.Asset // local assets by destination
 	root   *os.Root                   // nil without local assets
+	feeds  map[string][]byte          // by output path
 	log    *log.Logger
 	next   http.Handler
 }
@@ -130,7 +134,12 @@ func (o *Options) mediaHandler(dir string) (*mediaHandler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &mediaHandler{base: catalog.BaseURL, assets: map[string]inventory.Asset{}, log: log.New(o.Log, "", 0)}
+	h := &mediaHandler{base: catalog.BaseURL, assets: map[string]inventory.Asset{}, feeds: map[string][]byte{}, log: log.New(o.Log, "", 0)}
+	for _, show := range catalog.Shows {
+		if h.feeds[show.Feed.Path], err = o.readFeed(dir, show); err != nil {
+			return nil, err
+		}
+	}
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {
 			h.assets[a.Destination] = a
@@ -148,6 +157,12 @@ func (h *mediaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if rel, ok := routes.RelativePath(h.base, r.URL.Path); ok {
 			if a, ok := h.assets[rel]; ok {
 				h.serveAsset(w, r, a)
+				return
+			}
+			if body, ok := h.feeds[rel]; ok {
+				w.Header().Set("Content-Type", feed.MIMEType+"; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
 				return
 			}
 		}

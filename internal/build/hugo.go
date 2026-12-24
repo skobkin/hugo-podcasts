@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -18,14 +19,15 @@ import (
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 )
 
-// The catalog is a custom output format of the home page. It is enabled only
-// through the environment of one Hugo run, so sites need no configuration for
-// it and never publish it. That run also gives its files a random name, which
-// keeps them apart from any file of the site.
+// The catalog and the texts of the feeds are custom output formats of the home
+// page. Each is enabled only through the environment of one Hugo run, so sites
+// need no configuration for them and never publish them. That run also gives its
+// files a random name, which keeps them apart from any file of the site.
 const (
 	catalogFormat = "podcastcatalog"
+	textsFormat   = "podcasttexts"
 	staticFormat  = "podcaststatic" // matches no output, so only static files remain
-	segments      = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]},"podcaststatic":{"includes":[{"output":"podcaststatic"}]}}`
+	segments      = `{"podcastcatalog":{"includes":[{"kind":"home","output":"podcastcatalog"}]},"podcasttexts":{"includes":[{"kind":"home","output":"podcasttexts"}]},"podcaststatic":{"includes":[{"output":"podcaststatic"}]}}`
 )
 
 func (o *Options) command(extraEnv []string, args ...string) (*exec.Cmd, error) {
@@ -79,6 +81,7 @@ func (o *Options) buildFlags(destination string) ([]string, error) {
 type siteConfig struct {
 	BaseURL        string                    `json:"baseurl"`
 	DisableAliases bool                      `json:"disablealiases"`
+	CanonifyURLs   bool                      `json:"canonifyurls"`
 	Outputs        map[string][]string       `json:"outputs"`
 	OutputFormats  map[string]map[string]any `json:"outputformats"`
 }
@@ -103,57 +106,29 @@ func (o *Options) siteConfig() (*siteConfig, error) {
 	return &c, nil
 }
 
-// readCatalog lets Hugo write its parsed content as one JSON file.
-func (o *Options) readCatalog(destination string) (*content.Source, error) {
-	config, err := o.siteConfig()
+// readCatalog lets Hugo write its parsed content as one JSON file. Only static
+// files are left in the destination.
+func (o *Options) readCatalog(config *siteConfig, destination string) (*content.Source, error) {
+	name, err := o.renderFormat(config, catalogFormat, "read the content", destination)
 	if err != nil {
 		return nil, err
 	}
-	if config.Outputs == nil {
-		config.Outputs = map[string][]string{}
-	}
-	if !slices.Contains(config.Outputs["home"], catalogFormat) {
-		config.Outputs["home"] = append(config.Outputs["home"], catalogFormat)
-	}
-	outputs, err := json.Marshal(config.Outputs)
-	if err != nil {
-		return nil, err
-	}
-	flags, err := o.buildFlags(destination)
-	if err != nil {
-		return nil, err
-	}
-	name := "podcasts-catalog-" + strings.ToLower(rand.Text())
-	// An environment variable replaces the whole definition of the format, so
-	// every field of the module's definition is repeated.
-	var format []string
-	for field, value := range config.OutputFormats[catalogFormat] {
-		if field == "basename" {
-			value = name
+	var source *content.Source
+	err = takeFiles(destination, name, func(b []byte) error {
+		var s content.Source
+		if err := json.Unmarshal(b, &s); err != nil {
+			return fmt.Errorf("unexpected content catalog from hugo: %w", err)
 		}
-		format = append(format, fmt.Sprintf("HUGO_OUTPUTFORMATS_%s_%s=%v", strings.ToUpper(catalogFormat), strings.ToUpper(field), value))
-	}
-	cmd, err := o.command(
-		append(format,
-			"HUGO_OUTPUTS="+string(outputs),
-			"HUGO_SEGMENTS="+segments,
-			"HUGO_MINIFY_MINIFYOUTPUT=false", // would treat the catalog as HTML
-		),
-		append(flags, "--renderSegments", catalogFormat)...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if log, err := cmd.CombinedOutput(); err != nil {
-		if bytes.Contains(log, []byte(`unknown output format "`+catalogFormat+`"`)) {
-			return nil, errors.New("site configuration: module.imports: the site does not import the hugo-podcasts module")
+		if s.Pages != nil {
+			source = &s
 		}
-		return nil, fmt.Errorf("hugo cannot read the content: %w\n%s", err, log)
-	}
-
-	source, err := takeCatalog(destination, name+".html")
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	if source == nil {
+		return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
 	}
 	if config.DisableAliases {
 		for i := range source.Pages {
@@ -163,36 +138,79 @@ func (o *Options) readCatalog(destination string) (*content.Source, error) {
 	return source, nil
 }
 
-// takeCatalog reads the catalog and removes all files that Hugo wrote for it,
-// which leaves only static files behind. Every language writes one, but only
-// the first site's has content. With defaultContentLanguageInSubdir they are
-// all below language directories.
-func takeCatalog(destination, name string) (*content.Source, error) {
+// renderFormat lets Hugo render only one of the module's formats of the home
+// page. It returns the name of the files, which Hugo writes for every language.
+func (o *Options) renderFormat(config *siteConfig, formatName, purpose, destination string) (string, error) {
+	outputs := maps.Clone(config.Outputs)
+	if outputs == nil {
+		outputs = map[string][]string{}
+	}
+	if !slices.Contains(outputs["home"], formatName) {
+		outputs["home"] = append(slices.Clone(outputs["home"]), formatName)
+	}
+	outputsJSON, err := json.Marshal(outputs)
+	if err != nil {
+		return "", err
+	}
+	flags, err := o.buildFlags(destination)
+	if err != nil {
+		return "", err
+	}
+	name := formatName + "-" + strings.ToLower(rand.Text())
+	// An environment variable replaces the whole definition of the format, so
+	// every field of the module's definition is repeated.
+	var format []string
+	for field, value := range config.OutputFormats[formatName] {
+		if field == "basename" {
+			value = name
+		}
+		format = append(format, fmt.Sprintf("HUGO_OUTPUTFORMATS_%s_%s=%v", strings.ToUpper(formatName), strings.ToUpper(field), value))
+	}
+	cmd, err := o.command(
+		append(format,
+			"HUGO_OUTPUTS="+string(outputsJSON),
+			"HUGO_SEGMENTS="+segments,
+			"HUGO_MINIFY_MINIFYOUTPUT=false", // would treat the JSON as HTML
+		),
+		append(flags, "--renderSegments", formatName)...,
+	)
+	if err != nil {
+		return "", err
+	}
+	if log, err := cmd.CombinedOutput(); err != nil {
+		if bytes.Contains(log, []byte(`unknown output format "`+formatName+`"`)) {
+			return "", errors.New("site configuration: module.imports: the site does not import the hugo-podcasts module")
+		}
+		return "", fmt.Errorf("hugo cannot %s: %w\n%s", purpose, err, log)
+	}
+	return name + ".html", nil
+}
+
+// takeFiles reads and removes all files with a name from renderFormat. Every
+// language writes one, but only the first site's has content. With
+// defaultContentLanguageInSubdir they are all below language directories.
+func takeFiles(destination, name string, read func([]byte) error) error {
 	files, err := listFiles(os.DirFS(destination))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var catalog *content.Source
 	for _, f := range files {
 		if path.Base(f.path) != name {
 			continue
 		}
 		file := filepath.Join(destination, filepath.FromSlash(f.path))
-		var source content.Source
-		if err := readJSON(file, &source); err != nil {
-			return nil, fmt.Errorf("unexpected content catalog from hugo: %w", err)
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return err
 		}
-		if source.Pages != nil {
-			catalog = &source
+		if err := read(b); err != nil {
+			return err
 		}
 		if err := os.Remove(file); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if catalog == nil {
-		return nil, errors.New("hugo wrote no content catalog; check that the home page is not disabled, and that neither its front matter nor a language sets its own outputs for it")
-	}
-	return catalog, nil
+	return nil
 }
 
 // copyStatic lets Hugo write only the static files of the site and its modules.

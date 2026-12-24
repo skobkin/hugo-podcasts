@@ -69,9 +69,6 @@ other = "Feed"
 [podcasts_feed_language]
 other = "Feed language"
 
-[podcasts_feed_reserved]
-other = "This address is reserved for the feed, which is not published yet."
-
 [podcasts_spoken_languages]
 other = "Spoken languages"
 

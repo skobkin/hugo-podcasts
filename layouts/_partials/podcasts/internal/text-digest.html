@@ -1,0 +1,2 @@
+{{- /* Fingerprint of the authored text that the build helper puts into the feed. */ -}}
+{{- return (dict "content" .RawContent "description" .Description | jsonify | sha256) -}}

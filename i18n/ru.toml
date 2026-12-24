@@ -69,9 +69,6 @@ other = "Лента"
 [podcasts_feed_language]
 other = "Язык ленты"
 
-[podcasts_feed_reserved]
-other = "Этот адрес зарезервирован для ленты, она пока не опубликована."
-
 [podcasts_spoken_languages]
 other = "Языки записи"
 

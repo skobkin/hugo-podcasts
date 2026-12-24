@@ -1,0 +1,24 @@
+{{- /*
+  Writes the rendered content of all podcast pages as input for the feeds.
+  Rendered only during "podcasts prepare", after the catalog and the inventory
+  are complete, so that shortcodes can use them. Texts are encoded in Base64,
+  because Hugo may change addresses that it finds in its output. Only the first
+  site writes the document, because it covers all languages.
+*/ -}}
+{{- $texts := slice -}}
+{{- if eq site.Language.Name (index hugo.Sites 0).Language.Name -}}
+  {{- range hugo.Sites -}}
+    {{- range where .Pages "Type" "in" (slice "podcast-show" "podcast-episode") -}}
+      {{- $file := "" -}}
+      {{- with .File }}{{ $file = .Path }}{{ end -}}
+      {{- $texts = $texts | append (dict
+        "path" .Path
+        "file" $file
+        "language" .Language.Name
+        "html" (.Content | base64Encode)
+        "description" (.Description | base64Encode)
+      ) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- jsonify (dict "noHTMLEscape" true) $texts -}}

@@ -1,0 +1,92 @@
+package feed
+
+import "encoding/xml"
+
+// The structure of the document. Tags contain namespace prefixes as they are
+// written, because encoding/xml would otherwise repeat the namespace on every
+// element. To add an element of another namespace, declare its prefix in rss.
+// A nil pointer or an empty optional string leaves an element out.
+
+type rss struct {
+	XMLName xml.Name `xml:"rss"`
+	Version string   `xml:"version,attr"`
+	Atom    string   `xml:"xmlns:atom,attr"`
+	Content string   `xml:"xmlns:content,attr"`
+	ITunes  string   `xml:"xmlns:itunes,attr"`
+	Channel channel  `xml:"channel"`
+}
+
+type channel struct {
+	Title       string           `xml:"title"`
+	Link        string           `xml:"link"`
+	Description cdata            `xml:"description"`
+	Language    string           `xml:"language"`
+	Copyright   string           `xml:"copyright,omitempty"`
+	AtomLinks   []atomLink       `xml:"atom:link"`
+	Image       *image           `xml:"image"`
+	Author      string           `xml:"itunes:author,omitempty"`
+	Owner       *owner           `xml:"itunes:owner"`
+	Artwork     *href            `xml:"itunes:image"`
+	Type        string           `xml:"itunes:type"`
+	Categories  []itunesCategory `xml:"itunes:category"`
+	Explicit    *bool            `xml:"itunes:explicit"`
+	Block       string           `xml:"itunes:block,omitempty"`
+	Items       []item           `xml:"item"`
+}
+
+type item struct {
+	Title       string    `xml:"title"`
+	Link        string    `xml:"link"`
+	GUID        *guid     `xml:"guid"`
+	PubDate     string    `xml:"pubDate"`
+	Description *cdata    `xml:"description"`
+	Content     *cdata    `xml:"content:encoded"`
+	Enclosure   enclosure `xml:"enclosure"`
+	EpisodeType string    `xml:"itunes:episodeType"`
+	Season      *int      `xml:"itunes:season"`
+	Episode     *int      `xml:"itunes:episode"`
+	Duration    *int      `xml:"itunes:duration"` // seconds
+	Explicit    *bool     `xml:"itunes:explicit"`
+	Artwork     *href     `xml:"itunes:image"`
+}
+
+type cdata struct {
+	Text string `xml:",cdata"`
+}
+
+type atomLink struct {
+	Rel  string `xml:"rel,attr"`
+	Href string `xml:"href,attr"`
+	Type string `xml:"type,attr,omitempty"`
+}
+
+type image struct {
+	URL   string `xml:"url"`
+	Title string `xml:"title"`
+	Link  string `xml:"link"`
+}
+
+type owner struct {
+	Name  string `xml:"itunes:name"`
+	Email string `xml:"itunes:email,omitempty"`
+}
+
+type href struct {
+	Href string `xml:"href,attr"`
+}
+
+type itunesCategory struct {
+	Text          string           `xml:"text,attr"`
+	Subcategories []itunesCategory `xml:"itunes:category"`
+}
+
+type guid struct {
+	Value       string `xml:",chardata"`
+	IsPermaLink *bool  `xml:"isPermaLink,attr"`
+}
+
+type enclosure struct {
+	URL    string `xml:"url,attr"`
+	Length int64  `xml:"length,attr"`
+	Type   string `xml:"type,attr"`
+}

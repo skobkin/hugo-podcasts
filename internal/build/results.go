@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The results of a profile are catalog.json, inventory.json and public. They are
+// The results of a profile are catalog.json, inventory.json, feeds and public. They are
 // removed or replaced only under the lock of the profile. The inventory is
 // installed last, so it exists only if everything else is complete.
 
@@ -83,7 +83,7 @@ func removePrepared(dir string) error {
 			return err
 		}
 	}
-	return nil
+	return os.RemoveAll(filepath.Join(dir, feedsDir))
 }
 
 // install moves complete results from the directory of a run to the profile. If
@@ -114,7 +114,10 @@ func install(dir, profile string) (err error) {
 			}
 		}()
 	}
-	for _, name := range []string{catalogFile, inventoryFile} {
+	for _, name := range []string{feedsDir, catalogFile, inventoryFile} {
+		if name == feedsDir && !exists(filepath.Join(dir, name)) {
+			continue // a site without shows
+		}
 		if err := os.Rename(filepath.Join(dir, name), filepath.Join(profile, name)); err != nil {
 			return errors.Join(err, removePrepared(profile))
 		}

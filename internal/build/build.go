@@ -28,6 +28,7 @@ const (
 	outputDir     = "build/podcasts"
 	catalogFile   = "catalog.json"
 	inventoryFile = "inventory.json"
+	feedsDir      = "feeds" // finished feeds, by show ID
 	publicDir     = "public"
 	previousDir   = "public.previous" // exists only while public is replaced
 	staticDir     = "static"          // copy of the static files, never published
@@ -50,6 +51,7 @@ type Options struct {
 	Log         io.Writer
 
 	dataDir string // where templates find the data of this run, relative to Site
+	serving bool   // for the development server
 }
 
 // Profile returns the name of the output profile.
@@ -64,7 +66,7 @@ func (o *Options) profileDir() string {
 	return filepath.Join(o.Site, filepath.FromSlash(outputDir), o.Profile())
 }
 
-// Prepare validates the site and writes the catalog and the inventory. It
+// Prepare validates the site and writes the catalog, the inventory and the feeds. It
 // removes the previous ones first, so a failure never leaves outdated files.
 func Prepare(o *Options) error {
 	return o.run(func(dir string) error { return o.prepare(dir) })
@@ -128,14 +130,19 @@ func (o *Options) run(work func(dir string) error) error {
 	return install(dir, profile)
 }
 
-// prepare writes the catalog, the inventory and a copy of the static files.
+// prepare writes the catalog, the inventory, the feeds and a copy of the static
+// files.
 func (o *Options) prepare(dir string) error {
 	if o.Clock == "" {
 		o.Clock = time.Now().Format(time.RFC3339) // the same for all Hugo runs
 	}
+	config, err := o.siteConfig()
+	if err != nil {
+		return err
+	}
 	// Without pages, Hugo writes only static files next to the catalog.
 	static := filepath.Join(dir, staticDir)
-	source, err := o.readCatalog(static)
+	source, err := o.readCatalog(config, static)
 	if err != nil {
 		return err
 	}
@@ -175,7 +182,10 @@ func (o *Options) prepare(dir string) error {
 	if err := writeJSON(filepath.Join(dir, catalogFile), result.Catalog); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(dir, inventoryFile), inv)
+	if err := writeJSON(filepath.Join(dir, inventoryFile), inv); err != nil {
+		return err
+	}
+	return o.prepareFeeds(config, dir, &result.Catalog, inv)
 }
 
 func (o *Options) inventory(result *content.Result) (*inventory.Inventory, []routes.Claim, error) {

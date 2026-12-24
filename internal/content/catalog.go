@@ -27,6 +27,8 @@ type PageRef struct {
 	Show    string `json:"show"`
 	Episode string `json:"episode,omitempty"`
 	Digest  string `json:"digest"` // of the front matter, to detect stale catalogs
+	// TextDigest is that of the authored text, to detect stale feeds.
+	TextDigest string `json:"textDigest"`
 }
 
 // Page is one translation of a show or an episode.
@@ -151,8 +153,9 @@ type Transcript struct {
 	Format   string `json:"format"`
 }
 
-// Feed is the address reserved for the feed of a show.
+// Feed says where the feed of a show is published.
 type Feed struct {
-	Path string `json:"path"` // raw output path relative to the site root
-	URL  string `json:"url"`
+	Path string   `json:"path"` // raw output path relative to the site root
+	URL  string   `json:"url"`
+	Hubs []string `json:"hubs,omitempty"` // WebSub hubs to announce
 }

@@ -1,5 +1,5 @@
 // Package content validates the pages and data that Hugo has parsed and
-// resolves them into the catalog used by templates and later feed generation.
+// resolves them into the catalog used by templates and feeds.
 package content
 
 import (
@@ -52,6 +52,7 @@ type SourcePage struct {
 	PublishDate    time.Time `json:"publishDate"`
 	TranslationKey string    `json:"translationKey"`
 	Digest         string    `json:"digest"`
+	TextDigest     string    `json:"textDigest"`
 	Outputs        []struct {
 		Format string `json:"format"`
 		URL    string `json:"url"`
@@ -64,12 +65,18 @@ type SourcePage struct {
 	Podcast json.RawMessage `json:"podcast"`
 }
 
-func (p *SourcePage) name() string {
-	if p.File == "" {
-		return fmt.Sprintf("generated page %s (%s)", p.Path, p.Language)
+func (p *SourcePage) name() string { return PageName(p.File, p.Path, p.Language) }
+
+// PageName names a page in diagnostics. A generated page has no file.
+func PageName(file, path, language string) string {
+	if file == "" {
+		return fmt.Sprintf("generated page %s (%s)", path, language)
 	}
-	return fmt.Sprintf("content file %s (%s)", p.File, p.Language)
+	return fmt.Sprintf("content file %s (%s)", file, language)
 }
+
+// key identifies the page in Catalog.Pages.
+func (p *SourcePage) key() string { return p.Language + ":" + p.Path }
 
 func (p *SourcePage) isPodcast() bool {
 	return p.Type == ShowPageType || p.Type == EpisodePageType
@@ -124,6 +131,7 @@ type showFields struct {
 	Platforms       []Link         `json:"platforms"`
 	Social          []Link         `json:"social"`
 	FeedPath        string         `json:"feedPath"`
+	Hubs            []string       `json:"hubs"`
 	InlineChapters  string         `json:"inlineChapters"`
 }
 

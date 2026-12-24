@@ -1107,7 +1107,7 @@ func TestMinifiedOutput(t *testing.T) {
 	s := newSite(t)
 	s.write("hugo.toml", s.read("hugo.toml")+"\n[minify]\nminifyOutput = true\n")
 	const guid = "a  <b>b</b> &amp; <!-- c -->  d"
-	s.replace(dawnFile, `"http://old.example.net/?p=12"`, `"`+guid+`"`)
+	s.replace(dawnFile, `"http://old.example.net/?p=12"`+"\n    isPermaLink: true", `"`+guid+`"`+"\n    isPermaLink: false")
 	s.build()
 	for _, e := range s.catalog().Shows[1].Episodes {
 		if e.ID == "dawn" && e.GUID.Value != guid {

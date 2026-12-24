@@ -33,5 +33,7 @@ podcast:
       group: crew
       roles: [producer]
   inlineChapters: auto
+  # Announced in the feed. Nothing is sent to it.
+  hubs: ["https://hub.example.org/"]
 ---
 A show that does not exist, used to demonstrate the content model.
