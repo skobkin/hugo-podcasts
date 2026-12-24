@@ -1,0 +1,6 @@
+{{ define "main" }}
+  {{- partialCached "podcasts/internal/check-strings.html" . .Language.Name -}}
+  {{- with partial "podcasts/internal/entry.html" . -}}
+    {{- partial "podcasts/credits-page.html" $ -}}
+  {{- end -}}
+{{ end }}

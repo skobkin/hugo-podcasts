@@ -9,7 +9,7 @@
   {{- $problem = "is not in the prepared catalog (is it new, or hidden by build.list?)" -}}
 {{- else if ne $entry.digest (partial "podcasts/internal/digest.html" .) -}}
   {{- $problem = "has changed since the catalog was prepared" -}}
-{{- else if and (not hugo.IsServer) (ne $entry.textDigest (partial "podcasts/internal/text-digest.html" .)) -}}
+{{- else if and $entry.textDigest (not hugo.IsServer) (ne $entry.textDigest (partial "podcasts/internal/text-digest.html" .)) -}}
   {{- /* The feeds have the old text. In a preview, only a restart updates them. */ -}}
   {{- $problem = "has a text that has changed since the feeds were prepared" -}}
 {{- else if ne $catalog.digest (partialCached "podcasts/internal/site-digest.html" site) -}}

@@ -74,6 +74,8 @@ func Resolve(src *Source, preview bool) (*Result, error) {
 	r.readSite()
 	r.readShows()
 	r.readEpisodes()
+	r.result.Catalog.Contributors = contributors(r.result.Catalog.Shows)
+	r.readCreditsIndex()
 	r.claimPages()
 	if err := r.problems.Err(); err != nil {
 		return nil, err
@@ -266,20 +268,29 @@ func (r *resolver) isDefaultLanguage(key string) bool {
 	return i >= 0 && r.src.Languages[i].Default
 }
 
+func (r *resolver) defaultLanguage() string {
+	for _, l := range r.src.Languages {
+		if l.Default {
+			return l.Key
+		}
+	}
+	return ""
+}
+
 func (r *resolver) readShows() {
 	r.showPages = map[string]map[string]string{}
 	r.showFields = map[string]*showFields{}
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
-		if p.isPodcast() && strings.TrimSpace(p.Title) == "" {
+		if p.isOwn() && strings.TrimSpace(p.Title) == "" {
 			r.problems.Add(p.name(), "title", "is required")
 		}
 		if p.isPodcast() {
 			r.checkText(p.name(), "title", p.Title)
 		}
 		switch {
-		case p.isPodcast() && p.url() == "":
+		case p.isOwn() && p.url() == "":
 			r.problems.Add(p.name(), "", "a podcast page needs an HTML output; check its build and outputs settings")
 		case p.Type == ShowPageType && p.Kind != "section":
 			r.problems.Add(p.name(), "type", "a show must be a section below the home page: put it in <directory>/_index.md")
@@ -338,7 +349,7 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 		Artwork:         r.asset(owner, "podcast.artwork", user, "artwork", media.Image, "", f.Artwork),
 		Banner:          r.asset(owner, "podcast.banner", user, "banner", media.Image, "", f.Banner),
 		Credits:         r.credits(owner, f.Credits),
-		License:         r.license(owner, "podcast.license", f.License, nil),
+		License:         r.license(owner, "podcast.license", licenseText{f.License, g.primary.Language}),
 		Platforms:       f.Platforms,
 		Social:          f.Social,
 		InlineChapters:  r.choice(owner, "podcast.inlineChapters", f.InlineChapters, "off", "manual", "auto"),
@@ -555,7 +566,7 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 		Chapters:          r.asset(owner, "podcast.chapters", user, "chapters", media.Chapters, "", f.Chapters),
 		InlineChapters:    f.InlineChapters,
 		Credits:           r.credits(owner, f.Credits),
-		License:           r.license(owner, "podcast.license", f.License, inherited.License),
+		License:           r.license(owner, "podcast.license", licenseText{f.License, g.primary.Language}, licenseText{inherited.License, show.PrimaryLanguage}),
 		Platforms:         f.Platforms,
 		Discussion:        f.Discussion,
 	}
@@ -710,22 +721,27 @@ func (r *resolver) addPerson(id string, f *personFields) {
 	}
 }
 
-// license returns the first stated choice: own, show, site. A choice replaces
-// an inherited one completely.
-func (r *resolver) license(owner, field string, own, inherited *LicenseChoice) *License {
-	choice := own
-	if choice == nil {
-		choice = inherited
-	}
-	if choice == nil {
-		choice = r.result.Settings.License
+// licenseText is a license choice and the language it is written in.
+type licenseText struct {
+	*LicenseChoice
+	language string
+}
+
+// license returns the first stated choice, or that of the site. A choice
+// replaces an inherited one completely.
+func (r *resolver) license(owner, field string, choices ...licenseText) *License {
+	i := slices.IndexFunc(choices, func(c licenseText) bool { return c.LicenseChoice != nil })
+	if i < 0 {
+		if r.result.Settings.License == nil {
+			return nil
+		}
+		i = 0
+		choices = []licenseText{{r.result.Settings.License, r.defaultLanguage()}}
 		owner, field = settingsOwner, settingsField+".license"
 	}
-	if choice == nil {
-		return nil
-	}
+	choice := choices[i]
 	if choice.OptOut {
-		if *choice != (LicenseChoice{OptOut: true}) {
+		if *choice.LicenseChoice != (LicenseChoice{OptOut: true}) {
 			r.problems.Add(owner, field, "optOut cannot be combined with other fields")
 		}
 		return nil
@@ -741,7 +757,10 @@ func (r *resolver) license(owner, field string, own, inherited *LicenseChoice) *
 		}
 		return nil
 	}
-	return &License{ID: choice.ID, Name: l.Name, URL: l.URL, Attribution: choice.Attribution, Exceptions: choice.Exceptions}
+	return &License{
+		ID: choice.ID, Name: l.Name, URL: l.URL,
+		Attribution: choice.Attribution, Exceptions: choice.Exceptions, Language: choice.language,
+	}
 }
 
 // choice returns value, or the first option if value is empty.
@@ -797,7 +816,7 @@ func (r *resolver) claimPages() {
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
 		claim := func(file, owner string) {
-			r.result.Claims = append(r.result.Claims, routes.Claim{Path: file, Owner: owner, Podcast: p.isPodcast()})
+			r.result.Claims = append(r.result.Claims, routes.Claim{Path: file, Owner: owner, Podcast: p.isOwn()})
 		}
 		for _, o := range p.Outputs {
 			if o.Format == catalogFormat {

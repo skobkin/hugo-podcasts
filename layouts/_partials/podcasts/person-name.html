@@ -1,0 +1,6 @@
+{{- /*
+  Returns the name of a person in the language of the page, or the default name.
+  Context: dict with "page" and "person".
+*/ -}}
+{{- $name := index (.person.names | default dict) .page.Language.Name | default .person.name -}}
+{{- return $name -}}

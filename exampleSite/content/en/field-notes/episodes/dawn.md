@@ -14,5 +14,12 @@ podcast:
   transcripts:
     - source: texts/dawn.srt
       language: en
+  # Ada is not credited for the show, so the credits index names it only as the
+  # context of this episode.
+  credits:
+    - person: brook
+      roles: [host]
+    - person: ada
+      roles: [guest]
 ---
 Notes from an early morning.

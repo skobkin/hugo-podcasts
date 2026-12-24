@@ -16,6 +16,7 @@ import (
 const (
 	ShowPageType    = "podcast-show"
 	EpisodePageType = "podcast-episode"
+	CreditsPageType = "podcast-credits"
 )
 
 // Source is the document written by layouts/home.podcastcatalog.html.
@@ -81,6 +82,9 @@ func (p *SourcePage) key() string { return p.Language + ":" + p.Path }
 func (p *SourcePage) isPodcast() bool {
 	return p.Type == ShowPageType || p.Type == EpisodePageType
 }
+
+// isOwn reports whether a template of this module renders the page.
+func (p *SourcePage) isOwn() bool { return p.isPodcast() || p.Type == CreditsPageType }
 
 // url returns the address of the HTML version, or "" if Hugo renders none.
 func (p *SourcePage) url() string {

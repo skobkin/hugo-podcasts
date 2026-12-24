@@ -15,6 +15,18 @@ other = "Выпуски"
 [podcasts_credits]
 other = "Участники"
 
+[podcasts_credits_of]
+other = "{{ .Name }}: участие во всех подкастах"
+
+[podcasts_all_contributors]
+other = "Все участники"
+
+[podcasts_appearance_show]
+other = "подкаст"
+
+[podcasts_appearance_episode]
+other = "выпуск"
+
 [podcasts_license]
 other = "Лицензия"
 

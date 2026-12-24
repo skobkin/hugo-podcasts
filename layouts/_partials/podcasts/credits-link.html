@@ -1,0 +1,4 @@
+{{- /* Links the credits index, if the site has one. Context: page. */ -}}
+{{- with partial "podcasts/credits-index.html" . -}}
+  <p><a href="{{ .url }}" data-podcast-credits-link{{ with .lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_all_contributors" }}</a></p>
+{{- end -}}

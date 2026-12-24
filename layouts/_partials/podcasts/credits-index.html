@@ -1,0 +1,10 @@
+{{- /*
+  Returns "url" and "lang" of the credits index for a page, or false if the site
+  has none. "lang" is empty, or names the language of the index if there is none
+  in the language of the page. Context: page.
+*/ -}}
+{{- $index := false -}}
+{{- with (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").creditsIndex -}}
+  {{- $index = partial "podcasts/translation.html" (dict "page" $ "pages" .pages "primary" .primaryLanguage) -}}
+{{- end -}}
+{{- return $index -}}

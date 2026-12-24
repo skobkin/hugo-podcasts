@@ -1,0 +1,47 @@
+{{- /*
+  The body of the credits index: every credited person once, with the shows and
+  episodes they are credited in. People are ordered by the name shown on this
+  page, as the language sorts it, and then by ID. Context: page.
+*/ -}}
+{{- $page := . -}}
+{{- $catalog := partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json" -}}
+{{- $lookup := partialCached "podcasts/internal/lookup.html" "" -}}
+{{- $contributors := slice -}}
+{{- range $catalog.contributors -}}
+  {{- $person := index $catalog.people .person -}}
+  {{- $contributors = $contributors | append (dict
+    "id" .person
+    "person" $person
+    "name" (partial "podcasts/person-name.html" (dict "page" $page "person" $person))
+    "shows" .shows
+  ) -}}
+{{- end -}}
+<article data-podcast-credits-index>
+  <h1>{{ $page.Title }}</h1>
+  {{ $page.Content }}
+  {{- /* The catalog lists people by ID, and the sort is stable. */}}
+  {{- range sort $contributors "name" }}
+    {{- $name := .name }}
+    <section id="{{ partial "podcasts/person-fragment.html" .id }}" data-podcast-contributor="{{ .id }}">
+      {{ partial "podcasts/avatar.html" .person }}
+      <h2>{{ if .person.url }}<a href="{{ .person.url }}">{{ $name }}</a>{{ else }}{{ $name }}{{ end }}</h2>
+      {{ partial "podcasts/profiles.html" (dict "name" $name "links" .person.social) }}
+      {{- range .shows }}
+        {{- $show := index $lookup.shows .show }}
+        {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) }}
+        {{- /* The heading is only context. A credit for the show itself is a list item. */}}
+        <h3{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h3>
+        <ul data-podcast-appearances="{{ $show.id }}">
+          {{- with .credits }}
+            <li data-podcast-appearance="show">{{ partial "podcasts/appearance.html" (dict "title" $title "kind" (T "podcasts_appearance_show") "credits" .) }}</li>
+          {{- end }}
+          {{- range .episodes }}
+            {{- $episode := index $lookup.episodes (printf "%s/%s" $show.id .episode) }}
+            {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $episode.pages "primary" $episode.primaryLanguage) }}
+            <li data-podcast-appearance="episode" data-podcast-episode="{{ .episode }}">{{ partial "podcasts/appearance.html" (dict "title" $title "kind" (T "podcasts_appearance_episode") "credits" .credits) }}</li>
+          {{- end }}
+        </ul>
+      {{- end }}
+    </section>
+  {{- end }}
+</article>

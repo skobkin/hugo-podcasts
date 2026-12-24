@@ -13,6 +13,8 @@ import (
 	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
 )
 
+const creditsIndex = "the credits index" // in diagnostics
+
 // Verify checks a site that was rendered some time after Prepare. In addition
 // to the output, it checks that the media files are still the same.
 func Verify(o *Options, public string) error {
@@ -80,6 +82,9 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		if err := v.checkFeed(show, prepared.feeds[show.ID]); err != nil {
 			return err
 		}
+	}
+	if catalog.CreditsIndex != nil {
+		v.checkPages(catalog.BaseURL, creditsIndex, catalog.CreditsIndex.Pages)
 	}
 	if err := v.checkOldFeeds(catalog); err != nil {
 		return err
@@ -169,6 +174,9 @@ func (v *verifier) checkNames(catalog *content.Catalog, inv *inventory.Inventory
 		for _, e := range show.Episodes {
 			pages(fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
 		}
+	}
+	if catalog.CreditsIndex != nil {
+		pages(creditsIndex, catalog.CreditsIndex.Pages)
 	}
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {

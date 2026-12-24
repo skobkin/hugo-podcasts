@@ -1,0 +1,6 @@
+{{- /* Shows the picture of a person, if there is one. The name is always next to it. Context: person. */ -}}
+{{- with .avatar -}}
+  {{- with partial "podcasts/asset.html" . -}}
+    <img src="{{ .effectiveUrl }}" alt="" width="48" height="48" data-podcast-asset="{{ .ref }}">
+  {{- end -}}
+{{- end -}}

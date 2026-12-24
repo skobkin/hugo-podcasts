@@ -16,7 +16,7 @@
   <header>
     <nav aria-label="{{ T "example_navigation" }}">
       <ul>
-        {{- range slice "/" "/@example-show" "/field-notes" "/about" }}
+        {{- range slice "/" "/@example-show" "/field-notes" "/credits" "/about" }}
           {{- partial "nav-link.html" (dict "path" . "current" $) }}
         {{- end }}
       </ul>

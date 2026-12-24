@@ -15,6 +15,18 @@ other = "Episodes"
 [podcasts_credits]
 other = "Credits"
 
+[podcasts_credits_of]
+other = "All credits of {{ .Name }}"
+
+[podcasts_all_contributors]
+other = "All contributors"
+
+[podcasts_appearance_show]
+other = "show"
+
+[podcasts_appearance_episode]
+other = "episode"
+
 [podcasts_license]
 other = "License"
 

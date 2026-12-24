@@ -3,8 +3,7 @@
 {{- $show := .show -}}
 {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) -}}
 {{- /* Metadata is written on the primary page, so its texts are in that language. */ -}}
-{{- $textLang := "" -}}
-{{- if ne $page.Language.Name $show.primaryLanguage }}{{ $textLang = partial "podcasts/locale.html" $show.primaryLanguage }}{{ end -}}
+{{- $textLang := partial "podcasts/text-language.html" (dict "page" $page "language" $show.primaryLanguage) -}}
 <article data-podcast-show="{{ $show.id }}">
   <h1{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h1>
   {{ $page.Content }}
@@ -39,7 +38,8 @@
   </dl>
   {{ partial "podcasts/episode-list.html" . }}
   {{ partial "podcasts/credits.html" (dict "page" $page "credits" $show.credits) }}
-  {{ partial "podcasts/license.html" (dict "license" $show.license "lang" $textLang) }}
+  {{ partial "podcasts/credits-link.html" $page }}
+  {{ with $show.license }}{{ partial "podcasts/license.html" (dict "license" . "lang" (partial "podcasts/text-language.html" (dict "page" $page "language" .language))) }}{{ end }}
   {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" $show.platforms) }}
   {{ partial "podcasts/links.html" (dict "kind" "social" "heading" (T "podcasts_social") "links" $show.social) }}
   <section>

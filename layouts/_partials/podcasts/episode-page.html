@@ -4,8 +4,6 @@
 {{- $episode := .episode -}}
 {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $episode.pages "primary" $episode.primaryLanguage) -}}
 {{- $showTitle := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) -}}
-{{- $textLang := "" -}}
-{{- if ne $page.Language.Name $episode.primaryLanguage }}{{ $textLang = partial "podcasts/locale.html" $episode.primaryLanguage }}{{ end -}}
 <article data-podcast-episode-page="{{ $episode.id }}">
   <h1{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h1>
   <p><a href="{{ $showTitle.url }}" data-podcast-show="{{ $show.id }}"{{ with $showTitle.lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_back_to_show" }} <span{{ with $showTitle.lang }} lang="{{ . }}"{{ end }}>{{ $showTitle.title }}</span></a></p>
@@ -61,7 +59,8 @@
     </section>
   {{- end }}
   {{ partial "podcasts/credits.html" (dict "page" $page "credits" $episode.credits) }}
-  {{ partial "podcasts/license.html" (dict "license" $episode.license "lang" $textLang) }}
+  {{ partial "podcasts/credits-link.html" $page }}
+  {{ with $episode.license }}{{ partial "podcasts/license.html" (dict "license" . "lang" (partial "podcasts/text-language.html" (dict "page" $page "language" .language))) }}{{ end }}
   {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" $episode.platforms) }}
   {{- with $episode.discussion }}
     <section data-podcast-discussion>

@@ -1,0 +1,6 @@
+{{- /*
+  Links one show or episode and lists the roles of one person in it.
+  Context: dict with "title" (from podcasts/translation.html), "kind" and "credits".
+*/ -}}
+<a href="{{ .title.url }}"{{ with .title.lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}>{{ .title.title }}</a> <span>({{ .kind }})</span>
+{{ partial "podcasts/roles.html" .credits }}

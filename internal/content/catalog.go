@@ -20,15 +20,19 @@ type Catalog struct {
 	People    map[string]Person  `json:"people"`    // only credited people
 	Shows     []Show             `json:"shows"`     // ordered by ID
 	Pages     map[string]PageRef `json:"pages"`     // keyed by "<language>:<page path>"
+
+	Contributors []Contributor `json:"contributors,omitempty"` // ordered by person ID
+	CreditsIndex *CreditsIndex `json:"creditsIndex,omitempty"` // absent if the site has none
 }
 
-// PageRef connects a Hugo page to its show and episode.
+// PageRef connects a Hugo page to its show and episode. The pages of the credits
+// index have neither.
 type PageRef struct {
-	Show    string `json:"show"`
+	Show    string `json:"show,omitempty"`
 	Episode string `json:"episode,omitempty"`
 	Digest  string `json:"digest"` // of the front matter, to detect stale catalogs
 	// TextDigest is that of the authored text, to detect stale feeds.
-	TextDigest string `json:"textDigest"`
+	TextDigest string `json:"textDigest,omitempty"`
 }
 
 // Page is one translation of a show or an episode.
@@ -123,6 +127,32 @@ type Credit struct {
 	Role   string `json:"role"`
 }
 
+// Contributor lists where one person is credited. It repeats the credits of
+// shows and episodes by person, so that templates need not search all of them.
+type Contributor struct {
+	Person string        `json:"person"`
+	Shows  []Appearances `json:"shows"` // in the order of Catalog.Shows
+}
+
+// Appearances are the credits of one person in one show.
+type Appearances struct {
+	Show     string              `json:"show"`
+	Credits  []Credit            `json:"credits,omitempty"`  // of the show itself; often none
+	Episodes []EpisodeAppearance `json:"episodes,omitempty"` // in the order of Show.Episodes
+}
+
+// EpisodeAppearance is the part of one person in one episode.
+type EpisodeAppearance struct {
+	Episode string   `json:"episode"`
+	Credits []Credit `json:"credits"`
+}
+
+// CreditsIndex says where the site lists all contributors.
+type CreditsIndex struct {
+	PrimaryLanguage string          `json:"primaryLanguage"` // for languages without a page
+	Pages           map[string]Page `json:"pages"`
+}
+
 // License is the license in effect.
 type License struct {
 	ID          string `json:"id"`
@@ -130,6 +160,8 @@ type License struct {
 	URL         string `json:"url,omitempty"`
 	Attribution string `json:"attribution,omitempty"`
 	Exceptions  string `json:"exceptions,omitempty"`
+	// Language is that of the page or site which states the two texts above.
+	Language string `json:"language,omitempty"`
 }
 
 // Link is a profile or a listening platform.

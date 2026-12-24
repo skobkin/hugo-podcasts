@@ -1,11 +1,12 @@
 {{- /*
-  Lists credited people with all their roles, in catalog order.
-  Context: dict with "page" and "credits".
+  Lists credited people once each, in the order of their first credit, with all
+  their roles. Context: dict with "page" and "credits".
 */ -}}
-{{- $language := .page.Language.Name -}}
+{{- $page := .page -}}
 {{- with .credits -}}
   {{- $credits := . -}}
   {{- $catalog := partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json" -}}
+  {{- $index := partial "podcasts/credits-index.html" $page -}}
   {{- $ids := slice -}}
   {{- range $credits }}{{ $ids = $ids | append .person }}{{ end -}}
   <section data-podcast-credits>
@@ -13,28 +14,14 @@
     <ul>
       {{- range $id := uniq $ids }}
         {{- with index $catalog.people $id }}
-          {{- $name := index (.names | default dict) $language | default .name }}
+          {{- $name := partial "podcasts/person-name.html" (dict "page" $page "person" .) }}
           <li data-podcast-person="{{ $id }}">
-            {{- with .avatar }}
-              {{- with partial "podcasts/asset.html" . }}
-                <img src="{{ .effectiveUrl }}" alt="" width="48" height="48" data-podcast-asset="{{ .ref }}">
-              {{- end }}
-            {{- end }}
+            {{ partial "podcasts/avatar.html" . }}
             {{ if .url }}<a href="{{ .url }}">{{ $name }}</a>{{ else }}<span>{{ $name }}</span>{{ end }}
-            <ul>
-              {{- range where $credits "person" $id }}
-                <li data-podcast-role="{{ .role }}"{{ with .group }} data-podcast-group="{{ . }}"{{ end }}>
-                  {{- partial "podcasts/label.html" (dict "kind" "role" "value" .role) }}
-                  {{- with .group }} ({{ partial "podcasts/label.html" (dict "kind" "group" "value" .) }}){{ end -}}
-                </li>
-              {{- end }}
-            </ul>
-            {{- with .social }}
-              <ul>
-                {{- range . }}
-                  <li><a href="{{ .url }}">{{ T "podcasts_profile_of" (dict "Name" $name "Service" .name) }}</a></li>
-                {{- end }}
-              </ul>
+            {{ partial "podcasts/roles.html" (where $credits "person" $id) }}
+            {{ partial "podcasts/profiles.html" (dict "name" $name "links" .social) }}
+            {{- with $index }}
+              <p><a href="{{ .url }}#{{ partial "podcasts/person-fragment.html" $id }}"{{ with .lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_credits_of" (dict "Name" $name) }}</a></p>
             {{- end }}
           </li>
         {{- end }}

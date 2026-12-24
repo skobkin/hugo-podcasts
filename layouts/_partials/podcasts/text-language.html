@@ -1,0 +1,10 @@
+{{- /*
+  Returns the locale of an authored text for its lang attribute, or an empty
+  string if the text is in the language of the page.
+  Context: dict with "page" and "language" (key, may be empty).
+*/ -}}
+{{- $lang := "" -}}
+{{- with .language -}}
+  {{- if ne . $.page.Language.Name }}{{ $lang = partial "podcasts/locale.html" . }}{{ end -}}
+{{- end -}}
+{{- return $lang -}}
