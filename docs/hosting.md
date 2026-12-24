@@ -1,9 +1,9 @@
 # Hosting
 
-`build` writes a complete site to `build/podcasts/production/public`: pages and
-every selected `local` media file. Copy that directory to any static web server.
-It needs no application server, database, object storage or link to the source
-files, and works after it has been moved.
+`build` writes a complete site to `build/podcasts/production/public`: pages,
+[feeds](feeds.md) and every selected `local` media file. Copy that directory to
+any static web server. It needs no application server, database, object storage
+or link to the source files, and works after it has been moved.
 
 In the commands below, `podcasts` stands for
 `go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts`.
@@ -80,6 +80,9 @@ the file.
 There is no access control. Anyone who can reach the address sees drafts and
 their media.
 
+The preview server also serves the feeds, which
+[differ from production](feeds.md#preview).
+
 A local file with a `legacyURL` is linked at its preview address, because the old
 address belongs to the production site.
 
@@ -94,12 +97,14 @@ The `public` directory holds what belongs below the path of the base URL. With
 
 - Deploy only after `build` has succeeded, and only the `public` directory.
 - Build with the base URL of the real site (`--base-url` or the configuration).
-  Pages contain absolute media URLs, so a site built for one address
+  Pages and feeds contain absolute URLs, so a site built for one address
   does not work completely at another.
 - With `s3` files, deploy only if the [upload](s3.md#ci) of this build has
   succeeded too.
-- Upload new media before the pages that refer to it, or switch directories at
-  once, if your tool allows it.
+- Upload new media before the pages and feeds that refer to it, or switch
+  directories at once, if your tool allows it.
+- After the deployment, notify your [WebSub hubs](feeds.md#hubs), if you have
+  any. The module does not do this.
 - Unchanged media files keep their modification time between builds in the same
   checkout. A new checkout gives every file a new one, so compare checksums, as
   above. This reads all files on both sides.
@@ -135,13 +140,15 @@ does not read it; it decides by extension. Check these:
 | transcript `.html` | `text/html` |
 | chapters `.json` | `application/json+chapters` |
 | `.jpg` and `.jpeg`, `.png`, `.webp` | `image/jpeg`, `image/png`, `image/webp` |
+| feed `.xml` | `application/rss+xml` |
 
 Chapter files and other JSON files have the same extension. To give chapters
 their own type, keep them in one directory and set the type for it. Many servers
 send `application/json`, which common apps accept, but this is up to the app.
 
 Example for nginx, whose own list lacks `.srt` and `.vtt`. The site is below
-`/show/`, chapters are in `chapters/`, and the output is in `/srv/podcast/show`:
+`/show/`, chapters are in `chapters/`, feeds are named `feed.xml`, and the
+output is in `/srv/podcast/show`:
 
 ```nginx
 server {
@@ -167,6 +174,11 @@ server {
     location ~ ^/show/.+\.(mp3|m4a)$ {
         expires 7d;
     }
+    location ~ ^/show/(.+/)?feed\.xml$ {
+        types { }
+        default_type "application/rss+xml; charset=utf-8";
+        expires 5m;
+    }
 }
 ```
 
@@ -176,6 +188,9 @@ File names do not contain a digest, so a replaced file keeps its address. Use a
 limited lifetime with `ETag` or `Last-Modified`, not `immutable`. For a corrected
 recording, a new `destination` avoids stale copies in caches, and a changed file
 that apps have already downloaded is not downloaded again in any case.
+
+A feed changes with every new episode. Give it a short lifetime, such as a few
+minutes, with `ETag` or `Last-Modified`.
 
 ### Size limits
 
@@ -236,7 +251,6 @@ too. Hugo aliases are HTML pages and cannot redirect audio.
 
 - The site is not uploaded. `s3` files need a
   [separate step](s3.md#limitations).
-- Podcast feeds are not generated yet.
 - If you run Hugo yourself, `--cleanDestinationDir` is required, and an
   interrupted `copy-media` can leave an incomplete file, which `verify` reports.
 - Names with characters such as `:` or `?` cannot be written on Windows. Builds on

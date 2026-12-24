@@ -13,13 +13,14 @@ helper written in Go.
 - Resolves every media file to a public URL, size, media type and SHA-256
   digest, and writes a JSON inventory.
 - Gives templates the resolved data.
+- Writes a podcast RSS [feed](docs/feeds.md) for every show.
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
-It does **not** generate RSS feeds or provide an audio player. A feed path is
-only reserved. It does not deploy the site.
+It does **not** provide an audio player, deploy the site or notify WebSub hubs.
+The feeds have no Podcasting 2.0 tags.
 
 ## Requirements
 
@@ -45,8 +46,8 @@ make test-s3      # test uploads against a local S3 service; needs Docker
 | `exampleSite` | Two shows, two languages, drafts, and audio in S3 next to local files. |
 
 `make example` writes each site to `build/podcasts/production/public` in its
-directory, and the inventory next to `public`. `make clean` removes both `build`
-directories.
+directory, and the inventory and feed copies next to `public`. `make clean`
+removes both `build` directories.
 
 Builds and checks need no network after setup. `make test-large` is not part of
 `make check`. It tests a 5 GiB file and needs about 10 GB below `TMPDIR`.
@@ -88,7 +89,7 @@ Build from the site directory, with `hugo` on `PATH` (or pass `--hugo`):
 go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts build
 ```
 
-The complete site, including local media, is written to
+The complete site, including feeds and local media, is written to
 `build/podcasts/production/public`. [Hosting](docs/hosting.md) explains how to
 deploy it. Add the generated files to `.gitignore`:
 
@@ -109,10 +110,10 @@ podcasts <command> [flags]
 
 | Command | What it does |
 |---|---|
-| `prepare` | Validate, then write `catalog.json` and `inventory.json` to `build/podcasts/<profile>/`. |
-| `build` | `prepare`, render into `build/podcasts/<profile>/public`, add local media, verify. The previous output is replaced only if all steps succeed. |
-| `copy-media` | Add local media to a site that you rendered with `hugo` after `prepare`. |
-| `verify` | Check such a site. |
+| `prepare` | Validate, then write `catalog.json`, `inventory.json` and the feeds to `build/podcasts/<profile>/`. |
+| `build` | `prepare`, render into `build/podcasts/<profile>/public`, add feeds and local media, verify. The previous output is replaced only if all steps succeed. |
+| `copy-media` | Add feeds and local media to a site that you rendered with `hugo` after `prepare`. |
+| `verify` | Check such a site, including its feeds and media. |
 | `serve` | Prepare a preview and serve it together with its local media. |
 
 | Flag | Meaning |
@@ -133,7 +134,8 @@ data and can run next to a build.
 
 `serve` prepares the data once. After you change a podcast page or data file,
 restart it. It warns about changed or new podcast pages. A changed media file is
-served at once, but pages show its old size and digest until a restart.
+served at once, but pages and feeds show its old size, and pages its old digest,
+until a restart.
 
 `build` is the recommended way. If you must run Hugo yourself, use this order:
 
@@ -143,6 +145,11 @@ hugo --cleanDestinationDir
 podcasts copy-media
 podcasts verify
 ```
+
+Run `prepare` again after **any** change of content, templates, data or
+configuration. The feeds are made by `prepare`. `hugo` itself notices only
+changed front matter, page text and podcast settings and data. It does not
+notice changed shortcodes, render hooks or other templates that the text uses.
 
 Here `podcasts` stands for the `go run` command above. `--cleanDestinationDir` is
 required: without it, removed or renamed media of an earlier run stay public, and
@@ -162,6 +169,7 @@ See [publishing to S3](docs/s3.md).
 
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Assets](docs/assets.md): media paths, URLs and the inventory
+- [Feeds](docs/feeds.md): RSS elements, text, GUIDs, directory requirements
 - [Publishing to S3](docs/s3.md): upload, AWS, R2, permissions, recovery
 - [Hosting](docs/hosting.md): local and S3 media, preview, deployment, server
   requirements, disk space

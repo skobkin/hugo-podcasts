@@ -96,18 +96,19 @@ prefix = "shows/"
 | `feedLanguage` | language tag | no | locale of the page's language | Language of the feed. |
 | `spokenLanguages` | list of tags | no | `[feedLanguage]` | Languages spoken in episodes. |
 | `author` | string | no | none | Author. |
-| `owner` | `name`, `email` | no | none | Feed contact. `name` is required if `owner` is set. |
+| `owner` | `name`, `email` | no | none | Feed contact. `name` is required if `owner` is set. The `email` is public in the feed. |
 | `copyright` | string | no | none | Copyright notice. |
-| `explicit` | true or false | no | not stated | Explicit content. |
+| `explicit` | true or false | no | not stated | [Explicit content](#explicit-content). The module does not require it. |
 | `showType` | `episodic`, `serial` | no | `episodic` | Show type. |
-| `categories` | list of category | no | none | Feed categories. |
+| `categories` | list of [category](#category) | no | none | Feed categories. |
 | `artwork` | [asset](assets.md) image | no | none | Cover. |
 | `banner` | asset image | no | none | Banner. |
 | `credits` | list of credit | no | none | Show credits. Episodes do not inherit them. |
 | `license` | license choice | no | site | License. |
 | `platforms` | list of link | no | none | Listening platforms. |
 | `social` | list of link | no | none | Social profiles. |
-| `feedPath` | path | no | `feed.xml` | Reserved feed address: relative to the show page, or to the site root with a leading `/`. |
+| `feedPath` | path | no | `feed.xml` | Where the [feed](feeds.md) is published: relative to the show page, or to the site root with a leading `/`. |
+| `hubs` | list of URL | no | none | WebSub [hubs](feeds.md#hubs) that the feed announces. |
 | `inlineChapters` | `off`, `manual`, `auto` | no | `off` | Inline chapter mode. Write `"off"` in quotes. |
 
 ## Episode (`podcast` in an episode page)
@@ -214,6 +215,9 @@ categories:
     subcategories: [Documentary, Personal Journals]
 ```
 
+Names are written to the feed as they are. The module does not compare them with
+a list; see [directory requirements](feeds.md#rss-and-directories).
+
 # How to
 
 ## Identity
@@ -242,8 +246,10 @@ Copy it into the page and commit it. The build never writes it for you. Take
 the value from a run with your production base URL. A preview only warns and
 suggests no value. Never change a GUID after publication.
 
-A GUID is kept exactly as written. The map form also records `isPermaLink`;
-RSS readers treat an omitted flag as true.
+A GUID is kept exactly as written. The map form also records `isPermaLink`,
+which may be `true` only for an `http` or `https` address. RSS readers treat an
+omitted flag as true, so the feed adds `false` to other values; see
+[GUID](feeds.md#guid).
 
 ```yaml
 guid:
@@ -401,7 +407,7 @@ A build fails and names the path when:
 - a path is a file for one owner and a directory for another.
 
 Owners are pages in every language and output format, aliases, files bundled
-with pages, static files, reserved feed paths and local media destinations. The
+with pages, static files, feeds of shows and local media destinations. The
 message names both owners. Conflicts of bundled files and processed resources are
 only visible in the rendered site, so `build` finds them, but `prepare` and
 `serve` do not, and the message names only the other owner. The same applies to a

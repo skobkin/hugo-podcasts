@@ -1,0 +1,354 @@
+# Feeds
+
+The helper writes one podcast RSS 2.0 feed for every show. Apps and
+directories read it to find the episodes.
+
+## What is generated
+
+| Feed | Where |
+|---|---|
+| Published | At the [`feedPath`](authoring.md#show-podcast-in-the-shows-_indexmd) of the show. After `build` it is below `build/podcasts/<profile>/public`. |
+| Prepared copy | `build/podcasts/<profile>/feeds/<show ID>.xml`, written by `prepare` and `build`. |
+
+`<profile>` is `production` or `preview`. The public address is the base URL
+followed by the feed path.
+
+- `feedPath` is `feed.xml` by default, next to the primary show page. With a
+  leading `/`, it starts at the site root, below the base URL path.
+- A relative `feedPath` moves when the address of the primary show page changes.
+  Subscribers use the feed address, so keep it stable, for example with a path
+  from the root.
+- A show has one feed. [Translations](authoring.md#translations) create no more
+  feeds or items. The feed is made from the pages in the primary language.
+- Hugo's own feeds, such as `index.xml` of the site or of a show section, are
+  not changed. They are not podcast feeds: do not give them to a directory.
+- A show without episodes gets a feed without items. Directories reject it.
+
+## Minimal example
+
+This assumes a site that [imports the module](../README.md#use-in-your-site) and
+has a `layouts/baseof.html`.
+
+`hugo.toml`:
+
+```toml
+baseURL = "https://podcast.example.org/"
+title = "My podcast"
+
+[[module.imports]]
+path = "git.skobk.in/skobkin/hugo-podcasts"
+```
+
+`content/my-show/_index.md`:
+
+```yaml
+---
+title: My Show
+type: podcast-show
+podcast:
+  id: my-show
+---
+A show about nothing in particular.
+```
+
+`content/my-show/episodes/pilot.md`:
+
+```yaml
+---
+title: Pilot
+type: podcast-episode
+date: 2024-03-01T09:00:00+01:00
+podcast:
+  id: pilot
+  guid: my-show-0001
+  audio: pilot.mp3
+---
+Our first episode.
+```
+
+With `media/pilot.mp3` in place, `build` publishes the feed at
+`https://podcast.example.org/my-show/feed.xml`. This is enough for a valid
+build, but [not for a directory](#rss-and-directories).
+
+## Example with two shows
+
+Both shows are in one site with the `hugo.toml` above.
+
+`content/daily/_index.md`, with the feed at
+`https://podcast.example.org/daily/rss.xml`:
+
+```yaml
+---
+title: Daily Notes
+type: podcast-show
+description: Short notes, every day.
+podcast:
+  id: daily
+  feedPath: rss.xml            # next to the show page
+  author: Example Studio
+  owner:
+    name: Example Studio
+    email: studio@example.org  # public in the feed
+  copyright: 2024 Example Studio
+  explicit: false
+  artwork: images/daily.png
+  categories:
+    - name: Technology
+    - name: Society & Culture
+      subcategories: [Documentary]
+  hubs: ["https://hub.example.org/"]
+---
+```
+
+`content/daily/episodes/first.md`, with a GUID that is not an address:
+
+```yaml
+---
+title: First note
+type: podcast-episode
+date: 2024-04-01T07:00:00+02:00
+podcast:
+  id: first
+  guid: "urn:example:daily:first"
+  duration: 90
+  audio: daily/first.mp3
+---
+Read the [show page](/daily/).
+```
+
+`content/talks/_index.md`, with the feed at
+`https://podcast.example.org/feeds/talks.xml`:
+
+```yaml
+---
+title: Long Talks
+type: podcast-show
+podcast:
+  id: talks
+  feedPath: /feeds/talks.xml   # from the site root
+  showType: serial
+  artwork: images/talks.png
+---
+Talks that take their time.
+```
+
+`content/talks/episodes/imported.md`, an episode from an older site. It keeps
+its GUID, and its enclosure stays at the old address:
+
+```yaml
+---
+title: An old talk
+type: podcast-episode
+date: 2019-07-10T18:00:00+00:00
+podcast:
+  id: imported
+  guid:
+    value: "https://old.example.net/?p=12"
+    isPermaLink: false
+  season: 1
+  episode: 1
+  audio:
+    source: talks/imported.mp3
+    legacyURL: https://old.example.net/audio/talk-1.mp3
+---
+Recorded in 2019.
+```
+
+The build does not create anything at a `legacyURL`. See
+[legacy URLs](hosting.md#legacy-urls).
+
+## Channel
+
+| Element | Source | Left out |
+|---|---|---|
+| `title` | `title` of the primary show page | never |
+| `link` | Address of that page | never |
+| `description` | [Text](#text) of that page | never |
+| `language` | `feedLanguage`, by default the locale of the page's language | never |
+| `copyright` | `copyright` | if not set |
+| `atom:link rel="self"` | Address of the feed | never |
+| `atom:link rel="hub"` | One for each of the [`hubs`](#hubs) | without hubs, and in a preview |
+| `image` (`url`, `title`, `link`) | `artwork`, title and address of the show | without `artwork` |
+| `itunes:author` | `author` | if not set |
+| `itunes:owner` | `owner.name` and `owner.email` | without `owner`; `itunes:email` without `email` |
+| `itunes:image` | `artwork` | without `artwork` |
+| `itunes:type` | `showType`, by default `episodic` | never |
+| `itunes:category` | `categories` and their subcategories | without `categories` |
+| `itunes:explicit` | `explicit` | if not stated |
+| `itunes:block` | `Yes` in a preview | in production |
+| `item` | One for each episode of the show, newest first | without episodes |
+
+Other show fields, such as `guid`, `banner`, `credits`, `license`, `platforms`
+and `social`, are not in the feed.
+
+## Item
+
+| Element | Source | Left out |
+|---|---|---|
+| `title` | `title` of the primary episode page | never |
+| `link` | Address of that page | never |
+| `guid` | `podcast.guid`, see [GUID](#guid) | only in a preview, if the episode has none |
+| `pubDate` | Publication time (`publishDate`, or `date`) | never |
+| `description` | [Text](#text) of that page | without content and `description` |
+| `content:encoded` | The same text in full | with `description` |
+| `enclosure` | The `audio` file, see [enclosures](#enclosures) | never |
+| `itunes:episodeType` | `episodeType`, by default `full` | never |
+| `itunes:season` | `season` | if not set |
+| `itunes:episode` | `episode` | if not set |
+| `itunes:duration` | `duration`, in seconds | if not set |
+| `itunes:explicit` | `explicit` of the episode, otherwise of the show | if neither states it |
+| `itunes:image` | `artwork` of the episode | if the episode declares none, or uses the same [`ref`](assets.md#forms) as the show |
+
+Other episode fields, such as `banner`, `chapters`, `transcripts`, `credits`,
+`license`, `platforms` and `discussion`, are not in the feed.
+
+## Text
+
+Hugo renders the content of the pages for the feed, so shortcodes and render
+hooks work. The templates of the show and episode pages are not part of it.
+
+The text of a show or an episode is the first of these that is not empty:
+
+1. The rendered content of its primary page.
+2. The plain `description` in the front matter, escaped as HTML.
+3. For a channel, its title. An item then has no text.
+
+Text is not truncated. Timestamps that you write stay as they are.
+
+These changes make the text independent of its page:
+
+- Relative addresses become absolute, as seen from the primary page. This covers
+  `href`, `xlink:href`, `src`, `srcset`, `imagesrcset`, `poster`, `cite`,
+  `action`, `formaction`, `background`, `longdesc` and `data` of `object`.
+- An address with a leading `/` starts at the server root. With Hugo's
+  `canonifyURLs` or `relativeURLs`, it is relative to the base URL.
+- A link to a part of the page (`#...`) gets the address of the page. Other
+  elements, such as those of an inline SVG, keep such a reference.
+- Scripts, `style` elements and comments are removed. So are declarations such
+  as `<!DOCTYPE>`.
+- Line endings become LF, space around the text is removed, and a `<` that does
+  not start markup is written as `&lt;`.
+
+Addresses inside `style` attributes and `srcdoc` are not changed. Use absolute
+ones there.
+
+A character that XML cannot represent, such as most control characters, is an
+error, also in titles and other fields. So is a comment, a tag or an element
+like `<script>` that has no end.
+
+## GUID
+
+Apps recognize an episode by its GUID.
+
+| Written `guid` | In the feed |
+|---|---|
+| String or map without `isPermaLink`, value is an `http` or `https` address | No `isPermaLink` attribute, which means true |
+| String or map without `isPermaLink`, any other value | `isPermaLink="false"` |
+| `isPermaLink: false` | `isPermaLink="false"` |
+| `isPermaLink: true`, value is an `http` or `https` address | `isPermaLink="true"` |
+| `isPermaLink: true`, any other value | Error |
+
+The value is the exact text that you wrote.
+
+If you [rename a page](authoring.md#rename-a-page), `link`, a changed `title`
+and relative addresses in the text follow the page. `guid`, `pubDate` and the
+enclosure do not change.
+
+## Enclosures
+
+| Attribute | Value in the [inventory](assets.md#inventory) |
+|---|---|
+| `url` | `effectiveUrl`: `legacyURL` if set, otherwise the public URL |
+| `length` | `size` in bytes |
+| `type` | `mimeType` |
+
+Two episodes of a show must not have the same audio address, also not through a
+shared asset. Apps would take them for one download. Other shared assets, such
+as artwork, are fine.
+
+## Dates
+
+`pubDate` is the publication time with its offset. The feed has no build date.
+The same content, configuration, media and set of published episodes give the
+same bytes. Text that a shortcode or a hook makes from the current time is the
+exception.
+
+## Hubs
+
+```yaml
+hubs: ["https://hub.example.org/"]
+```
+
+`hubs` lists the [WebSub](https://www.w3.org/TR/websub/) hubs of a show.
+Repeated addresses are dropped. The feed only announces them. The module sends
+nothing to a hub, so after a deployment something else has to notify it.
+
+## Preview
+
+The feeds of `serve` and of a `--preview` build differ from production:
+
+- Drafts, scheduled and expired episodes are included.
+- An episode without a GUID has no `guid` element.
+- `itunes:block` is `Yes`, and hubs are left out.
+
+In `serve`, links and the addresses of `local` files point to the preview
+server, also for files with a `legacyURL`. `s3` files keep their public
+address. A `--preview` build uses the same base URL and addresses as
+production.
+
+`serve` shows the feed as it was at the start. Restart it after edits.
+
+## RSS and directories
+
+A successful build gives a feed. It does not mean that a directory accepts it.
+
+| Required by | What |
+|---|---|
+| RSS | `title`, `link` and `description` of the channel; a title or a description of an item; `url`, `length` and `type` of an enclosure. |
+| This module | Title and `id` of a show; title, `id`, `date`, `audio` and, in production, `guid` of an episode. |
+
+[Apple Podcasts](https://podcasters.apple.com/support/823-podcast-requirements)
+also requires:
+
+- at least one episode;
+- artwork as PNG or JPG, 1400 to 3000 pixels square, without transparency;
+- a unique address for each enclosure (duplicates are ignored);
+- GUIDs that never change;
+- a server that answers `HEAD` and byte range requests;
+- a feed without password protection;
+- category names exactly as in
+  [its list](https://podcasters.apple.com/support/1691-apple-podcasts-categories).
+
+It recommends ASCII file names and URLs.
+
+The module accepts `webp` artwork, a show without artwork, categories or
+`explicit`, and does not check any of the artwork or category rules. Apple's
+length limits for descriptions are not checked either. Check the feed with the
+validator of the directory.
+
+The `email` of the `owner` is public in the feed. Leave it out if you do not
+want that.
+
+For the server, see [hosting](hosting.md#what-the-server-must-do).
+
+## Checks
+
+The build makes sure that:
+
+- the text of every feed can be written, the GUID rules hold and no two episodes
+  of a show share an audio address;
+- the feed path does not conflict with [other output](authoring.md#route-conflicts);
+- the file at the feed path is exactly the prepared feed. Another file there is
+  an error and is not overwritten.
+
+`verify` compares with the prepared copy. It does not make the feed again, so
+run `prepare` after [any change](../README.md#commands). Neither command checks
+the rules of directories, or that links, enclosures and hubs answer.
+
+## Limitations
+
+- Podcasting 2.0 tags, chapters and transcripts are not in the feed.
+- There is no `lastBuildDate`.
+- There is no paging: one file has all episodes.
+- The text of an item is stored twice, in `description` and `content:encoded`.
+- Nothing is delivered to WebSub hubs.

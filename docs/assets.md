@@ -127,8 +127,9 @@ Write an old URL already escaped, exactly as it must appear:
 legacyURL: https://old.example.net/audio/Part%201%2B2.mp3
 ```
 
-The catalog and the inventory keep it byte for byte, and feeds must use that
-value. In HTML, Hugo may percent-encode quotes and parentheses.
+The catalog and the inventory keep it byte for byte, and
+[feeds](feeds.md#enclosures) use that value. In HTML, Hugo may percent-encode
+quotes and parentheses.
 
 A legacy URL must be absolute, with `http` or `https`, and without credentials or
 signature parameters such as `X-Amz-Signature`.
@@ -153,7 +154,8 @@ The kind comes from the field that refers to the file, not from its name.
 A transcript's `format` field replaces its extension. Image contents must match
 the type; other contents are not inspected. Empty files are rejected.
 
-`mimeType` is meant for both feeds and the `Content-Type` of a stored object.
+`mimeType` is meant for both feed enclosures and the `Content-Type` of a stored
+object.
 None of these formats needs two different values.
 
 ## Inventory
@@ -229,7 +231,7 @@ separate directories under `build/podcasts/`: `production`, `preview`, and
 `serve-<port>` for a running server. Preview includes drafts, scheduled and
 expired content. It never changes production files.
 
-A run removes the old catalog and inventory first and works in a temporary
+A run removes the old catalog, inventory and feeds first and works in a temporary
 directory. Only complete results are moved into place, the inventory last. So a
 failed or killed run leaves no inventory, and the `public` directory of the last
 successful `build` stays. Deploy only if the command succeeds. After `prepare`
@@ -271,8 +273,10 @@ Conflicts are errors:
 - The media files are still those in the inventory (`verify` only; `build` has
   just read them).
 - Every show and episode page exists in the output, in every language.
-- No file occupies a reserved feed path, or has a name that differs from a
-  podcast page, feed or local asset only by letter case or Unicode form.
+- Every [feed](feeds.md#checks) is at its path, with the bytes that `prepare`
+  wrote.
+- No file has a name that differs from a podcast page, feed or local asset only
+  by letter case or Unicode form.
 - Every local asset is in the output, with the size and digest in the inventory.
 - The output has no symbolic links.
 - No output file has the same bytes as the catalog, the inventory, an `s3`

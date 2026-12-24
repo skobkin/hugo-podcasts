@@ -13,13 +13,14 @@ type rssFeed struct {
 	XMLName xml.Name `xml:"rss"`
 	Version string   `xml:"version,attr"`
 	Channel struct {
-		Title       string    `xml:"title"`
-		Links       []string  `xml:"link"` // also atom:link, which has no text
-		Description string    `xml:"description"`
-		Language    string    `xml:"language"`
-		Copyright   *string   `xml:"copyright"`
-		Atom        []rssAtom `xml:"http://www.w3.org/2005/Atom link"`
-		Image       *struct {
+		Title       string  `xml:"title"`
+		Description string  `xml:"description"`
+		Language    string  `xml:"language"`
+		Copyright   *string `xml:"copyright"`
+		// Before Link, whose tag has no namespace and matches any.
+		Atom  []rssAtom `xml:"http://www.w3.org/2005/Atom link"`
+		Link  []string  `xml:"link"`
+		Image *struct {
 			URL   string `xml:"url"`
 			Title string `xml:"title"`
 			Link  string `xml:"link"`

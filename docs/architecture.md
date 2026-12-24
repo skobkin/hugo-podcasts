@@ -12,10 +12,18 @@ URLs.
 2. **Resolve.** The helper validates the data, applies defaults and ordering,
    claims output paths, reads media files for size and digest, and writes
    `catalog.json` and `inventory.json`.
-3. **Render.** An ordinary Hugo run. Module partials read the two files.
-4. **Publish.** The helper adds the local assets of the inventory to the output.
-5. **Verify.** The helper checks the complete output.
-6. **Install.** The helper moves the results into place.
+3. **Feeds.** For a site with shows, a second short Hugo run renders the content
+   of the podcast pages with the output format `podcasttexts`. Its other output
+   is thrown away. The helper writes the [feeds](feeds.md) from these texts, the
+   catalog and the inventory.
+4. **Render.** An ordinary Hugo run. Module partials read the catalog and the
+   inventory.
+5. **Publish.** The helper adds the feeds and the local assets of the inventory
+   to the output.
+6. **Verify.** The helper checks the complete output.
+7. **Install.** The helper moves the results into place.
+
+`prepare` ends after step 3.
 
 [Publishing to S3](s3.md) is a separate step after these. It takes the assets with
 mode `s3` from the inventory: sources, object keys, media types and digests. It
@@ -29,6 +37,7 @@ does not depend on rendering.
 | `internal/build` | Hugo runs, file output, local media, verification, preview server |
 | `internal/content` | Authoring format, validation, catalog |
 | `internal/inventory` | Asset resolution |
+| `internal/feed` | RSS documents, XML and GUID rules, absolute addresses in text |
 | `internal/media` | Path rules, URLs, media types, digests |
 | `internal/routes` | Output path conflicts |
 | `internal/fixtures` | Generator of the example media |
@@ -37,28 +46,30 @@ does not depend on rendering.
 | `publish-s3/internal/bucket` | S3 requests, object comparison, write check |
 | `publish-s3/internal/publish` | Order of work, cache rule, report |
 | `publish-s3/internal/fakes3` | S3 server with fault injection, for tests |
-| `layouts` | Catalog template, lookup partials, show and episode templates |
+| `layouts` | Catalog and feed text templates, lookup partials, show and episode templates |
 
 Templates use `podcasts/show.html` and `podcasts/episode.html` (context: page)
 and `podcasts/asset.html` (context: asset reference).
 
 ## Generated files
 
-In `build/podcasts/<production|preview>/`: `catalog.json`, `inventory.json` and,
-after `build`, `public/`. The helper never changes authored files.
+In `build/podcasts/<production|preview>/`: `catalog.json`, `inventory.json`,
+`feeds/<show ID>.xml` for a site with shows and, after `build`, `public/`. The
+helper never changes authored files.
 
-A run holds a lock on `build/podcasts/<profile>.lock`, which the operating system
-releases if the process dies. It works in `run-*` below the profile and passes
-that path to the templates as `params.podcasts.dataDir`. After success it renames
-`public` to `public.previous`, moves the new `public`, catalog and inventory into
-place, and removes `public.previous`. If a step fails, the old `public` is put
-back. The next run removes or restores what a killed run has left.
+A run holds a lock on `build/podcasts/<profile>.lock`, which the operating
+system releases if the process dies. It works in `run-*` below the profile and
+passes that path to the templates as `params.podcasts.dataDir`. After success it
+renames `public` to `public.previous`, moves the new `public`, feeds, catalog
+and inventory into place, and removes `public.previous`. If a step fails, the
+old `public` is put back. The next run removes or restores what a killed run has
+left.
 
 `serve` uses `build/podcasts/serve-<port>/` with its own lock, so builds do not
 disturb it. The helper listens on the public port. It answers requests for
 selected local assets from the media root and passes all others to `hugo server`
-on a free port of the loopback interface. Hugo's own `.hugo_build.lock` protects the shared `resources`
-directory.
+on a free port of the loopback interface. It also serves the feeds. Hugo's own
+`.hugo_build.lock` protects the shared `resources` directory.
 
 ## Local media
 
@@ -109,6 +120,9 @@ both have one path. The helper uses `--cleanDestinationDir`, with which Hugo
 0.173.0 copies static files first. A static file that differs after rendering has
 been overwritten. A test checks this order.
 
+A feed is written after rendering, and only if nothing is at its path. A file
+that is there with other bytes is an error and stays as it is.
+
 ## Offline
 
 The helper runs Hugo with `HUGO_MODULE_PROXY=off`, so Hugo downloads no modules
@@ -127,12 +141,15 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Hugo is the only content parser | A second parser would disagree on front matter and URLs. |
 | Catalog through a temporary output format | Sites need no configuration, and it is never published. |
 | Templates only look up JSON | URLs and inheritance are computed once. |
+| Feeds written by the helper, not by a Hugo template | A foreign file cannot win silently, the output can be compared exactly, and XML and GUID rules are tested without Hugo. |
+| Feed texts rendered by Hugo | Shortcodes and render hooks work. |
+| Own small HTML scanner, not `golang.org/x/net` | Hugo would download seven modules for every site. |
 | Strict decoding | A misspelled field must not be ignored silently. |
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
 | Own check of output paths | Hugo's duplicate warning does not cover static files. |
-| Commands on one profile run one after another | The results are three files that belong together. |
+| Commands on one profile run one after another | The catalog, inventory and feeds belong together. |
 | No inventory without a complete run | A script can tell a finished build from a broken one. |
 | Media copied by the helper, not by Hugo | Hugo would need a mount per file, and its server holds static files in memory. |
 | Unchanged media linked from the previous output | Otherwise old and new site together need twice the space of an archive. |
@@ -147,8 +164,13 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 
 ## Limitations
 
-- Feeds and a player are outside the current code. The site itself is not
-  uploaded.
+- A player is outside the current code. The site itself is not uploaded.
+- Feeds have their own [limitations](feeds.md#limitations).
+- If you run Hugo yourself, it does not notice that feed texts are out of date
+  after changes of shortcodes, render hooks or other templates. See
+  [commands](../README.md#commands).
+- A shortcode or render hook that depends on the current output format or on
+  `hugo.IsServer` sees the run for the feed texts, not the page or the server.
 - S3 publishing has its own [limitations](s3.md#limitations).
 - Languages cannot have different base URLs or podcast settings.
 - `uglyURLs` cannot be combined with `defaultContentLanguageInSubdir`: Hugo
@@ -177,8 +199,8 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
   A difference only by case or Unicode form is rejected only if a podcast page,
   feed or asset is involved.
 - Each `prepare` copies the static files once to learn their output paths, or
-  twice if a home page has bundled files. Keep large media in the media root, not
-  in `static`.
+  twice if a home page has bundled files, and once more for a site with shows.
+  Keep large media in the media root, not in `static`.
 - `serve` prepares data once and does not run `verify`.
 - `build` and `copy-media` compare each source with the inventory once, when they
   publish it. A change after that belongs to the next build. The published file
@@ -201,6 +223,9 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 3. Copy, default and validate it in `internal/content/resolve.go`. For a media
    file, use the `asset` method so that it enters the inventory.
 4. Use it in a template.
-5. Document it in [authoring](authoring.md) and add tests.
+5. If it belongs in the feed, add the element to `internal/feed/format.go` and
+   fill it in `internal/feed/feed.go`.
+6. Document it in [authoring](authoring.md), and in [feeds](feeds.md) if it is
+   in the feed, and add tests.
 
 Increase `CatalogVersion` if the change breaks readers of the catalog.

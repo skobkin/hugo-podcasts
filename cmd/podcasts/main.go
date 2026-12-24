@@ -16,9 +16,9 @@ import (
 const usage = `Usage: podcasts <command> [flags]
 
 Commands:
-  prepare     validate the site and write build/podcasts/<profile>/{catalog,inventory}.json
-  build       prepare, render with Hugo into build/podcasts/<profile>/public, add local media and verify
-  copy-media  add local media to a site that you rendered with Hugo after prepare
+  prepare     validate the site and write its catalog, inventory and feeds to build/podcasts/<profile>
+  build       prepare, render with Hugo into build/podcasts/<profile>/public, add feeds and local media, verify
+  copy-media  add feeds and local media to a site that you rendered with Hugo after prepare
   verify      check such a site
   serve       prepare a preview and serve it together with its local media
 
