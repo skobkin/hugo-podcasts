@@ -145,7 +145,6 @@ type Trailer struct {
 	Audio       string    `json:"audio"`
 	PublishedAt time.Time `json:"publishedAt"`
 	Season      *int      `json:"season,omitempty"`
-	Episode     string    `json:"episode,omitempty"` // the episode it was taken from
 }
 
 // Category is a feed category with optional subcategories.

@@ -89,7 +89,7 @@ func (r *resolver) readTrailers() {
 			if f.Season != nil && *f.Season < 1 {
 				r.problems.Add(owner, field+".season", "must be greater than zero; omit the field if it does not apply")
 			}
-			t := Trailer{Title: f.Title, Season: f.Season, Episode: f.Episode}
+			t := Trailer{Title: f.Title, Season: f.Season}
 			if f.Episode != "" {
 				r.referredTrailer(owner, field, show, f, &t)
 			} else {

@@ -327,6 +327,7 @@ func (r *resolver) readShows() {
 		f := &showFields{}
 		if err := decode(g.primary.Podcast, f); err != nil {
 			r.problems.Add(g.primary.name(), "podcast", "%v", err)
+			f = &showFields{} // half of the fields would cause false reports
 		}
 		r.showFields[g.id], r.showOwners[g.id] = f, g.primary.name()
 		r.addShow(g, f)
@@ -361,7 +362,7 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 		Artwork:         r.asset(owner, "podcast.artwork", user, "artwork", media.Image, "", f.Artwork),
 		Banner:          r.asset(owner, "podcast.banner", user, "banner", media.Image, "", f.Banner),
 		Credits:         r.credits(owner, f.Credits),
-		License:         r.license(owner, "podcast.license", licenseText{f.License, g.primary.Language}),
+		License:         r.license(licenseText{f.License, g.primary.Language, owner}),
 		Platforms:       f.Platforms,
 		Social:          f.Social,
 		InlineChapters:  r.choice(owner, "podcast.inlineChapters", f.InlineChapters, "off", "manual", "auto"),
@@ -589,7 +590,7 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 		Chapters:          r.asset(owner, "podcast.chapters", user, "chapters", media.Chapters, "", f.Chapters),
 		InlineChapters:    f.InlineChapters,
 		Credits:           r.credits(owner, f.Credits),
-		License:           r.license(owner, "podcast.license", licenseText{f.License, g.primary.Language}, licenseText{inherited.License, show.PrimaryLanguage}),
+		License:           r.license(licenseText{f.License, g.primary.Language, owner}, licenseText{inherited.License, show.PrimaryLanguage, r.showOwners[show.ID]}),
 		Platforms:         f.Platforms,
 		Discussion:        f.Discussion,
 		Txt:               r.txt(owner, f.Txt),
@@ -783,25 +784,29 @@ func (r *resolver) localizedNames(owner string, names map[string]string) map[str
 	return out
 }
 
-// licenseText is a license choice and the language it is written in.
+// licenseText is a license choice, the language it is written in and the page
+// that states it.
 type licenseText struct {
 	*LicenseChoice
 	language string
+	owner    string
 }
 
 // license returns the first stated choice, or that of the site. A choice
 // replaces an inherited one completely.
-func (r *resolver) license(owner, field string, choices ...licenseText) *License {
+func (r *resolver) license(choices ...licenseText) *License {
+	field := "podcast.license"
 	i := slices.IndexFunc(choices, func(c licenseText) bool { return c.LicenseChoice != nil })
 	if i < 0 {
 		if r.result.Settings.License == nil {
 			return nil
 		}
 		i = 0
-		choices = []licenseText{{r.result.Settings.License, r.defaultLanguage()}}
-		owner, field = settingsOwner, settingsField+".license"
+		choices = []licenseText{{r.result.Settings.License, r.defaultLanguage(), settingsOwner}}
+		field = settingsField + ".license"
 	}
 	choice := choices[i]
+	owner := choice.owner
 	if choice.OptOut {
 		if *choice.LicenseChoice != (LicenseChoice{OptOut: true}) {
 			r.problems.Add(owner, field, "optOut cannot be combined with other fields")

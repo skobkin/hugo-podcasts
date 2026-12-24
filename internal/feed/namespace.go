@@ -2,6 +2,8 @@ package feed
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
@@ -37,13 +39,19 @@ func (b *builder) describeItem(e *content.Episode, out *item) {
 	}
 }
 
-// persons writes one element for each credit. The catalog has every combination
-// of person, group and role once, in the written order.
+// persons writes one element for each combination of person, group and role, in
+// the written order. Letter case makes no difference in the last two, so the first
+// spelling stands for all.
 func (b *builder) persons(credits []content.Credit, language string) []person {
 	var out []person
-	for _, c := range credits {
+	for i, c := range credits {
+		if slices.ContainsFunc(credits[:i], func(d content.Credit) bool {
+			return d.Person == c.Person && strings.EqualFold(d.Group, c.Group) && strings.EqualFold(d.Role, c.Role)
+		}) {
+			continue
+		}
 		p := b.Catalog.People[c.Person]
-		owner := fmt.Sprintf("person %q", c.Person)
+		owner := fmt.Sprintf("data/podcasts/people %q", c.Person)
 		out = append(out, person{
 			Name: p.NameIn(language), Role: c.Role, Group: c.Group,
 			Img:  b.secure(owner, "avatar", b.url(p.Avatar), b.local(p.Avatar)),
