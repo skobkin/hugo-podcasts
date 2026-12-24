@@ -234,7 +234,8 @@ ones there.
 
 A character that XML cannot represent, such as most control characters, is an
 error, also in titles and other fields. So is a comment, a tag or an element
-like `<script>` that has no end.
+like `<script>` that has no end, and a resource from `resources.PostProcess`:
+Hugo completes its address only after the feed is written.
 
 ## GUID
 
@@ -339,7 +340,10 @@ The build makes sure that:
   of a show share an audio address;
 - the feed path does not conflict with [other output](authoring.md#route-conflicts);
 - the file at the feed path is exactly the prepared feed. Another file there is
-  an error and is not overwritten.
+  an error and is not overwritten;
+- no other output file is a feed that this module has written, such as the feed
+  of a removed show or a copy at an old address. Podcast feeds from your own
+  templates are allowed.
 
 `verify` compares with the prepared copy. It does not make the feed again, so
 run `prepare` after [any change](../README.md#commands). Neither command checks

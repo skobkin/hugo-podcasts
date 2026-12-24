@@ -98,8 +98,8 @@ func TestStandaloneErrors(t *testing.T) {
 // With canonifyURLs or relativeURLs, Hugo reads a leading slash as the base URL.
 func TestSlashIsBase(t *testing.T) {
 	t.Parallel()
-	const source = `<a href="/about/"><a href="//e.example/"><a href="x">`
-	want := `<a href="` + siteBase + `about/"><a href="https://e.example/"><a href="` + pageURL + `x">`
+	const source = `<a href="/about/"><a href="//e.example/"><a href="x"><a href="/a&#11;b%2B">`
+	want := `<a href="` + siteBase + `about/"><a href="https://e.example/"><a href="` + pageURL + `x"><a href="` + siteBase + `a%0Bb%2B">`
 	if got, err := convert(t, source, true); err != nil || got != want {
 		t.Errorf("got %s, %v\nwant %s", got, err, want)
 	}

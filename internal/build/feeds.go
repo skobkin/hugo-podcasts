@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/feed"
@@ -150,6 +152,33 @@ func (v *verifier) checkFeed(o *Options, dir string, show content.Show) error {
 	}
 	if !bytes.Equal(got, want) {
 		v.problems.Add(owner, "", "output file %q occupies the path reserved for its feed, but is not the feed that was prepared", show.Feed.Path)
+	}
+	return nil
+}
+
+// checkOldFeeds finds feeds of removed shows and at earlier feed paths. Apps that
+// still read them would never see another episode.
+func (v *verifier) checkOldFeeds(catalog *content.Catalog) error {
+	current := map[string]bool{}
+	for _, show := range catalog.Shows {
+		current[show.Feed.Path] = true
+	}
+	for _, p := range slices.Sorted(maps.Keys(v.sizes)) {
+		if current[p] {
+			continue
+		}
+		f, err := os.Open(filepath.Join(v.public, filepath.FromSlash(p)))
+		if err != nil {
+			return err
+		}
+		old, err := feed.IsGenerated(f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if old {
+			v.problems.Add(fmt.Sprintf("output file %q", p), "", "is a feed that this module has written, but no show has its feed there; remove it, for example with \"hugo --cleanDestinationDir\"")
+		}
 	}
 	return nil
 }

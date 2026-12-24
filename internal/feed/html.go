@@ -284,7 +284,7 @@ func newResolver(page, site string, slashIsBase bool) (resolver, error) {
 		case schemePattern.MatchString(trimmed):
 			return address, nil // also "mailto:" and "data:"
 		case slashIsBase && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//"):
-			return strings.TrimSuffix(site, "/") + trimmed, nil
+			return strings.TrimSuffix(site, "/") + encode(trimmed), nil
 		}
 		u, err := url.Parse(encode(trimmed))
 		if err != nil {

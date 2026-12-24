@@ -97,6 +97,9 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 			return err
 		}
 	}
+	if err := v.checkOldFeeds(catalog); err != nil {
+		return err
+	}
 	v.checkNames(catalog, inv)
 	for _, a := range inv.Assets {
 		if a.Mode != inventory.Local {

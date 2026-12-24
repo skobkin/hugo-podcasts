@@ -62,10 +62,11 @@ func testPort(t *testing.T) int {
 	return port
 }
 
-// recordingHugo stands for the real Hugo, but notes the process of its server.
+// recordingHugo stands for the real Hugo, but notes the process of its server
+// and writes the output of the server to hugo.log.
 func (s *site) recordingHugo() string {
 	s.t.Helper()
-	s.script("if [ \"$1\" = server ]; then echo $$ > hugo.tmp; mv hugo.tmp hugo.pid; fi\nexec '" + hugoPath + "' \"$@\"\n")
+	s.script("if [ \"$1\" = server ]; then echo $$ > hugo.tmp; mv hugo.tmp hugo.pid; exec >hugo.log 2>&1; fi\nexec '" + hugoPath + "' \"$@\"\n")
 	return s.path("hugo.sh")
 }
 

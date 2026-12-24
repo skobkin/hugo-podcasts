@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
+	"io"
 	"strings"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
@@ -21,6 +23,9 @@ const MIMEType = "application/rss+xml"
 
 // pubDate is the date format of RSS 2.0 (RFC 822 with a four-digit year).
 const pubDate = "Mon, 02 Jan 2006 15:04:05 -0700"
+
+// postProcessed starts the placeholders that Hugo replaces after rendering.
+const postProcessed = "__h_pp_l1"
 
 // Text is what a feed needs of a page besides the catalog.
 type Text struct {
@@ -42,6 +47,22 @@ type Input struct {
 	Serving bool
 }
 
+// prologue is how every feed starts.
+const prologue = xml.Header + `<rss version="2.0" xmlns:atom="` + atomNamespace + `" xmlns:content="` + contentNamespace + `" xmlns:itunes="` + itunesNamespace + `">
+  <channel>
+`
+
+// IsGenerated reports whether r starts like a feed of this package. The exact
+// bytes tell it from a podcast feed that a site makes with a template.
+func IsGenerated(r io.Reader) (bool, error) {
+	head := make([]byte, len(prologue))
+	n, err := io.ReadFull(r, head)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = nil
+	}
+	return string(head[:n]) == prologue, err
+}
+
 // Build returns the feed of every show by show ID, or content.Problems.
 func Build(in Input) (map[string][]byte, error) {
 	b := &builder{Input: in, assets: map[string]inventory.Asset{}}
@@ -53,9 +74,9 @@ func Build(in Input) (map[string][]byte, error) {
 		show := &in.Catalog.Shows[i]
 		doc := rss{
 			Version: "2.0",
-			Atom:    "http://www.w3.org/2005/Atom",
-			Content: "http://purl.org/rss/1.0/modules/content/",
-			ITunes:  "http://www.itunes.com/dtds/podcast-1.0.dtd",
+			Atom:    atomNamespace,
+			Content: contentNamespace,
+			ITunes:  itunesNamespace,
 			Channel: b.channel(show),
 		}
 		var out bytes.Buffer
@@ -179,6 +200,10 @@ func (b *builder) text(language string, page content.Page) string {
 		b.problems.Add(t.Owner, "content", "%v", err)
 		return ""
 	}
+	if strings.Contains(t.HTML, postProcessed) {
+		b.problems.Add(t.Owner, "content", "uses resources.PostProcess, whose result does not exist yet when the feed is written; use the resource without it")
+		return ""
+	}
 	if err := content.CheckText(t.Description); err != nil {
 		b.problems.Add(t.Owner, "description", "%v", err)
 		return ""
@@ -189,6 +214,9 @@ func (b *builder) text(language string, page content.Page) string {
 		return ""
 	}
 	body, err := standalone(t.HTML, resolve)
+	if err == nil {
+		err = content.CheckText(body) // a rewritten attribute has no character references
+	}
 	if err != nil {
 		b.problems.Add(t.Owner, "content", "%v", err)
 	}

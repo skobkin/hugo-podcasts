@@ -4,8 +4,15 @@ import "encoding/xml"
 
 // The structure of the document. Tags contain namespace prefixes as they are
 // written, because encoding/xml would otherwise repeat the namespace on every
-// element. To add an element of another namespace, declare its prefix in rss.
+// element. To add an element of another namespace, declare its prefix in rss
+// and in prologue.
 // A nil pointer or an empty optional string leaves an element out.
+
+const (
+	atomNamespace    = "http://www.w3.org/2005/Atom"
+	contentNamespace = "http://purl.org/rss/1.0/modules/content/"
+	itunesNamespace  = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+)
 
 type rss struct {
 	XMLName xml.Name `xml:"rss"`

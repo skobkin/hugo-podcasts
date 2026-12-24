@@ -274,7 +274,7 @@ Conflicts are errors:
   just read them).
 - Every show and episode page exists in the output, in every language.
 - Every [feed](feeds.md#checks) is at its path, with the bytes that `prepare`
-  wrote.
+  wrote, and no feed of an earlier run is left at another path.
 - No file has a name that differs from a podcast page, feed or local asset only
   by letter case or Unicode form.
 - Every local asset is in the output, with the size and digest in the inventory.

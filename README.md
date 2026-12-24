@@ -152,8 +152,8 @@ changed front matter, page text and podcast settings and data. It does not
 notice changed shortcodes, render hooks or other templates that the text uses.
 
 Here `podcasts` stands for the `go run` command above. `--cleanDestinationDir` is
-required: without it, removed or renamed media of an earlier run stay public, and
-`verify` cannot always tell them from your own files.
+required: without it, removed or renamed media and feeds of an earlier run stay public.
+`verify` reports old feeds, but cannot always tell old media from your own files.
 
 ## Files in S3
 

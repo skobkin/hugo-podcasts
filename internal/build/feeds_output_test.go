@@ -392,6 +392,26 @@ func TestFeedUsesThePrimaryPageOfAnEpisode(t *testing.T) {
 	equal(t, "feeds", feeds, []string{"@example-show/feed.xml", "feeds/field-notes.xml"})
 }
 
+// TestOwnPodcastTemplate keeps a site free to make another podcast feed itself.
+func TestOwnPodcastTemplate(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	const own = `<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Own</title></channel></rss>`
+	s.write("layouts/section.rss.xml", own)
+	if got := tree(t, s.build())["field-notes/index.xml"]; got != own {
+		t.Errorf("the feed of the site is %q", got)
+	}
+}
+
+func TestPostProcessedResourceInFeed(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.write("assets/a.css", "a{}")
+	s.write("layouts/_shortcodes/late.html", `{{ with resources.Get "a.css" | resources.PostProcess }}<a href="{{ .RelPermalink }}">late</a>{{ end }}`)
+	s.replace(dawnFile, "Notes from an early morning.", "{{< late >}}")
+	s.fail("field-notes/episodes/dawn.md", "resources.PostProcess")
+}
+
 // With either setting, Hugo reads a leading slash as the base URL.
 func TestFeedLeadingSlash(t *testing.T) {
 	t.Parallel()

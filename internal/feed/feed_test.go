@@ -538,6 +538,13 @@ func TestBuildErrors(t *testing.T) {
 		"control character": {func(in *Input) {
 			in.Texts["en:/@show/episodes/a"] = Text{Owner: "page a", HTML: "<p>\v</p>"}
 		}, []string{"page a", "content", "U+000B"}},
+		// The address after it makes the list be written anew.
+		"control character as a reference": {func(in *Input) {
+			in.Texts["en:/@show/episodes/a"] = Text{Owner: "page a", HTML: `<img srcset="https://e.example/&#11; 1x, b.png 2x">`}
+		}, []string{"page a", "content", "U+000B"}},
+		"placeholder of Hugo": {func(in *Input) {
+			in.Texts["en:/@show/episodes/a"] = Text{Owner: "page a", HTML: `<a href="__h_pp_l1_1_RelPermalink__e=">`}
+		}, []string{"page a", "content", "resources.PostProcess"}},
 		"missing text": {func(in *Input) {
 			delete(in.Texts, "en:/@show/episodes/a")
 		}, []string{"/@show/episodes/a", "text is missing"}},
@@ -587,6 +594,25 @@ func TestEmptyShow(t *testing.T) {
 	}
 	if got := channel.one(t, "title").Text; got != "Show" {
 		t.Errorf("title = %q", got)
+	}
+}
+
+func TestIsGenerated(t *testing.T) {
+	t.Parallel()
+	feed := string(build(t, minimal()))
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"own feed":    {feed, true},
+		"other order": {strings.Replace(feed, ` version="2.0"`, "", 1), false},
+		"template":    {`<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel></channel></rss>`, false},
+		"short":       {feed[:20], false},
+		"empty":       {"", false},
+	} {
+		if got, err := IsGenerated(strings.NewReader(tc.body)); got != tc.want || err != nil {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
 	}
 }
 

@@ -194,6 +194,18 @@ func TestSplitWorkflowFeeds(t *testing.T) {
 		s.replace(dawnFile, change[1], change[0])
 	}
 
+	// The feed moves, but its old file stays.
+	s.replace("content/en/field-notes/_index.md", `feedPath: "/feeds/field-notes.xml"`, "feedPath: /feeds/moved.xml")
+	prepare()
+	hugo()
+	if err := CopyMedia(o, public); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, "feed at an old path", Verify(o, public), `output file "`+fieldFeed+`"`, "no show has its feed there")
+	if err := errors.Join(os.Remove(s.path("public/"+fieldFeed)), Verify(o, public)); err != nil {
+		t.Errorf("without the old feed: %v", err)
+	}
+
 	if err := os.RemoveAll(s.path("build/podcasts/production/feeds")); err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +324,13 @@ func TestServeFeeds(t *testing.T) {
 			t.Fatalf("the changed page: %s\n%s\n%s", response.Status, page, &srv.log)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// Only a restart updates the feed. That is documented, so it is no warning.
+	if _, now := srv.get(srv.base + fieldFeed); now != body {
+		t.Error("the feed has changed without a restart")
+	}
+	if log := s.read("hugo.log"); !strings.Contains(log, "Change detected") || strings.Contains(log, "has a text that has changed") {
+		t.Errorf("want a rebuild without a warning about the feed:\n%s", log)
 	}
 }
 
