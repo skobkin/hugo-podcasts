@@ -23,31 +23,32 @@ func feedFile(dir, show string) string { return filepath.Join(dir, feedsDir, sho
 
 // prepareFeeds writes the finished feeds next to the catalog. They are made
 // before the site is rendered, so that every way to publish it can compare the
-// output with them. The catalog and the inventory must be in dir already.
-func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.Catalog, inv *inventory.Inventory) error {
+// output with them. The catalog and the inventory must be in dir already. It
+// returns the feeds by show ID.
+func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.Catalog, inv *inventory.Inventory) (map[string][]byte, error) {
 	if len(catalog.Shows) == 0 {
-		return nil
+		return nil, nil
 	}
 	texts, err := o.readTexts(config, dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	feeds, err := feed.Build(feed.Input{
 		Catalog: catalog, Inventory: inv, Texts: texts,
 		CanonifyURLs: config.CanonifyURLs, RelativeURLs: config.RelativeURLs, Serving: o.serving,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.Mkdir(filepath.Join(dir, feedsDir), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	for show, body := range feeds {
 		if err := os.WriteFile(feedFile(dir, show), body, 0o644); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return feeds, nil
 }
 
 // readTexts lets Hugo render the content of all podcast pages, with the same
@@ -82,22 +83,11 @@ func (o *Options) readTexts(config *siteConfig, dir string) (map[string]feed.Tex
 	return texts, err
 }
 
-func (o *Options) readFeed(dir string, show content.Show) ([]byte, error) {
-	b, err := os.ReadFile(feedFile(dir, show.ID))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("the prepared %s feed of show %q does not exist; run prepare again", o.Profile(), show.ID)
-	}
-	return b, err
-}
-
 // publishFeeds puts the prepared feeds at their public paths. A file that is
 // already there stays as it is, and is an error unless it has the same bytes.
-func (o *Options) publishFeeds(p *publication, dir string, catalog *content.Catalog) error {
-	for _, show := range catalog.Shows {
-		body, err := o.readFeed(dir, show)
-		if err != nil {
-			return err
-		}
+func (p *publication) publishFeeds(prepared *prepared) error {
+	for _, show := range prepared.catalog.Shows {
+		body := prepared.feeds[show.ID]
 		name := filepath.FromSlash(show.Feed.Path)
 		failed := func(err error) error {
 			return fmt.Errorf("show %q: cannot write its feed to output file %q: %w", show.ID, show.Feed.Path, media.Cause(err))
@@ -133,11 +123,7 @@ func (o *Options) publishFeeds(p *publication, dir string, catalog *content.Cata
 }
 
 // checkFeed compares the published feed with the prepared one.
-func (v *verifier) checkFeed(o *Options, dir string, show content.Show) error {
-	want, err := o.readFeed(dir, show)
-	if err != nil {
-		return err
-	}
+func (v *verifier) checkFeed(show content.Show, want []byte) error {
 	owner := fmt.Sprintf("show %q", show.ID)
 	size, ok := v.sizes[show.Feed.Path]
 	if !ok {
@@ -146,6 +132,7 @@ func (v *verifier) checkFeed(o *Options, dir string, show content.Show) error {
 	}
 	var got []byte
 	if size == int64(len(want)) {
+		var err error
 		if got, err = os.ReadFile(filepath.Join(v.public, filepath.FromSlash(show.Feed.Path))); err != nil {
 			return err
 		}

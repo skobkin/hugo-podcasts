@@ -30,7 +30,7 @@ func (s *site) profileFiles(profile string) []string {
 	return names
 }
 
-var complete = []string{catalogFile, feedsDir, inventoryFile, publicDir}
+var complete = []string{catalogFile, feedsDir, manifestFile, inventoryFile, publicDir}
 
 // TestConcurrentBuilds runs builds that differ in every result. Whichever is the
 // last one, all files must come from it. The second round starts while builds of
@@ -118,7 +118,7 @@ func results(t *testing.T) (run, profile string) {
 	profile = t.TempDir()
 	run = filepath.Join(profile, "run-1")
 	for name, body := range map[string]string{
-		"public/index.html": "old", "run-1/public/index.html": "new", "run-1/catalog.json": "new", "run-1/inventory.json": "new", "run-1/feeds/a.xml": "new",
+		"public/index.html": "old", "run-1/public/index.html": "new", "run-1/catalog.json": "new", "run-1/inventory.json": "new", "run-1/feeds.json": "new", "run-1/feeds/a.xml": "new",
 	} {
 		name = filepath.Join(profile, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
@@ -148,7 +148,7 @@ func TestInstall(t *testing.T) {
 		if err := install(run, profile); err != nil {
 			t.Fatal(err)
 		}
-		expect(t, profile, map[string]string{"public/index.html": "new", "catalog.json": "new", "inventory.json": "new", "feeds/a.xml": "new"})
+		expect(t, profile, map[string]string{"public/index.html": "new", "catalog.json": "new", "inventory.json": "new", "feeds.json": "new", "feeds/a.xml": "new"})
 	})
 	t.Run("the site cannot be moved", func(t *testing.T) {
 		if os.Geteuid() == 0 {
@@ -201,7 +201,7 @@ func TestCleanUpAfterInterruptedInstall(t *testing.T) {
 		want  string
 	}{
 		"old site moved away": {[][2]string{{"public", "public.previous"}}, "old"},
-		"new site in place":   {[][2]string{{"public", "public.previous"}, {"run-1/public", "public"}, {"run-1/feeds", "feeds"}, {"run-1/catalog.json", "catalog.json"}}, "new"},
+		"new site in place":   {[][2]string{{"public", "public.previous"}, {"run-1/public", "public"}, {"run-1/feeds", "feeds"}, {"run-1/feeds.json", "feeds.json"}, {"run-1/catalog.json", "catalog.json"}}, "new"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, profile := results(t)
@@ -240,8 +240,8 @@ func TestServeHasItsOwnData(t *testing.T) {
 	}
 	data := strings.TrimSpace(s.read("started"))
 	before := tree(t, s.path(data))
-	if len(before) != 4 {
-		t.Errorf("the server has %d files in %s, want the catalog, the inventory and two feeds", len(before), data)
+	if len(before) != 5 {
+		t.Errorf("the server has %d files in %s, want the catalog, the inventory, the manifest and two feeds", len(before), data)
 	}
 	if err := serve(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("port %d", port)) {
 		t.Errorf("a second server on the port: %v", err)

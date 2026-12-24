@@ -245,11 +245,15 @@ Apps recognize an episode by its GUID.
 
 | Written `guid` | In the feed |
 |---|---|
-| String or map without `isPermaLink`, value is an `http` or `https` address | No `isPermaLink` attribute, which means true |
+| String or map without `isPermaLink`, value is a web address | No `isPermaLink` attribute, which means true |
 | String or map without `isPermaLink`, any other value | `isPermaLink="false"` |
 | `isPermaLink: false` | `isPermaLink="false"` |
-| `isPermaLink: true`, value is an `http` or `https` address | `isPermaLink="true"` |
+| `isPermaLink: true`, value is a web address | `isPermaLink="true"` |
 | `isPermaLink: true`, any other value | Error |
+
+A web address starts with `http://` or `https://` and has a host name:
+`https://?p=1` is not one. The build does not look at what follows the host and
+the port, because old addresses cannot be corrected, and never requests it.
 
 The value is the exact text that you wrote.
 
@@ -310,24 +314,70 @@ A successful build gives a feed. It does not mean that a directory accepts it.
 | RSS | `title`, `link` and `description` of the channel; a title or a description of an item; `url`, `length` and `type` of an enclosure. |
 | This module | Title and `id` of a show; title, `id`, `date`, `audio` and, in production, `guid` of an episode. |
 
-[Apple Podcasts](https://podcasters.apple.com/support/823-podcast-requirements)
-also requires:
+### Apple Podcasts
+
+This summarizes Apple's [tag reference](https://help.apple.com/itc/podcasts_connect/en.lproj/itcb54353390.html)
+and [feed requirements](https://podcasters.apple.com/support/823-podcast-requirements),
+as read in December 2026. Apple rejects a feed that lacks a required tag, but
+the module does not: other apps and directories may not need it. The last column
+says what you have to add.
+
+| Channel tag | For Apple | In this module |
+|---|---|---|
+| `title`, `description` | required | Always written. |
+| `language` | required, a value of ISO 639 | Always written. Check [`feedLanguage`](authoring.md#show-podcast-in-the-shows-_indexmd). |
+| `itunes:image` | required | Set `artwork`. |
+| `itunes:category` | required | Set `categories`. |
+| `itunes:explicit` | required | Set `explicit` of the show to `true` or `false`. If it is not stated, the tag is left out. |
+| `link` | recommended | Always written. |
+| `itunes:author` | recommended | Set `author`. |
+| `itunes:type` | situational, required for a serial show | Always written. |
+| `copyright` | situational | Set `copyright`. |
+| `itunes:block` | situational | Only in a preview. |
+| `itunes:title`, `itunes:new-feed-url`, `itunes:complete`, `itunes:applepodcastsverify`, `generator` | situational | Not supported. |
+
+| Item tag | For Apple | In this module |
+|---|---|---|
+| `title`, `enclosure` | required | Always written. |
+| `guid` | required, must never change | Always written in production. |
+| `pubDate`, `link` | recommended | Always written. |
+| `description` | recommended | Written if the page has content or a `description`. |
+| `itunes:duration`, `itunes:image` | recommended | Set `duration` and `artwork`. |
+| `itunes:explicit` | recommended | Taken from the show if the episode does not state it. |
+| `itunes:episode` | situational, **mandatory for each episode of a serial show** | Set `episode`. The build does not check this. |
+| `itunes:season`, `itunes:episodeType` | situational | Set `season`; the type is always written. |
+| `itunes:title`, `itunes:block`, `podcast:chapters`, `podcast:transcript` | situational | Not supported. |
+
+The limits for text differ in size and in unit:
+
+| Text | Limit |
+|---|---|
+| `description` of the channel | 4000 **bytes** in UTF-8. A Cyrillic letter takes two bytes, so this can be 2000 letters. |
+| `description` of an item | 10,000 **characters** |
+| Any tag without a limit of its own | 255 characters |
+
+The text in the feed is HTML. Apple does not say whether it counts the tags, so
+leave some room. The build neither measures nor truncates the text. For an item,
+Apple names the HTML elements `p`, `ol`, `ul`, `li` and `a`.
+
+Apple also requires:
 
 - at least one episode;
-- artwork as PNG or JPG, 1400 to 3000 pixels square, without transparency;
+- artwork as PNG or JPG in RGB, 1400 to 3000 pixels square, without
+  transparency. The module also accepts `webp`;
 - a unique address for each enclosure (duplicates are ignored);
-- GUIDs that never change;
 - a server that answers `HEAD` and byte range requests;
 - a feed without password protection;
 - category names exactly as in
   [its list](https://podcasters.apple.com/support/1691-apple-podcasts-categories).
+  It uses only the first category and subcategory.
 
-It recommends ASCII file names and URLs.
+It asks for ASCII file names and URLs, and shows the latest 2000 episodes.
 
-The module accepts `webp` artwork, a show without artwork, categories or
-`explicit`, and does not check any of the artwork or category rules. Apple's
-length limits for descriptions are not checked either. Check the feed with the
+The build checks none of these rules for Apple. Check the feed with the
 validator of the directory.
+
+### Address of the owner
 
 The `email` of the `owner` is public in the feed. Leave it out if you do not
 want that.
@@ -346,6 +396,13 @@ The build makes sure that:
 - no other output file is a feed that this module has written, such as the feed
   of a removed show or a copy at an old address. Podcast feeds from your own
   templates are allowed.
+
+`prepare` also writes `feeds.json` with the profile and the digests of the feeds,
+the catalog and the inventory. `copy-media` and `verify` first compare the
+prepared files with it. They stop if one is missing, damaged, exchanged or from
+another profile or run, and `copy-media` then publishes nothing. This finds
+mistakes, not a manipulation that also changes `feeds.json`. If these commands
+run as separate jobs, pass on the whole directory `build/podcasts/<profile>`.
 
 `verify` compares with the prepared copy. It does not make the feed again, so
 run `prepare` after [any change](../README.md#commands). Neither command checks

@@ -1,7 +1,6 @@
 package build
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -32,17 +31,17 @@ func Verify(o *Options, public string) error {
 }
 
 func verifySources(o *Options) error {
-	catalog, inv, err := readPrepared(o, o.profileDir())
-	if err != nil || len(inv.Assets) == 0 {
+	p, err := readPrepared(o, o.profileDir())
+	if err != nil || len(p.inventory.Assets) == 0 {
 		return err
 	}
-	root, err := o.openMediaRoot(catalog.MediaRoot)
+	root, err := o.openMediaRoot(p.catalog.MediaRoot)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	var problems content.Problems
-	for _, a := range inv.Assets {
+	for _, a := range p.inventory.Assets {
 		info, err := media.Inspect(root, a.Source, a.MIMEType)
 		if err != nil {
 			problems.Add(inventory.Owner(a.Ref), "", "%v", err)
@@ -53,31 +52,16 @@ func verifySources(o *Options) error {
 	return problems.Err()
 }
 
-func readPrepared(o *Options, dir string) (*content.Catalog, *inventory.Inventory, error) {
-	catalog, inv := &content.Catalog{}, &inventory.Inventory{}
-	err := errors.Join(
-		readJSON(filepath.Join(dir, catalogFile), catalog),
-		readJSON(filepath.Join(dir, inventoryFile), inv),
-	)
-	if errors.Is(err, fs.ErrNotExist) {
-		err = errNotPrepared(o)
-	}
-	return catalog, inv, err
-}
-
-func errNotPrepared(o *Options) error {
-	return fmt.Errorf("the %s catalog or inventory does not exist; run prepare first", o.Profile())
-}
-
 // verifyOutput compares a rendered site with the catalog and inventory in dir.
 // It finds problems that are only visible in the output: missing podcast pages,
 // missing or overwritten assets, links and files that should not be public.
 // digests holds those of output files that are already known; it may be nil.
 func verifyOutput(o *Options, dir, public string, digests map[string]string) error {
-	catalog, inv, err := readPrepared(o, dir)
+	prepared, err := readPrepared(o, dir)
 	if err != nil {
 		return err
 	}
+	catalog, inv := prepared.catalog, prepared.inventory
 	files, err := listFiles(os.DirFS(public))
 	if err != nil {
 		return fmt.Errorf("cannot read the rendered site: %w", err)
@@ -93,7 +77,7 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		for _, e := range show.Episodes {
 			v.checkPages(catalog.BaseURL, fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
 		}
-		if err := v.checkFeed(o, dir, show); err != nil {
+		if err := v.checkFeed(show, prepared.feeds[show.ID]); err != nil {
 			return err
 		}
 	}
@@ -204,8 +188,9 @@ func (v *verifier) checkNames(catalog *content.Catalog, inv *inventory.Inventory
 }
 
 // checkPrivate looks for output files with the same bytes as an S3 asset, an
-// unselected file from the media root, the catalog or the inventory. Sizes are
-// compared first, so large files are read only if a leak is likely.
+// unselected file from the media root, the catalog, the inventory or the
+// manifest. Sizes are compared first, so large files are read only if a leak is
+// likely.
 func (v *verifier) checkPrivate(o *Options, dir string, catalog *content.Catalog, inv *inventory.Inventory) error {
 	bySize := map[int64][]string{}
 	for p, size := range v.sizes {
@@ -244,7 +229,7 @@ func (v *verifier) checkPrivate(o *Options, dir string, catalog *content.Catalog
 		return nil
 	}
 
-	for _, name := range []string{catalogFile, inventoryFile} {
+	for _, name := range []string{catalogFile, inventoryFile, manifestFile} {
 		info, err := media.DigestFile(filepath.Join(dir, name))
 		if err != nil {
 			return err

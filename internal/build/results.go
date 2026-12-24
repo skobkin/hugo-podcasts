@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// The results of a profile are catalog.json, inventory.json, feeds and public. They are
-// removed or replaced only under the lock of the profile. The inventory is
-// installed last, so it exists only if everything else is complete.
+// The results of a profile are catalog.json, inventory.json, feeds.json, feeds and
+// public. They are removed or replaced only under the lock of the profile. The
+// inventory is installed last, so it exists only if everything else is complete.
 
 const (
 	lockSuffix = ".lock"
@@ -41,7 +41,7 @@ func (o *Options) lockProfile() (unlock func(), err error) {
 	}
 }
 
-// cleanUp removes the previous catalog and inventory and whatever an interrupted
+// cleanUp removes the previous prepared files and whatever an interrupted
 // run has left. The caller holds the lock, so nobody uses these files.
 func cleanUp(profile string) error {
 	if err := removePrepared(profile); err != nil {
@@ -78,7 +78,7 @@ func cleanUpRuns(profile string) error {
 }
 
 func removePrepared(dir string) error {
-	for _, name := range []string{inventoryFile, catalogFile} {
+	for _, name := range []string{inventoryFile, catalogFile, manifestFile} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -114,7 +114,7 @@ func install(dir, profile string) (err error) {
 			}
 		}()
 	}
-	for _, name := range []string{feedsDir, catalogFile, inventoryFile} {
+	for _, name := range []string{feedsDir, manifestFile, catalogFile, inventoryFile} {
 		if name == feedsDir && !exists(filepath.Join(dir, name)) {
 			continue // a site without shows
 		}

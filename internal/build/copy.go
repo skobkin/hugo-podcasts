@@ -86,10 +86,11 @@ func CopyMedia(o *Options, public string) error {
 // publish copies the feeds in dir and what its inventory lists as local. The
 // media root is never listed: the inventory alone says what is published.
 func (o *Options) publish(p *publication, dir, public string) error {
-	catalog, inv, err := readPrepared(o, dir)
+	prepared, err := readPrepared(o, dir)
 	if err != nil {
 		return err
 	}
+	catalog, inv := prepared.catalog, prepared.inventory
 	if p.output, err = os.OpenRoot(public); err != nil {
 		return fmt.Errorf("cannot open the rendered site: %w", media.Cause(err))
 	}
@@ -109,7 +110,7 @@ func (o *Options) publish(p *publication, dir, public string) error {
 		return err
 	}
 
-	if err := o.publishFeeds(p, dir, catalog); err != nil {
+	if err := p.publishFeeds(prepared); err != nil {
 		return err
 	}
 	var assets []inventory.Asset

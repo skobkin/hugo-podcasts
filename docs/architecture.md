@@ -15,7 +15,8 @@ URLs.
 3. **Feeds.** For a site with shows, a second short Hugo run renders the content
    of the podcast pages with the output format `podcasttexts`. Its other output
    is thrown away. The helper writes the [feeds](feeds.md) from these texts, the
-   catalog and the inventory.
+   catalog and the inventory, and then `feeds.json` with their
+   digests.
 4. **Render.** An ordinary Hugo run. Module partials read the catalog and the
    inventory.
 5. **Publish.** The helper adds the feeds and the local assets of the inventory
@@ -54,14 +55,19 @@ and `podcasts/asset.html` (context: asset reference).
 ## Generated files
 
 In `build/podcasts/<production|preview>/`: `catalog.json`, `inventory.json`,
-`feeds/<show ID>.xml` for a site with shows and, after `build`, `public/`. The
-helper never changes authored files.
+`feeds.json`, `feeds/<show ID>.xml` for a site with shows and, after `build`,
+`public/`. The helper never changes authored files.
+
+`feeds.json` holds the profile and the SHA-256 digests of the catalog, the
+inventory and every feed. `copy-media`, `verify`, `build` and `serve` compare
+the files with it first and accept all or none. An ordinary `hugo` run does not. The S3 publisher does not need it: it validates the
+inventory on its own.
 
 A run holds a lock on `build/podcasts/<profile>.lock`, which the operating
 system releases if the process dies. It works in `run-*` below the profile and
 passes that path to the templates as `params.podcasts.dataDir`. After success it
-renames `public` to `public.previous`, moves the new `public`, feeds, catalog
-and inventory into place, and removes `public.previous`. If a step fails, the
+renames `public` to `public.previous`, moves the new `public`, feeds,
+`feeds.json`, catalog and inventory into place, and removes `public.previous`. If a step fails, the
 old `public` is put back. The next run removes or restores what a killed run has
 left.
 

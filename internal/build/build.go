@@ -28,7 +28,8 @@ const (
 	outputDir     = "build/podcasts"
 	catalogFile   = "catalog.json"
 	inventoryFile = "inventory.json"
-	feedsDir      = "feeds" // finished feeds, by show ID
+	manifestFile  = "feeds.json" // digests of the two above and of the feeds
+	feedsDir      = "feeds"      // finished feeds, by show ID
 	publicDir     = "public"
 	previousDir   = "public.previous" // exists only while public is replaced
 	staticDir     = "static"          // copy of the static files, never published
@@ -130,8 +131,8 @@ func (o *Options) run(work func(dir string) error) error {
 	return install(dir, profile)
 }
 
-// prepare writes the catalog, the inventory, the feeds and a copy of the static
-// files.
+// prepare writes the catalog, the inventory, the feeds, the manifest and a copy
+// of the static files.
 func (o *Options) prepare(dir string) error {
 	if o.Clock == "" {
 		o.Clock = time.Now().Format(time.RFC3339) // the same for all Hugo runs
@@ -179,13 +180,22 @@ func (o *Options) prepare(dir string) error {
 	if conflicts := routes.Conflicts(slices.Concat(result.Claims, assetClaims, staticClaims)); len(conflicts) > 0 {
 		return content.Problems(conflicts)
 	}
-	if err := writeJSON(filepath.Join(dir, catalogFile), result.Catalog); err != nil {
+	m := newManifest(o.Profile())
+	if m.Catalog, err = writeJSON(filepath.Join(dir, catalogFile), result.Catalog); err != nil {
 		return err
 	}
-	if err := writeJSON(filepath.Join(dir, inventoryFile), inv); err != nil {
+	if m.Inventory, err = writeJSON(filepath.Join(dir, inventoryFile), inv); err != nil {
 		return err
 	}
-	return o.prepareFeeds(config, dir, &result.Catalog, inv)
+	feeds, err := o.prepareFeeds(config, dir, &result.Catalog, inv)
+	if err != nil {
+		return err
+	}
+	for show, body := range feeds {
+		m.Feeds[show] = digestOf(body)
+	}
+	_, err = writeJSON(filepath.Join(dir, manifestFile), m)
+	return err
 }
 
 func (o *Options) inventory(result *content.Result) (*inventory.Inventory, []routes.Claim, error) {
@@ -305,23 +315,16 @@ func sameFile(a, b string) (bool, error) {
 	return digestA == digestB, errors.Join(errA, errB)
 }
 
-func writeJSON(name string, value any) error {
+// writeJSON returns the digest of what it has written.
+func writeJSON(name string, value any) (string, error) {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	e.SetIndent("", "  ")
 	if err := e.Encode(value); err != nil {
-		return err
+		return "", err
 	}
-	return os.WriteFile(name, b.Bytes(), 0o644)
-}
-
-func readJSON(name string, target any) error {
-	b, err := os.ReadFile(name)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, target)
+	return digestOf(b.Bytes()), os.WriteFile(name, b.Bytes(), 0o644)
 }
 
 type file struct {

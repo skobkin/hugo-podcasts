@@ -98,8 +98,8 @@ prefix = "shows/"
 | `author` | string | no | none | Author. |
 | `owner` | `name`, `email` | no | none | Feed contact. `name` is required if `owner` is set. The `email` is public in the feed. |
 | `copyright` | string | no | none | Copyright notice. |
-| `explicit` | true or false | no | not stated | [Explicit content](#explicit-content). The module does not require it. |
-| `showType` | `episodic`, `serial` | no | `episodic` | Show type. |
+| `explicit` | true or false | no | not stated | [Explicit content](#explicit-content). The module does not require it, but [Apple does](feeds.md#apple-podcasts). |
+| `showType` | `episodic`, `serial` | no | `episodic` | Show type. In a serial show, Apple requires `episode` for every episode. |
 | `categories` | list of [category](#category) | no | none | Feed categories. |
 | `artwork` | [asset](assets.md) image | no | none | Cover. |
 | `banner` | asset image | no | none | Banner. |
@@ -247,7 +247,7 @@ the value from a run with your production base URL. A preview only warns and
 suggests no value. Never change a GUID after publication.
 
 A GUID is kept exactly as written. The map form also records `isPermaLink`,
-which may be `true` only for an `http` or `https` address. RSS readers treat an
+which may be `true` only for an `http` or `https` address with a host name. RSS readers treat an
 omitted flag as true, so the feed adds `false` to other values; see
 [GUID](feeds.md#guid).
 

@@ -774,6 +774,7 @@ func TestNothingPrivateIsPublished(t *testing.T) {
 	}
 	digests[sum(s.read("build/podcasts/production/inventory.json"))] = "the inventory"
 	digests[sum(s.read("build/podcasts/production/catalog.json"))] = "the catalog"
+	digests[sum(s.read("build/podcasts/production/feeds.json"))] = "the manifest"
 	for name, body := range output {
 		// Only a selected local asset may repeat a file of the media root.
 		if private, ok := digests[sum(body)]; ok && !isLocalDestination(assets, name, sum(body)) {
@@ -839,11 +840,11 @@ func TestVerifyFindsLeaks(t *testing.T) {
 		t.Parallel()
 		s := newSite(t)
 		public := s.build()
-		if err := os.WriteFile(filepath.Join(public, "data.json"), []byte(s.read("build/podcasts/production/inventory.json")), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := Verify(s.options(), public); err == nil || !strings.Contains(err.Error(), "inventory.json") {
-			t.Errorf("Verify = %v, want an error about the inventory", err)
+		for _, name := range []string{catalogFile, inventoryFile, manifestFile} {
+			if err := os.WriteFile(filepath.Join(public, "data.json"), []byte(s.read("build/podcasts/production/"+name)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantError(t, name, Verify(s.options(), public), `output file "data.json"`, "the internal "+name)
 		}
 	})
 }

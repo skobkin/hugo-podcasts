@@ -130,15 +130,14 @@ type mediaHandler struct {
 
 // mediaHandler reads what prepare has written to dir.
 func (o *Options) mediaHandler(dir string) (*mediaHandler, error) {
-	catalog, inv, err := readPrepared(o, dir)
+	p, err := readPrepared(o, dir)
 	if err != nil {
 		return nil, err
 	}
+	catalog, inv := p.catalog, p.inventory
 	h := &mediaHandler{base: catalog.BaseURL, assets: map[string]inventory.Asset{}, feeds: map[string][]byte{}, log: log.New(o.Log, "", 0)}
 	for _, show := range catalog.Shows {
-		if h.feeds[show.Feed.Path], err = o.readFeed(dir, show); err != nil {
-			return nil, err
-		}
+		h.feeds[show.Feed.Path] = p.feeds[show.ID]
 	}
 	for _, a := range inv.Assets {
 		if a.Mode == inventory.Local {

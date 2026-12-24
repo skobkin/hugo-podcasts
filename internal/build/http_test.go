@@ -334,7 +334,7 @@ func TestStaticHosting(t *testing.T) {
 			}
 		}
 		missing := []string{
-			"catalog.json", "inventory.json", "build/podcasts/production/inventory.json",
+			"catalog.json", "inventory.json", "feeds.json", "build/podcasts/production/inventory.json",
 			"@example-show/episodes/unreleased/", "@example-show/episodes/scheduled/", "@example-show/episodes/retired/",
 		}
 		// Sources of S3 assets, private and unreferenced files, and the former

@@ -110,7 +110,7 @@ podcasts <command> [flags]
 
 | Command | What it does |
 |---|---|
-| `prepare` | Validate, then write `catalog.json`, `inventory.json` and the feeds to `build/podcasts/<profile>/`. |
+| `prepare` | Validate, then write `catalog.json`, `inventory.json`, the feeds and `feeds.json` to `build/podcasts/<profile>/`. |
 | `build` | `prepare`, render into `build/podcasts/<profile>/public`, add feeds and local media, verify. The previous output is replaced only if all steps succeed. |
 | `copy-media` | Add feeds and local media to a site that you rendered with `hugo` after `prepare`. |
 | `verify` | Check such a site, including its feeds and media. |

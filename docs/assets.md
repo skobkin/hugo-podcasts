@@ -270,6 +270,8 @@ Conflicts are errors:
 
 `build` runs it; `verify` runs it on a site you rendered yourself.
 
+- The files that `prepare` wrote are complete and belong together, according to
+  [`feeds.json`](feeds.md#checks). If not, it stops here.
 - The media files are still those in the inventory (`verify` only; `build` has
   just read them).
 - Every show and episode page exists in the output, in every language.
@@ -279,8 +281,8 @@ Conflicts are errors:
   by letter case or Unicode form.
 - Every local asset is in the output, with the size and digest in the inventory.
 - The output has no symbolic links.
-- No output file has the same bytes as the catalog, the inventory, an `s3`
-  source or any other file in the media root that is not a selected local
+- No output file has the same bytes as the catalog, the inventory, `feeds.json`,
+  an `s3` source or any other file in the media root that is not a selected local
   asset. A local asset at its own destination is allowed.
 
 `build` hashes local assets when it publishes them and does not read them again
@@ -290,7 +292,7 @@ It compares bytes, so it does not find resized or converted copies. `build`
 also fails if Hugo reports duplicate target paths, or if Hugo has written another
 file over a static file.
 
-Never deploy `catalog.json` or `inventory.json`. Deploy only the `public`
+Never deploy `catalog.json`, `inventory.json` or `feeds.json`. Deploy only the `public`
 directory.
 
 ## Publishing local files
