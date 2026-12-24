@@ -1,7 +1,17 @@
 {{- /*
   Stops the build if a language has no interface strings, which would leave
-  headings empty. Hugo falls back to the default content language only.
+  headings and links empty. Hugo falls back to the default content language only.
+  A site with its own copy of the strings may lack those of the credits index,
+  which is newer. They matter only if the site has an index.
 */ -}}
 {{- if not (T "podcasts_episodes") -}}
   {{- errorf "hugo-podcasts: there are no interface strings for the language %q; copy i18n/en.toml of the module to i18n/%s.toml in the site and translate it" .Language.Name .Language.Name -}}
+{{- else if (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").creditsIndex -}}
+  {{- $missing := slice -}}
+  {{- range slice "podcasts_all_contributors" "podcasts_credits_of" "podcasts_appearance_show" "podcasts_appearance_episode" -}}
+    {{- if not (T . (dict "Name" "x")) }}{{ $missing = $missing | append . }}{{ end -}}
+  {{- end -}}
+  {{- with $missing -}}
+    {{- errorf "hugo-podcasts: interface strings of the credits index are missing for the language %q: %s; add them from i18n/en.toml of the module to i18n/%s.toml in the site and translate them" $.Language.Name (delimit . ", ") $.Language.Name -}}
+  {{- end -}}
 {{- end -}}

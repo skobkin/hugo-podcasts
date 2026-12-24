@@ -13,6 +13,9 @@ helper written in Go.
 - Resolves every media file to a public URL, size, media type and SHA-256
   digest, and writes a JSON inventory.
 - Gives templates the resolved data.
+- Lists everyone who is credited on an optional [credits
+  index](docs/authoring.md#list-all-contributors), with links to their shows and
+  episodes.
 - Writes a podcast RSS [feed](docs/feeds.md) for every show.
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.

@@ -39,6 +39,7 @@ The default media mode is `local`: `build` copies the file into the site. See
 | Site settings | `params.podcasts` in the site configuration |
 | Show | An `_index.md` with `type: podcast-show` |
 | Episode | A regular page with `type: podcast-episode`, anywhere below the show section. An `episodes/` subdirectory is a convention. |
+| [Credits index](#list-all-contributors) | Any regular page or section with `type: podcast-credits` |
 | People | `data/podcasts/people.yaml` |
 | Licenses | `data/podcasts/licenses.yaml` |
 | Shared assets | `data/podcasts/assets.yaml` |
@@ -199,7 +200,13 @@ A **license choice** (in site settings, show or episode):
 | `optOut` | no | `true` means no license. No other field may be set. |
 
 The nearest choice wins: episode, then show, then site. It replaces the
-inherited one completely, including attribution and exceptions.
+inherited one completely, including attribution and exceptions. These two texts
+are not translated. On pages in another language they are marked with the
+language of the page that states them, or with the default language for the site
+settings.
+
+A show or episode page shows its license in effect. Without one it has no
+license section.
 
 ## Category
 
@@ -367,7 +374,9 @@ The module has interface strings in English and Russian. Hugo falls back to the
 strings of the default content language only. If that is another language, copy
 the module's `i18n/en.toml` to `i18n/<language>.toml` in your site and translate
 it. The build fails if there are no strings. Strings in your site override those
-of the module.
+of the module. After an update of the module, compare your copy with
+its `i18n/en.toml`: the build reports missing strings of the
+[credits index](#list-all-contributors), but not all others.
 
 ## People and multiple roles
 
@@ -383,6 +392,76 @@ credits:
 
 Every distinct combination of person, group and role is kept, in the written
 order. Exact repetitions are dropped. A missing person is an error.
+
+A show or episode page lists its own contributors once each, in the order of
+their first credit. Show credits are not repeated on episodes. Only `name` is
+required: without `url` the name is plain text, and a picture and social
+profiles are optional.
+
+Roles and groups are free text. The module translates the roles `host`, `editor`,
+`producer`, `composer` and `guest` and the groups `cast` and `crew`; others are
+shown as written. To translate one, add a string to your site's `i18n` files, for
+example `podcasts_role_narrator`.
+
+## List all contributors
+
+To get a page with everyone who is credited, add a page of the type
+`podcast-credits`. This is all it needs, for example in `content/credits.md`:
+
+```yaml
+---
+title: Contributors
+type: podcast-credits
+---
+Text before the list. It may be empty.
+```
+
+The site chooses the path, title and text; `url:` and `aliases` work as usual. A
+section (`credits/_index.md`) works too. The page takes no `podcast` fields. The
+module does not touch a page at `/credits/` without this type.
+
+For the index in more languages, add a page for each. A language can have one
+index. Its pages may have different paths; use the same `translationKey` then if
+Hugo should link them as translations.
+
+If there is an index:
+
+- every show and episode page links to it;
+- every credit links to the person's entry, whose fragment is
+  `#podcast-person-<person ID>`;
+- pages in a language without an index link to the one in the default language,
+  or else in the first language that has one.
+
+Without an index, there are no such links.
+
+**Who is listed.** People with a credit in a show or episode that is part of the
+build, so drafts, scheduled and expired content count only with `--preview`.
+Records without a credit are left out. The person ID decides who is the same
+person: two IDs with the same name are two entries.
+
+**Order.** People are ordered by the name shown, by the sorting rules of the
+page's language, and then by ID. So the order can differ between languages. The
+shows of a person are ordered by show ID. In each, the credits for the show itself
+come first, then episodes, newest first. Roles keep the written order.
+
+**What is linked.** Each credited show and episode is listed once, with all roles
+of the person. The heading above them only names the show. It does not mean that
+the person is credited for the show itself: only an entry marked “show” does.
+
+**Languages.** Names use `names`, or else `name`. Titles and links use the
+language of the page, or else the primary page of the show or episode.
+
+**Example.** `make serve` in a checkout of the module shows the example site. The
+index is at `http://localhost:1313/radio/credits/` and
+`http://localhost:1313/radio/ru/credits/`. Ada is credited there for a show, for
+an episode of it, and for an episode of `field-notes` whose show does not credit
+Ada. `field-notes` is not translated, so the Russian index links to its English
+pages.
+
+Links to a person use the ID, so changing an ID breaks them. Do not use HTML IDs
+that begin with `podcast-person-` in the text of the page. In themes, override
+`podcasts/credits-page.html` for the page or `podcasts/credits.html` for the list
+on shows and episodes.
 
 ## Routes
 

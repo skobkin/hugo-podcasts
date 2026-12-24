@@ -47,10 +47,14 @@ does not depend on rendering.
 | `publish-s3/internal/bucket` | S3 requests, object comparison, write check |
 | `publish-s3/internal/publish` | Order of work, cache rule, report |
 | `publish-s3/internal/fakes3` | S3 server with fault injection, for tests |
-| `layouts` | Catalog and feed text templates, lookup partials, show and episode templates |
+| `layouts` | Catalog and feed text templates, lookup partials, templates for shows, episodes and the credits index |
 
 Templates use `podcasts/show.html` and `podcasts/episode.html` (context: page)
 and `podcasts/asset.html` (context: asset reference).
+
+`contributors` in the catalog repeats all credits by person. The helper builds it
+in one pass, so the credits index does not search the catalog for every person.
+`creditsIndex` has the addresses of the index pages.
 
 ## Generated files
 
@@ -152,6 +156,7 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Own small HTML scanner, not `golang.org/x/net` | Hugo would download seven modules for every site. |
 | Strict decoding | A misspelled field must not be ignored silently. |
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
+| Credits index selected by a page type | The site owns the path, title and text, and other pages called `credits` are not affected. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
 | Own check of output paths | Hugo's duplicate warning does not cover static files. |
