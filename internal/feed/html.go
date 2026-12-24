@@ -13,6 +13,11 @@ import (
 // urlAttributes hold one address each, on any element.
 var urlAttributes = []string{"href", "xlink:href", "src", "poster", "cite", "action", "formaction", "background", "longdesc"}
 
+// hugoAttributes are those of them in which canonifyURLs and relativeURLs change
+// an address with a leading slash. Hugo looks for "src=", "href=", "url=",
+// "action=" and "srcset=", also at the end of a longer name.
+var hugoAttributes = []string{"href", "xlink:href", "src", "action", "formaction"}
+
 // The contents of these elements are not markup. Scripts and style sheets do
 // nothing in a podcast app, or show up there as text.
 var (
@@ -33,6 +38,7 @@ const space = " \t\n\f\r"
 func standalone(source string, resolve resolver) (string, error) {
 	rest := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(source)
 	var out strings.Builder
+	drawing := 0 // depth of open <svg> and <math> elements
 	for {
 		start := strings.IndexByte(rest, '<')
 		if start < 0 {
@@ -68,7 +74,16 @@ func standalone(source string, resolve resolver) (string, error) {
 				}
 				out.WriteString(rewritten)
 			}
-			if t.closing || !dropped && !slices.Contains(textElements, t.name) {
+			// Only here does "/>" end an element. In HTML, the slash has no meaning.
+			empty := t.selfClosing && drawing > 0
+			if t.name == "svg" || t.name == "math" {
+				if t.closing {
+					drawing = max(drawing-1, 0)
+				} else if !t.selfClosing {
+					drawing++
+				}
+			}
+			if t.closing || empty || !dropped && !slices.Contains(textElements, t.name) {
 				continue
 			}
 			end := endTag(rest, t.name)
@@ -113,10 +128,11 @@ func endTag(s, name string) int {
 
 // tag is a start or end tag. Positions count from its "<".
 type tag struct {
-	name       string // lower case
-	closing    bool
-	attributes []attribute
-	end        int
+	name        string // lower case
+	closing     bool
+	selfClosing bool // ends with "/>"
+	attributes  []attribute
+	end         int
 }
 
 type attribute struct {
@@ -143,9 +159,11 @@ func scanTag(s string) (t tag, ok bool) {
 	}
 	end := until(i, space+"/>")
 	t.name = strings.ToLower(s[i:end])
+	valueEnd := 0 // a slash before it belongs to an unquoted value
 	for i = skip(end, space+"/"); i < len(s); i = skip(i, space+"/") {
 		if s[i] == '>' {
 			t.end = i + 1
+			t.selfClosing = s[i-1] == '/' && i > valueEnd
 			return t, true
 		}
 		end := until(i+1, space+"/>=") // a name may start with "="
@@ -162,6 +180,7 @@ func scanTag(s string) (t tag, ok bool) {
 		} else {
 			a.end = until(a.start, space+">")
 		}
+		valueEnd = a.end
 		if i = a.end; i < len(s) {
 			t.attributes = append(t.attributes, a)
 		}
@@ -186,14 +205,16 @@ func (t *tag) rewrite(raw string, resolve resolver) (string, error) {
 		var err error
 		switch {
 		case a.name == "srcset" || a.name == "imagesrcset":
-			absolute, err = resolveSrcset(value, resolve)
+			// Hugo leaves the whole list alone if it does not start with a slash.
+			slash := strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//")
+			absolute, err = resolveSrcset(value, func(address string) (string, error) { return resolve(address, slash) })
 		case slices.Contains(urlAttributes, a.name), a.name == "data" && t.name == "object":
 			// Only links lead to a part of the page. Other elements, such as
 			// those of an inline SVG, refer to a part of the same content.
 			if strings.HasPrefix(strings.TrimLeft(value, space), "#") && t.name != "a" && t.name != "area" {
 				continue
 			}
-			absolute, err = resolve(value)
+			absolute, err = resolve(value, slices.Contains(hugoAttributes, a.name))
 		default:
 			continue
 		}
@@ -236,7 +257,7 @@ func unescapeAttribute(s string) string {
 
 // resolveSrcset resolves the addresses in a list of image candidates. An address
 // ends at white space, so it may contain commas, but not at its end.
-func resolveSrcset(list string, resolve resolver) (string, error) {
+func resolveSrcset(list string, resolve func(address string) (string, error)) (string, error) {
 	original := list
 	var out []string
 	changed := false
@@ -269,21 +290,39 @@ func resolveSrcset(list string, resolve resolver) (string, error) {
 }
 
 // resolver returns the absolute form of an address in the content of a page.
-type resolver func(address string) (string, error)
+// hugo says that the address is in a place where Hugo's settings apply.
+type resolver func(address string, hugo bool) (string, error)
+
+// slashMode is the meaning of an address with a leading slash on the page.
+type slashMode int
+
+const (
+	slashIsRoot   slashMode = iota // the server root, as in any HTML
+	slashIsBase                    // the base URL
+	slashIsInBase                  // the base URL, whose path may be there already
+)
 
 var schemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
-func newResolver(page, site string, slashIsBase bool) (resolver, error) {
+func newResolver(page, site string, slash slashMode) (resolver, error) {
 	base, err := url.Parse(page)
 	if err != nil {
 		return nil, errors.New("is not a valid URL")
 	}
-	return func(address string) (string, error) {
+	siteURL, err := url.Parse(site)
+	if err != nil {
+		return nil, errors.New("is below a base URL that is not valid")
+	}
+	root := strings.TrimSuffix(siteURL.Path, "/") + "/"
+	return func(address string, hugo bool) (string, error) {
 		trimmed := strings.Trim(address, space)
 		switch {
 		case schemePattern.MatchString(trimmed):
 			return address, nil // also "mailto:" and "data:"
-		case slashIsBase && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//"):
+		case hugo && slash != slashIsRoot && strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//"):
+			if below, ok := strings.CutPrefix(trimmed, root); ok && slash == slashIsInBase {
+				trimmed = "/" + below
+			}
 			return strings.TrimSuffix(site, "/") + encode(trimmed), nil
 		}
 		u, err := url.Parse(encode(trimmed))

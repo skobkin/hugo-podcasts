@@ -24,8 +24,11 @@ const MIMEType = "application/rss+xml"
 // pubDate is the date format of RSS 2.0 (RFC 822 with a four-digit year).
 const pubDate = "Mon, 02 Jan 2006 15:04:05 -0700"
 
-// postProcessed starts the placeholders that Hugo replaces after rendering.
-const postProcessed = "__h_pp_l1"
+// These start the placeholders that Hugo replaces after rendering.
+const (
+	postProcessed = "__h_pp_l1"
+	deferred      = "__hdeferred/"
+)
 
 // Text is what a feed needs of a page besides the catalog.
 type Text struct {
@@ -39,9 +42,9 @@ type Input struct {
 	Catalog   *content.Catalog
 	Inventory *inventory.Inventory
 	Texts     map[string]Text // by key of Catalog.Pages
-	// SlashIsBase says that an address with a leading slash is relative to the base
-	// URL, not to the server root. Hugo does this with canonifyURLs or relativeURLs.
-	SlashIsBase bool
+	// CanonifyURLs and RelativeURLs are Hugo's settings. With either, an address
+	// with a leading slash is relative to the base URL, not to the server root.
+	CanonifyURLs, RelativeURLs bool
 	// Serving makes local enclosures and images point to the development server,
 	// as podcasts/asset.html does, and not to their legacy URLs.
 	Serving bool
@@ -204,11 +207,15 @@ func (b *builder) text(language string, page content.Page) string {
 		b.problems.Add(t.Owner, "content", "uses resources.PostProcess, whose result does not exist yet when the feed is written; use the resource without it")
 		return ""
 	}
+	if strings.Contains(t.HTML, deferred) {
+		b.problems.Add(t.Owner, "content", "uses templates.Defer, whose result does not exist yet when the feed is written; use the template without it")
+		return ""
+	}
 	if err := content.CheckText(t.Description); err != nil {
 		b.problems.Add(t.Owner, "description", "%v", err)
 		return ""
 	}
-	resolve, err := newResolver(page.URL, b.Catalog.BaseURL, b.SlashIsBase)
+	resolve, err := newResolver(page.URL, b.Catalog.BaseURL, b.slash())
 	if err != nil {
 		b.problems.Add(t.Owner, "url", "%v", err)
 		return ""
@@ -221,6 +228,18 @@ func (b *builder) text(language string, page content.Page) string {
 		b.problems.Add(t.Owner, "content", "%v", err)
 	}
 	return cmp.Or(body, html.EscapeString(strings.TrimSpace(t.Description)))
+}
+
+// slash follows Hugo, which avoids a repeated path only if it writes the complete
+// base URL. RelativeURLs takes precedence and writes "../".
+func (b *builder) slash() slashMode {
+	switch {
+	case b.RelativeURLs:
+		return slashIsBase
+	case b.CanonifyURLs:
+		return slashIsInBase
+	}
+	return slashIsRoot
 }
 
 // url returns the public address of an asset, or "" for an empty reference.

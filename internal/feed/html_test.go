@@ -10,9 +10,9 @@ const (
 	pageURL  = siteBase + "@show/episodes/one/"
 )
 
-func convert(t *testing.T, source string, slashIsBase bool) (string, error) {
+func convert(t *testing.T, source string, slash slashMode) (string, error) {
 	t.Helper()
-	resolve, err := newResolver(pageURL, siteBase, slashIsBase)
+	resolve, err := newResolver(pageURL, siteBase, slash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,18 @@ func TestStandalone(t *testing.T) {
 			`<img srcset="a.png 1x,/b,c.png 2x, https://e.example/d.png">`,
 			`<img srcset="` + pageURL + `a.png 1x, https://site.example.org/b,c.png 2x, https://e.example/d.png">`,
 		},
+		"empty in a drawing": {
+			`<svg><title/><style/><script href=x /><g/></svg>a<style>p{}</style>b<math><title/></math>`,
+			`<svg><title/><g/></svg>ab<math><title/></math>`,
+		},
+		"not empty in a drawing": {
+			`<svg><title>A</title><script href=x/>1</script><style>p{}</style></svg>`,
+			`<svg><title>A</title></svg>`,
+		},
+		"slash outside a drawing": {
+			`<svg/><svg></svg>a<style/>p{}</style>b<title/><a href="x"></title>`,
+			`<svg/><svg></svg>ab<title/><a href="x"></title>`,
+		},
 		"absolute srcset":   {`<img srcset="https://e.example/a.png  1x">`, `<img srcset="https://e.example/a.png  1x">`},
 		"embedded":          {`<video poster=p.png><source src=v.mp4></video>`, `<video poster="` + pageURL + `p.png"><source src="` + pageURL + `v.mp4"></video>`},
 		"object":            {`<object data="x.pdf"></object><i data="x">`, `<object data="` + pageURL + `x.pdf"></object><i data="x">`},
@@ -59,14 +71,14 @@ func TestStandalone(t *testing.T) {
 		"timestamps, lists": {"<ul>\n<li>01:02:03 “Q” ]]> R</li>\n</ul>", "<ul>\n<li>01:02:03 “Q” ]]> R</li>\n</ul>"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := convert(t, tc.source, false)
+			got, err := convert(t, tc.source, slashIsRoot)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got != tc.want {
 				t.Errorf("got  %s\nwant %s", got, tc.want)
 			}
-			if again, err := convert(t, got, false); err != nil || again != got {
+			if again, err := convert(t, got, slashIsRoot); err != nil || again != got {
 				t.Errorf("a second time: %v\n%s", err, again)
 			}
 		})
@@ -89,7 +101,7 @@ func TestStandaloneErrors(t *testing.T) {
 		`<a href="a%zz">`:        "a%zz",
 		`<img srcset="a%zz 1x">`: "a%zz",
 	} {
-		if got, err := convert(t, source, false); err == nil || !strings.Contains(err.Error(), want) {
+		if got, err := convert(t, source, slashIsRoot); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %q, %v; want an error with %q", source, got, err, want)
 		}
 	}
@@ -100,8 +112,40 @@ func TestSlashIsBase(t *testing.T) {
 	t.Parallel()
 	const source = `<a href="/about/"><a href="//e.example/"><a href="x"><a href="/a&#11;b%2B">`
 	want := `<a href="` + siteBase + `about/"><a href="https://e.example/"><a href="` + pageURL + `x"><a href="` + siteBase + `a%0Bb%2B">`
-	if got, err := convert(t, source, true); err != nil || got != want {
-		t.Errorf("got %s, %v\nwant %s", got, err, want)
+	for _, slash := range []slashMode{slashIsBase, slashIsInBase} {
+		if got, err := convert(t, source, slash); err != nil || got != want {
+			t.Errorf("got %s, %v\nwant %s", got, err, want)
+		}
+	}
+}
+
+// The path of the base URL is "/radio/".
+func TestSlashWithBasePath(t *testing.T) {
+	t.Parallel()
+	const host = "https://site.example.org"
+	for source, want := range map[string][3]string{ // by slashMode
+		`<a href="/radio/a">`:      {`<a href="` + host + `/radio/a">`, `<a href="` + host + `/radio/radio/a">`, `<a href="` + host + `/radio/a">`},
+		`<a href="/radiostation">`: {`<a href="` + host + `/radiostation">`, `<a href="` + host + `/radio/radiostation">`, `<a href="` + host + `/radio/radiostation">`},
+		`<img srcset="/radio/a 1x, /b 2x">`: {
+			`<img srcset="` + host + `/radio/a 1x, ` + host + `/b 2x">`,
+			`<img srcset="` + host + `/radio/radio/a 1x, ` + host + `/radio/b 2x">`,
+			`<img srcset="` + host + `/radio/a 1x, ` + host + `/radio/b 2x">`,
+		},
+	} {
+		for slash, want := range want {
+			if got, err := convert(t, source, slashMode(slash)); err != nil || got != want {
+				t.Errorf("mode %d: got %s, %v\nwant %s", slash, got, err, want)
+			}
+		}
+	}
+	// Hugo changes none of these, so they keep the meaning they have in HTML.
+	for _, start := range []string{`<video poster="`, `<q cite="`, `<object data="`, `<td background="`, `<img longdesc="`, `<img srcset="//e.example/a 1x, `} {
+		for _, slash := range []slashMode{slashIsRoot, slashIsBase, slashIsInBase} {
+			want := strings.Replace(start, `"//`, `"https://`, 1) + host + `/radio/a">`
+			if got, err := convert(t, start+`/radio/a">`, slash); err != nil || got != want {
+				t.Errorf("mode %d: got %s, %v\nwant %s", slash, got, err, want)
+			}
+		}
 	}
 }
 
@@ -124,11 +168,11 @@ func FuzzStandalone(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
-		once, err := convert(t, source, false)
+		once, err := convert(t, source, slashIsRoot)
 		if err != nil {
 			return
 		}
-		if twice, err := convert(t, once, false); err != nil || twice != once {
+		if twice, err := convert(t, once, slashIsRoot); err != nil || twice != once {
 			t.Errorf("%q\nonce  %q\ntwice %q, %v", source, once, twice, err)
 		}
 	})

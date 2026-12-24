@@ -545,6 +545,9 @@ func TestBuildErrors(t *testing.T) {
 		"placeholder of Hugo": {func(in *Input) {
 			in.Texts["en:/@show/episodes/a"] = Text{Owner: "page a", HTML: `<a href="__h_pp_l1_1_RelPermalink__e=">`}
 		}, []string{"page a", "content", "resources.PostProcess"}},
+		"placeholder of a deferred template": {func(in *Input) {
+			in.Texts["en:/@show/episodes/a"] = Text{Owner: "page a", HTML: "<p>__hdeferred/1_2__d=</p>"}
+		}, []string{"page a", "content", "templates.Defer"}},
 		"missing text": {func(in *Input) {
 			delete(in.Texts, "en:/@show/episodes/a")
 		}, []string{"/@show/episodes/a", "text is missing"}},

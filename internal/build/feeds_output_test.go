@@ -412,6 +412,36 @@ func TestPostProcessedResourceInFeed(t *testing.T) {
 	s.fail("field-notes/episodes/dawn.md", "resources.PostProcess")
 }
 
+func TestDeferredTemplateInFeed(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	// Without Hugo's own feeds, whose summaries make Hugo itself fail here.
+	s.write("hugo.toml", "disableKinds = [\"rss\"]\n"+s.read("hugo.toml"))
+	s.write("layouts/_shortcodes/late.html", `{{ with templates.Defer (dict "key" "late") }}late{{ end }}`)
+	s.replace(dawnFile, "Notes from an early morning.", "{{< late >}}")
+	s.fail("field-notes/episodes/dawn.md", "templates.Defer")
+}
+
+// TestFeedLinksMatchThePage compares with what Hugo makes of the same markup.
+func TestFeedLinksMatchThePage(t *testing.T) {
+	t.Parallel()
+	const source = `<a href="/radio/about/">a</a><a href="/about/">b</a><video poster="/radio/p.png" src="/radio/v.mp4"></video><img srcset="/radio/x.png 1x, /y.png 2x">`
+	s := newSite(t)
+	s.write("hugo.toml", "canonifyURLs = true\n"+s.read("hugo.toml"))
+	s.write("layouts/_shortcodes/links.html", source)
+	s.replace(dawnFile, "Notes from an early morning.", "{{< links >}}")
+	public := s.build()
+	feed := publishedFeed(t, public, fieldFeed)
+	want := `<a href="` + feedBase + `about/">a</a><a href="` + feedBase + `about/">b</a><video poster="` + feedBase + `p.png" src="` +
+		feedBase + `v.mp4"></video><img srcset="` + feedBase + `x.png 1x, ` + feedBase + `y.png 2x">`
+	equal(t, "content", str(feed.item(t, "http://old.example.net/?p=12").Content), want)
+	// Hugo writes this one address as it is, which leads to the same place.
+	onPage := strings.Replace(want, feedBase+"p.png", "/radio/p.png", 1)
+	if page := readFile(t, public+"/field-notes/episodes/dawn/index.html"); !strings.Contains(page, onPage) {
+		t.Errorf("the page does not contain %s:\n%s", onPage, page)
+	}
+}
+
 // With either setting, Hugo reads a leading slash as the base URL.
 func TestFeedLeadingSlash(t *testing.T) {
 	t.Parallel()

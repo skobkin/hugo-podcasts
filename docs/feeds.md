@@ -221,7 +221,9 @@ These changes make the text independent of its page:
   `href`, `xlink:href`, `src`, `srcset`, `imagesrcset`, `poster`, `cite`,
   `action`, `formaction`, `background`, `longdesc` and `data` of `object`.
 - An address with a leading `/` starts at the server root. With Hugo's
-  `canonifyURLs` or `relativeURLs`, it is relative to the base URL.
+  `canonifyURLs` or `relativeURLs`, it is relative to the base URL where Hugo
+  does the same on the page: in `href`, `src`, `srcset`, `action` and
+  `formaction`, but not in others such as `poster`.
 - A link to a part of the page (`#...`) gets the address of the page. Other
   elements, such as those of an inline SVG, keep such a reference.
 - Scripts, `style` elements and comments are removed. So are declarations such
@@ -234,8 +236,8 @@ ones there.
 
 A character that XML cannot represent, such as most control characters, is an
 error, also in titles and other fields. So is a comment, a tag or an element
-like `<script>` that has no end, and a resource from `resources.PostProcess`:
-Hugo completes its address only after the feed is written.
+like `<script>` that has no end, and the use of `resources.PostProcess` or
+`templates.Defer`: Hugo completes their results only after the feed is written.
 
 ## GUID
 
