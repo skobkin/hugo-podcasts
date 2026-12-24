@@ -3,6 +3,7 @@ package content_test
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
@@ -123,6 +124,78 @@ func TestLicenseLanguage(t *testing.T) {
 	} {
 		if tc.license == nil || tc.license.Language != tc.want {
 			t.Errorf("%s: license = %+v, want the language %s", name, tc.license, tc.want)
+		}
+	}
+}
+
+// TestBlankNames: a text without a visible character would leave an empty
+// heading, link or label in the HTML.
+func TestBlankNames(t *testing.T) {
+	// As written in JSON: no text, whitespace, a no-break and a zero-width space.
+	for _, blank := range []string{``, ` `, `\t\n `, `\u00a0`, `\u200b`} {
+		person := func(value string) *site {
+			s := one(t, "", "")
+			s.Data.People["ada"] = json.RawMessage(value)
+			return s
+		}
+		person(`{"name": "`+blank+`"}`).fails("data/podcasts/people", "ada", ": name: ", "is required")
+		person(`{"name": "Ada", "social": [{"name": "`+blank+`", "url": "https://social.example.net/"}]}`).
+			fails("data/podcasts/people", "ada", ": social[0].name: ", "is required")
+
+		s := one(t, "", "")
+		s.Data.Licenses["cc-by"] = json.RawMessage(`{"name": "` + blank + `"}`)
+		s.fails("data/podcasts/licenses", "cc-by", ": name: ", "is required")
+
+		one(t, `"platforms": [{"name": "`+blank+`", "url": "https://listen.example.net/"}]`, "").
+			fails("en/s.md", ": podcast.platforms[0].name: ", "is required")
+		one(t, "", `"credits": [{"person": "ada", "roles": ["host", "`+blank+`"]}]`).
+			fails("en/s/episodes/a.md", ": podcast.credits[0].roles: ", "no empty ones")
+
+		group := one(t, "", `"credits": [{"person": "ada", "group": "`+blank+`", "roles": ["host"]}]`)
+		if blank == "" {
+			group.resolve() // the same as no group
+		} else {
+			group.fails("en/s/episodes/a.md", ": podcast.credits[0].group: ", "omit")
+		}
+
+		// A blank translation is none, so the default name is shown.
+		s = one(t, "", `"credits": [{"person": "ada", "roles": ["host"]}]`)
+		s.Data.People["ada"] = json.RawMessage(`{"name": "Ada", "names": {"ru": "` + blank + `", "pt-BR": "Ada BR"}}`)
+		if got, want := s.resolve().Catalog.People["ada"].Names, map[string]string{"pt-br": "Ada BR"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("names with a blank %q = %q, want %q", blank, got, want)
+		}
+	}
+}
+
+// TestConflictingNameLanguages: Hugo has one language for all spellings of a key.
+func TestConflictingNameLanguages(t *testing.T) {
+	for _, names := range []string{
+		`{"pt-BR": "One", "pt-br": "Two"}`,
+		`{"pt-br": "Two", "pt-BR": "One"}`,
+		`{"pt-BR": "Same", "pt-br": "Same"}`,
+		`{"pt-BR": "One", "pt-br": " "}`,
+	} {
+		// The person is not credited, like others with invalid data.
+		s := one(t, "", "")
+		s.Data.People["ada"] = json.RawMessage(`{"name": "Ada", "names": ` + names + `}`)
+		s.fails("data/podcasts/people", "ada", ": names: ", `"pt-BR" and "pt-br"`)
+	}
+
+	s := one(t, "", "")
+	s.Data.People["ada"] = json.RawMessage(`{"name": "Ada", "names": {"pt-br": "1", "PT-BR": "2", "pt-BR": "3", "RU": "4", "ru": "5", "pt": "6"}}`)
+	var first string
+	for range 20 {
+		_, err := content.Resolve(&s.Source, false)
+		if err == nil {
+			t.Fatal("Resolve succeeded with conflicting languages")
+		}
+		if first == "" {
+			first = err.Error()
+			if n := strings.Count(first, "\n") + 1; n != 3 {
+				t.Errorf("%d diagnostics, want 3:\n%s", n, first)
+			}
+		} else if err.Error() != first {
+			t.Fatalf("diagnostics differ between runs:\n%s\n%s", first, err)
 		}
 	}
 }

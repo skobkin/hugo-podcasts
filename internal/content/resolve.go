@@ -122,14 +122,15 @@ func (r *resolver) readSite() {
 	readData(r, r.src.Data.Licenses, r.licenses, licenseOwner)
 	readData(r, r.src.Data.Assets, r.shared, sharedAssetOwner)
 	for id, p := range r.people {
-		if p.Name == "" {
+		if isBlank(p.Name) {
 			r.problems.Add(fmt.Sprintf(personOwner, id), "name", "is required")
 		}
+		p.Names = r.localizedNames(fmt.Sprintf(personOwner, id), p.Names)
 		r.checkLinks(fmt.Sprintf(personOwner, id), "social", p.Social)
 		r.checkURL(fmt.Sprintf(personOwner, id), "url", p.URL)
 	}
 	for id, l := range r.licenses {
-		if l.Name == "" {
+		if isBlank(l.Name) {
 			r.problems.Add(fmt.Sprintf(licenseOwner, id), "name", "is required")
 		}
 		r.checkURL(fmt.Sprintf(licenseOwner, id), "url", l.URL)
@@ -283,7 +284,7 @@ func (r *resolver) readShows() {
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
-		if p.isOwn() && strings.TrimSpace(p.Title) == "" {
+		if p.isOwn() && isBlank(p.Title) {
 			r.problems.Add(p.name(), "title", "is required")
 		}
 		if p.isPodcast() {
@@ -694,8 +695,11 @@ func (r *resolver) credits(owner string, fields []creditField) []Credit {
 				r.problems.Add(owner, field+".person", "there is no person %q in data/podcasts/people", f.Person)
 			}
 			continue
-		case len(f.Roles) == 0 || slices.Contains(f.Roles, ""):
+		case len(f.Roles) == 0 || slices.ContainsFunc(f.Roles, isBlank):
 			r.problems.Add(owner, field+".roles", "needs at least one role and no empty ones")
+		}
+		if f.Group != "" && isBlank(f.Group) {
+			r.problems.Add(owner, field+".group", "is blank; omit the field if there is no group")
 		}
 		r.addPerson(f.Person, person)
 		for _, role := range f.Roles {
@@ -711,14 +715,29 @@ func (r *resolver) addPerson(id string, f *personFields) {
 	if _, ok := r.result.Catalog.People[id]; ok {
 		return
 	}
-	names := make(map[string]string, len(f.Names))
-	for language, name := range f.Names {
-		names[strings.ToLower(language)] = name // as Hugo does with language keys
-	}
 	r.result.Catalog.People[id] = Person{
-		Name: f.Name, Names: names, URL: f.URL, Social: f.Social,
+		Name: f.Name, Names: f.Names, URL: f.URL, Social: f.Social,
 		Avatar: r.asset(fmt.Sprintf(personOwner, id), "avatar", "person/"+id, "avatar", media.Image, "", f.Avatar),
 	}
+}
+
+// localizedNames returns the names by language key in lower case, as Hugo has
+// them. A blank name counts as absent, so that the default name is shown.
+func (r *resolver) localizedNames(owner string, names map[string]string) map[string]string {
+	out := make(map[string]string, len(names))
+	written := make(map[string]string, len(names))
+	for _, language := range slices.Sorted(maps.Keys(names)) {
+		key := strings.ToLower(language)
+		if first, ok := written[key]; ok {
+			r.problems.Add(owner, "names", "the language keys %q and %q mean the same language; keep one of them", first, language)
+			continue
+		}
+		written[key] = language
+		if name := names[language]; !isBlank(name) {
+			out[key] = name
+		}
+	}
+	return out
 }
 
 // licenseText is a license choice and the language it is written in.
@@ -785,7 +804,7 @@ func (r *resolver) checkLanguages(owner, field string, tags ...string) {
 func (r *resolver) checkLinks(owner, field string, links []Link) {
 	for i, l := range links {
 		at := fmt.Sprintf("%s[%d]", field, i)
-		if l.Name == "" {
+		if isBlank(l.Name) {
 			r.problems.Add(owner, at+".name", "is required")
 		}
 		if l.URL == "" {

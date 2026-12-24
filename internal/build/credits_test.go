@@ -44,6 +44,7 @@ var (
 	licenseToken   = regexp.MustCompile(`(?s)<p>(.*?)</p>|<dd([^>]*)>(.*?)</dd>`)
 	deepLink       = regexp.MustCompile(`<a href="([^"]*#podcast-person-[^"]*)"([^>]*)>`)
 	idAttribute    = regexp.MustCompile(` id="([^"]*)"`)
+	emptyText      = regexp.MustCompile(`<(?:h[1-6]|a|li|span|p)(?: [^>]*)?>[\s\x{a0}]*</(?:h[1-6]|a|li|span|p)>`)
 	emptyList      = regexp.MustCompile(`<ul[^>]*>\s*</ul>`)
 )
 
@@ -479,6 +480,68 @@ func TestCreditsAndLicenseEscaping(t *testing.T) {
 		equal(t, name+" deep link", texts(section, `<p><a [^>]*>([^<]*)</a></p>`), []string{"All credits of " + odd + " name"})
 		equal(t, name+" attribution", texts(licenseSection.FindString(body), `<dd>([^<]*)</dd>`), []string{odd + " attribution"})
 	}
+}
+
+// TestLocalizedNames renders a language key in mixed case and a blank name, which
+// must not hide the default one.
+func TestLocalizedNames(t *testing.T) {
+	t.Parallel()
+	s := bareCreditsSite(t, `
+ada:
+  name: Ada Example
+  names:
+    pt-BR: Ada Exemplo
+    ru: " "
+  url: https://ada.example.net/
+  social:
+    - name: Example Social
+      url: https://social.example.net/@ada
+`)
+	s.replace("hugo.toml", "[languages.ru]", "[languages.pt-BR]\nweight = 3\ncontentDir = \"content/pt\"\nlocale = \"pt-BR\"\n\n[languages.ru]")
+	for language, title := range map[string]string{"en": "Show A", "ru": "Show A ru", "pt": "Show A pt"} {
+		fields := "\n  credits:\n    - {person: ada, group: cast, roles: [host]}"
+		if language != "en" {
+			fields = ""
+		}
+		s.page("content/"+language+"/a/_index.md", "title: "+title+"\ntype: podcast-show\npodcast:\n  id: a"+fields)
+	}
+	s.page("content/pt/credits.md", "title: Créditos\ntype: podcast-credits")
+	s.write("i18n/pt-br.toml", s.read("../i18n/en.toml"))
+	public := s.build()
+
+	for prefix, name := range map[string]string{"": "Ada Example", "ru/": "Ada Example", "pt-br/": "Ada Exemplo"} {
+		index, show := page(t, public, prefix+"credits"), creditsSection.FindString(page(t, public, prefix+"a"))
+		link := `<a href="https://ada.example.net/">` + name + `</a>`
+		if !strings.Contains(index, "<h2>"+link+"</h2>") {
+			t.Errorf("%scredits lacks the heading %s", prefix, name)
+		}
+		if !strings.Contains(show, link) {
+			t.Errorf("%sa lacks the name %s", prefix, name)
+		}
+		for where, body := range map[string]string{"credits": index, "a": show} {
+			if found := emptyText.FindString(body); found != "" {
+				t.Errorf("%s%s has an empty element %q", prefix, where, found)
+			}
+		}
+	}
+}
+
+// TestInvalidCreditNames: what would be empty or random on a page stops the build.
+func TestInvalidCreditNames(t *testing.T) {
+	t.Parallel()
+	s := bareCreditsSite(t, `
+ada:
+  name: " "
+  social:
+    - {name: " ", url: "https://social.example.net/@ada"}
+brook:
+  name: Brook Sample
+  names: {pt-BR: One, pt-br: Two}
+`)
+	s.write("data/podcasts/licenses.yaml", "cc-by-4-0:\n  name: \"\\u00a0\"\n")
+	s.page("content/en/a/_index.md", "title: Show A\ntype: podcast-show\npodcast:\n  id: a\n  credits:\n    - {person: brook, group: \" \", roles: [\" \"]}")
+	s.fail(`people "ada": name: is required`, `people "ada": social[0].name: is required`, `people "brook": names: the language keys "pt-BR" and "pt-br"`,
+		"podcast.credits[0].roles:", "podcast.credits[0].group:", `licenses "cc-by-4-0": name: is required`)
 }
 
 func TestCreditsIndexInOneLanguage(t *testing.T) {

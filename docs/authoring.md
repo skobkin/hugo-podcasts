@@ -154,7 +154,7 @@ Each pair of language and format may appear once.
 |---|---|---|---|
 | (key) | ID | yes | Used in credits. |
 | `name` | string | yes | Name. |
-| `names` | map of language key to name | no | Translated names. |
+| `names` | map of language key to name | no | Translated names. A blank one counts as absent. Letter case does not matter in a key, so `pt-BR` and `pt-br` together are an error. |
 | `url` | URL | no | Profile page. |
 | `avatar` | asset image | no | Picture. |
 | `social` | list of link | no | Social profiles. |
@@ -391,7 +391,8 @@ credits:
 ```
 
 Every distinct combination of person, group and role is kept, in the written
-order. Exact repetitions are dropped. A missing person is an error.
+order. Exact repetitions are dropped. A missing person is an error. So is a role
+that is empty or only whitespace, or a group that is only whitespace.
 
 A show or episode page lists its own contributors once each, in the order of
 their first credit. Show credits are not repeated on episodes. Only `name` is

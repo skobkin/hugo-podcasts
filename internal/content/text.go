@@ -25,6 +25,12 @@ func CheckText(s string) error {
 	return nil
 }
 
+// isBlank reports whether a text is empty or has only whitespace, control and
+// format characters, such as a zero-width space.
+func isBlank(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsSpace(r) && !unicode.In(r, unicode.Cc, unicode.Cf) })
+}
+
 // IsWebURL reports whether the identifier is an HTTP(S) address with a host name.
 // It looks at nothing after the host and the port: an old identifier cannot be
 // corrected, so a path that is not a valid URL, such as "100%", is accepted.
