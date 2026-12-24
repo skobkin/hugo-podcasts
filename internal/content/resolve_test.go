@@ -213,6 +213,23 @@ func TestGUID(t *testing.T) {
 	}
 }
 
+// TestPermalinkNeedsAHost checks the errors for a flag that is wrong, and that
+// the value is accepted without it.
+func TestPermalinkNeedsAHost(t *testing.T) {
+	for _, value := range []string{"https://?p=1", "https:///episode", "https://#fragment", "urn:example:1"} {
+		for flag, valid := range map[string]bool{`, "isPermaLink": true`: false, `, "isPermaLink": false`: true, ``: true} {
+			s := newSite(t)
+			s.show("/s", "en", `{"id": "s", "author": "Example"}`)
+			s.episode("/s/a", "en", `{"id": "a", "audio": "a.mp3", "guid": {"value": "`+value+`"`+flag+`}}`)
+			if !valid {
+				s.fails("en/s/a.md", "podcast.guid", "isPermaLink is true", "host name")
+			} else if got := s.resolve().Catalog.Shows[0].Episodes[0].GUID.Value; got != value {
+				t.Errorf("GUID = %q, want %q", got, value)
+			}
+		}
+	}
+}
+
 func TestMissingGUID(t *testing.T) {
 	for _, guid := range []string{``, `"guid": "",`} {
 		s := newSite(t)

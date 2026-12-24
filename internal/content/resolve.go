@@ -591,7 +591,7 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 	} else {
 		r.checkText(owner, "podcast.guid", e.GUID.Value)
 		if p := e.GUID.IsPermaLink; p != nil && *p && !e.GUID.IsWebURL() {
-			r.problems.Add(owner, "podcast.guid", "isPermaLink is true, but the value is not a web address; set isPermaLink to false and keep the value")
+			r.problems.Add(owner, "podcast.guid", "isPermaLink is true, but the value is not an http or https address with a host name; set isPermaLink to false and keep the value")
 		}
 	}
 	for field, n := range map[string]*int{"season": e.Season, "episode": e.Episode, "duration": e.Duration} {

@@ -375,6 +375,8 @@ func TestItemGUID(t *testing.T) {
 		"given false":        {"https://old.example.net/?p=2", &no, "false"},
 		"omitted, URL":       {"http://old.example.net/?p=3", nil, "absent"},
 		"omitted, opaque":    {"episode 4", nil, "false"}, // RSS would assume true
+		"omitted, no host":   {"https://?p=5", nil, "false"},
+		"omitted, percent":   {"http://old.example.net/100%", nil, "absent"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := minimal()

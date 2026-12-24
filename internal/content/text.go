@@ -3,7 +3,11 @@ package content
 import (
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -21,9 +25,43 @@ func CheckText(s string) error {
 	return nil
 }
 
-// IsWebURL reports whether the identifier can be opened in a browser. It accepts
-// more than a valid URL, because old identifiers cannot be corrected.
+// IsWebURL reports whether the identifier is an HTTP(S) address with a host name.
+// It looks at nothing after the host and the port: an old identifier cannot be
+// corrected, so a path that is not a valid URL, such as "100%", is accepted.
 func (g *GUID) IsWebURL() bool {
 	scheme, rest, ok := strings.Cut(g.Value, "://")
-	return ok && rest != "" && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
+	if !ok || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+		return false
+	}
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	u, err := url.Parse("http://" + rest)
+	if err != nil {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return false
+		}
+	}
+	host := u.Hostname()
+	if strings.HasPrefix(u.Host, "[") {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Is6()
+	}
+	for label := range strings.SplitSeq(strings.TrimSuffix(host, "."), ".") {
+		if !strings.ContainsFunc(label, letterOrNumber) || strings.ContainsFunc(label, notInHostName) {
+			return false
+		}
+	}
+	return true
+}
+
+func letterOrNumber(r rune) bool { return unicode.In(r, unicode.L, unicode.N) }
+
+// notInHostName knows international names in Unicode, which may contain marks
+// and joiners, and the underscore, which exists in practice.
+func notInHostName(r rune) bool {
+	return r != '-' && r != '_' && r != '\u200c' && r != '\u200d' && !unicode.In(r, unicode.L, unicode.M, unicode.N)
 }
