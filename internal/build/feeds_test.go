@@ -17,10 +17,12 @@ type rssFeed struct {
 		Description string  `xml:"description"`
 		Language    string  `xml:"language"`
 		Copyright   *string `xml:"copyright"`
-		// Before Link, whose tag has no namespace and matches any.
-		Atom  []rssAtom `xml:"http://www.w3.org/2005/Atom link"`
-		Link  []string  `xml:"link"`
-		Image *struct {
+		// Artwork and Atom come before Image and Link, whose tags have no namespace
+		// and match any.
+		Artwork []rssHref `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
+		Atom    []rssAtom `xml:"http://www.w3.org/2005/Atom link"`
+		Link    []string  `xml:"link"`
+		Image   *struct {
 			URL   string `xml:"url"`
 			Title string `xml:"title"`
 			Link  string `xml:"link"`
@@ -30,7 +32,6 @@ type rssFeed struct {
 			Name  string  `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd name"`
 			Email *string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd email"`
 		} `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd owner"`
-		Artwork    []rssHref     `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
 		Type       string        `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd type"`
 		Categories []rssCategory `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd category"`
 		Explicit   *string       `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd explicit"`

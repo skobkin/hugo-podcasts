@@ -36,8 +36,8 @@ test-publish: ## Test the S3 publisher with this checkout and with the version i
 test-s3: $(HUGO) ## Test uploads to a real S3 server in a local container; needs Docker
 	cd publish-s3 && PUBLISH_S3_TEST=1 go test -count=1 -timeout 15m -run '^TestS3' -v .
 
-test-large: $(HUGO) ## Test a 5 GiB asset; needs about 10 GB below TMPDIR
-	PODCASTS_LARGE_TEST=1 go test -count=1 -timeout 30m -run '^TestHugeAsset$$' -v ./internal/build
+test-large: $(HUGO) ## Test files above 4 GiB; needs about 10 GB below TMPDIR
+	PODCASTS_LARGE_TEST=1 go test -count=1 -timeout 30m -run '^TestHuge' -v ./internal/build
 
 example: $(HUGO) ## Build and verify the example sites
 	$(PODCASTS) build --site exampleSite --hugo $(HUGO)

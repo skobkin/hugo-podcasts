@@ -50,7 +50,7 @@ directory, and the inventory and feed copies next to `public`. `make clean`
 removes both `build` directories.
 
 Builds and checks need no network after setup. `make test-large` is not part of
-`make check`. It tests a 5 GiB file and needs about 10 GB below `TMPDIR`.
+`make check`. It tests files above 4 GiB and needs about 10 GB below `TMPDIR`.
 
 ## Use in your site
 
