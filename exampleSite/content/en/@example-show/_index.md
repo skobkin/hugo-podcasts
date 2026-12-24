@@ -54,7 +54,8 @@ podcast:
   trailers:
     - episode: intro
     # Not an episode, so it is in no list of episodes.
-    - title: Coming in season two
+    - id: season-two
+      title: Coming in season two
       date: 2024-04-10T09:00:00+02:00
       season: 2
       audio:

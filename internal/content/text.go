@@ -27,8 +27,11 @@ func CheckText(s string) error {
 
 // isBlank reports whether a text is empty or has only whitespace, control and
 // format characters, such as a zero-width space.
-func isBlank(s string) bool {
-	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsSpace(r) && !unicode.In(r, unicode.Cc, unicode.Cf) })
+func isBlank(s string) bool { return trimBlank(s) == "" }
+
+// trimBlank removes such characters from both ends of a text.
+func trimBlank(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.In(r, unicode.Cc, unicode.Cf) })
 }
 
 // IsWebURL reports whether the identifier is an HTTP(S) address with a host name.

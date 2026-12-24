@@ -1,7 +1,6 @@
 package content
 
 import (
-	"fmt"
 	"net/mail"
 	"regexp"
 	"slices"
@@ -83,6 +82,7 @@ func (r *resolver) readTrailers() {
 	shows := r.result.Catalog.Shows
 	for i := range shows {
 		show := &shows[i]
+		ids := map[string]int{}
 		for n, f := range r.showFields[show.ID].Trailers {
 			owner, field := r.showOwners[show.ID], listField("podcast.trailers", n)
 			r.optionalText(owner, field+".title", f.Title)
@@ -93,7 +93,12 @@ func (r *resolver) readTrailers() {
 			if f.Episode != "" {
 				r.referredTrailer(owner, field, show, f, &t)
 			} else {
-				r.ownTrailer(owner, field, show, n, f, &t)
+				r.ownTrailer(owner, field, show, f, &t)
+				if first, ok := ids[f.ID]; ok && f.ID != "" {
+					r.problems.Add(owner, field+".id", "is already used by %s", listField("podcast.trailers", first))
+				} else {
+					ids[f.ID] = n
+				}
 			}
 			show.Trailers = append(show.Trailers, t)
 		}
@@ -101,21 +106,29 @@ func (r *resolver) readTrailers() {
 }
 
 // referredTrailer takes everything that is not stated from an episode. The audio
-// stays that of the episode, so the inventory has it once.
+// stays that of the episode, so the inventory has it once. No message repeats the
+// reference: it may be an address with a signature, or the name of a draft.
 func (r *resolver) referredTrailer(owner, field string, show *Show, f trailerField, t *Trailer) {
 	if f.Audio != nil || f.Date != "" {
 		r.problems.Add(owner, field, "takes audio and date from the episode; remove them, or remove episode")
+	}
+	if f.ID != "" {
+		r.problems.Add(owner, field+".id", "is only for a trailer with audio of its own; remove it, or remove episode")
+	}
+	if !idPattern.MatchString(f.Episode) {
+		r.problems.Add(owner, field+".episode", "is not the ID of an episode; %s", idRule)
+		return
 	}
 	has := func(e Episode) bool { return e.ID == f.Episode }
 	i := slices.IndexFunc(show.Episodes, has)
 	if i < 0 {
 		for _, other := range r.result.Catalog.Shows {
 			if slices.ContainsFunc(other.Episodes, has) {
-				r.problems.Add(owner, field+".episode", "episode %q belongs to show %q; a trailer can refer only to an episode of its own show", f.Episode, other.ID)
+				r.problems.Add(owner, field+".episode", "is an episode of show %q; a trailer of show %q can refer only to its own episodes", other.ID, show.ID)
 				return
 			}
 		}
-		r.problems.Add(owner, field+".episode", "this build has no episode %q of the show; check the ID and whether the episode is a draft, scheduled or expired", f.Episode)
+		r.problems.Add(owner, field+".episode", "show %q has no such episode in this build; check the ID and whether the episode is a draft, scheduled or expired", show.ID)
 		return
 	}
 	e := &show.Episodes[i]
@@ -128,14 +141,21 @@ func (r *resolver) referredTrailer(owner, field string, show *Show, f trailerFie
 	}
 }
 
-func (r *resolver) ownTrailer(owner, field string, show *Show, n int, f trailerField, t *Trailer) {
+// ownTrailer names the audio after the ID of the trailer, because its position in
+// the list changes when others are added, removed or moved.
+func (r *resolver) ownTrailer(owner, field string, show *Show, f trailerField, t *Trailer) {
+	if f.ID == "" {
+		r.problems.Add(owner, field+".id", "is required, unless the trailer refers to an episode; choose one that no other trailer of the show has, and keep it")
+	} else if !idPattern.MatchString(f.ID) {
+		r.problems.Add(owner, field+".id", "%s", idRule)
+	}
 	if f.Title == "" {
 		r.problems.Add(owner, field+".title", "is required, unless the trailer refers to an episode")
 	}
 	if f.Audio == nil {
 		r.problems.Add(owner, field+".audio", "is required, unless the trailer refers to an episode")
 	}
-	t.Audio = r.asset(owner, field+".audio", "show/"+show.ID, fmt.Sprintf("trailer/%d", n), media.Audio, "", f.Audio)
+	t.Audio = r.asset(owner, field+".audio", "show/"+show.ID, "trailer/"+f.ID, media.Audio, "", f.Audio)
 	date, err := time.Parse(time.RFC3339, f.Date)
 	if err != nil {
 		r.problems.Add(owner, field+".date", "is required and must have a time and a UTC offset, as in 2024-02-01T09:00:00+01:00")
@@ -164,8 +184,7 @@ func (r *resolver) checkIdentifier(owner string, l *licenseFields) {
 	if l.Identifier == "" {
 		return
 	}
-	r.requiredText(owner, "identifier", l.Identifier)
-	if listed, ok := listedLicense(l.Identifier); ok {
+	if listed, ok := r.identifier(owner, "identifier", l.Identifier); ok {
 		l.Identifier = listed
 	} else if l.URL == "" {
 		r.problems.Add(owner, "url", "is required, because the identifier is not one of the listed licenses (%s)", strings.Join(listedLicenses, ", "))
@@ -175,9 +194,17 @@ func (r *resolver) checkIdentifier(owner string, l *licenseFields) {
 	}
 }
 
-func listedLicense(identifier string) (string, bool) {
-	lower := strings.ToLower(identifier)
-	return lower, slices.Contains(listedLicenses, lower)
+// identifier checks the public name of a license or of terms. If it is a listed
+// one, it also returns how the namespace writes it. A name with whitespace around
+// it is an error, but still recognized, so that it cannot pass for a custom one.
+func (r *resolver) identifier(owner, field, value string) (listed string, ok bool) {
+	r.requiredText(owner, field, value)
+	name := trimBlank(value)
+	if name != "" && name != value {
+		r.problems.Add(owner, field, "starts or ends with whitespace or an invisible character; remove it")
+	}
+	name = strings.ToLower(name)
+	return name, slices.Contains(listedLicenses, name)
 }
 
 // declaration returns what a feed may say about a license. A feed cannot express
@@ -188,8 +215,7 @@ func (r *resolver) declaration(owner, field string, choice *LicenseChoice, l *li
 		if isBlank(choice.Exceptions) {
 			r.problems.Add(owner, field+".terms", "is only for a license with exceptions; without them, set identifier and url of the license in data/podcasts/licenses")
 		}
-		r.requiredText(owner, field+".terms.identifier", t.Identifier)
-		if _, ok := listedLicense(t.Identifier); ok {
+		if _, ok := r.identifier(owner, field+".terms.identifier", t.Identifier); ok {
 			r.problems.Add(owner, field+".terms.identifier", "is the name of a public license, which does not state your exceptions; choose a name of your own")
 		}
 		r.checkSecureURL(owner, field+".terms.url", t.URL)

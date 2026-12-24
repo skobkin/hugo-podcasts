@@ -41,9 +41,15 @@ The reference comes from stable IDs, never from paths or slugs:
 episode/<show>/<episode>/audio | artwork | banner | chapters
 episode/<show>/<episode>/transcript/<language>.<format>
 show/<show>/artwork | banner
+show/<show>/trailer/<trailer>
 person/<person>/avatar
 shared/<ref>
 ```
+
+`<trailer>` is the `id` of a [trailer](podcasting2.md#trailers) with audio of its
+own, not its position. Other trailers can be added, removed or moved without any
+effect on the reference. A trailer that refers to an episode uses the audio
+reference of that episode.
 
 Example, with site base `https://site.example.org/radio/`, S3 public base
 `https://media.example.org/` and prefix `shows/`:

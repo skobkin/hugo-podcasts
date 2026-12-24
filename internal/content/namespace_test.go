@@ -266,15 +266,15 @@ func TestTrailerReference(t *testing.T) {
 
 func TestOwnTrailer(t *testing.T) {
 	t.Parallel()
-	s := one(t, `"trailers": [{"title": "Teaser", "audio": "audio/teaser.mp3", "date": "`+trailerDate+`", "season": 4}]`, "")
+	s := one(t, `"trailers": [{"id": "soon", "title": "Teaser", "audio": "audio/teaser.mp3", "date": "`+trailerDate+`", "season": 4}]`, "")
 	r := s.resolve()
 	got := r.Catalog.Shows[0].Trailers
-	if len(got) != 1 || got[0].Title != "Teaser" || got[0].Audio != "show/s/trailer/0" ||
+	if len(got) != 1 || got[0].Title != "Teaser" || got[0].Audio != "show/s/trailer/soon" ||
 		got[0].Season == nil || *got[0].Season != 4 || !got[0].PublishedAt.Equal(date(trailerDate)) {
 		t.Fatalf("trailers = %+v", got)
 	}
 	if !slices.ContainsFunc(r.Assets, func(u content.AssetUse) bool {
-		return u.Ref == "show/s/trailer/0" && u.Kind == media.Audio && u.Asset.Source == "audio/teaser.mp3"
+		return u.Ref == "show/s/trailer/soon" && u.Kind == media.Audio && u.Asset.Source == "audio/teaser.mp3"
 	}) {
 		t.Errorf("assets = %+v", r.Assets)
 	}
@@ -285,7 +285,7 @@ func TestTrailerOfAnotherShow(t *testing.T) {
 	s := one(t, `"trailers": [{"episode": "b"}]`, "")
 	s.show("/t", "en", `{"id": "t", "author": "Example"}`)
 	s.episode("/t/b", "en", ep("b", ""))
-	s.fails("en/s.md", "podcast.trailers[0].episode", `episode "b" belongs to show "t"`)
+	s.fails("en/s.md", "podcast.trailers[0].episode", `an episode of show "t"`, `trailer of show "s"`)
 
 	// Both shows have an episode "a".
 	s = one(t, `"trailers": [{"episode": "a"}]`, "")
@@ -301,8 +301,75 @@ func TestTrailerOfAnotherShow(t *testing.T) {
 // A draft is not in the source document, so it looks like any unknown ID.
 func TestTrailerOfAMissingEpisode(t *testing.T) {
 	t.Parallel()
-	one(t, `"trailers": [{"episode": "draft"}]`, "").
-		fails("en/s.md", "podcast.trailers[0].episode", `no episode "draft"`, "draft, scheduled or expired")
+	one(t, `"trailers": [{"episode": "a"}, {"episode": "secret-guest"}]`, "").
+		failsWithout("secret-guest", "en/s.md", "podcast.trailers[1].episode", `show "s" has no such episode`, "draft, scheduled or expired")
+}
+
+func TestMalformedTrailerReference(t *testing.T) {
+	t.Parallel()
+	one(t, `"trailers": [{"episode": "private/a.mp3"}]`, "").
+		failsWithout("private", "en/s.md", "podcast.trailers[0].episode", "is not the ID of an episode")
+}
+
+func TestTrailerReferencesAreNotRepeated(t *testing.T) {
+	t.Parallel()
+	const own = `"title": "T", "date": "` + trailerDate + `", `
+	for name, tc := range map[string]struct{ trailer, field string }{
+		"signed address":    {`"episode": "https://media.example.org/hunter2.mp3?X-Amz-Signature=hunter2"`, "episode"},
+		"path":              {`"episode": "private/hunter2.mp3"`, "episode"},
+		"spaces":            {`"episode": " hunter2 "`, "episode"},
+		"control character": {`"episode": "hunter2\u000b"`, "episode"},
+		"missing":           {`"episode": "hunter2"`, "episode"},
+		"trailer ID":        {own + `"audio": "t.mp3", "id": "https://media.example.org/hunter2"`, "id"},
+		"shared asset":      {own + `"id": "x", "audio": {"ref": "https://media.example.org/hunter2"}`, "audio.ref"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := one(t, `"trailers": [{"episode": "a"}, {`+tc.trailer+`}]`, "")
+			s.failsWithout("hunter2", "en/s.md", "podcast.trailers[1]."+tc.field)
+		})
+	}
+}
+
+// The reference of a trailer's audio stays with the trailer, wherever it is in
+// the list, and also in the list of users of a shared file.
+func TestTrailerIdentity(t *testing.T) {
+	t.Parallel()
+	trailer := func(id, audio string) string {
+		return `{"id": "` + id + `", "title": "T", "date": "` + trailerDate + `", "audio": ` + audio + `}`
+	}
+	one1, two, shared := trailer("one", `"1.mp3"`), trailer("two", `"2.mp3"`), trailer("three", `{"ref": "jingle"}`)
+	const episode = `{"episode": "a"}`
+	want := map[string]string{ // user to reference and source
+		"show/s/trailer/one":   "show/s/trailer/one 1.mp3",
+		"show/s/trailer/two":   "show/s/trailer/two 2.mp3",
+		"show/s/trailer/three": "shared/jingle 3.mp3",
+	}
+	for name, list := range map[string][]string{
+		"as written": {one1, two, shared},
+		"inserted":   {trailer("new", `"0.mp3"`), episode, one1, two, shared},
+		"removed":    {two, shared},
+		"reordered":  {shared, two, one1, episode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := one(t, `"trailers": [`+strings.Join(list, ", ")+`]`, "")
+			s.Data.Assets = map[string]json.RawMessage{"jingle": json.RawMessage(`{"source": "3.mp3"}`)}
+			seen := 0
+			for _, u := range s.resolve().Assets {
+				if w, ok := want[u.UsedBy]; ok {
+					seen++
+					if got := u.Ref + " " + u.Asset.Source; got != w {
+						t.Errorf("%s uses %q, want %q", u.UsedBy, got, w)
+					}
+				}
+			}
+			known := len(slices.DeleteFunc(slices.Clone(list), func(v string) bool {
+				return v == episode || strings.Contains(v, `"new"`)
+			}))
+			if seen != known {
+				t.Errorf("found %d trailers, want %d", seen, known)
+			}
+		})
+	}
 }
 
 func TestTrailerTitleInPrimaryLanguage(t *testing.T) {
@@ -318,10 +385,14 @@ func TestTrailerTitleInPrimaryLanguage(t *testing.T) {
 
 func TestTrailerErrors(t *testing.T) {
 	t.Parallel()
-	const own = `"title": "T", "audio": "t.mp3", "date": "` + trailerDate + `"`
+	const own = `"id": "x", "title": "T", "audio": "t.mp3", "date": "` + trailerDate + `"`
 	for name, tc := range map[string]struct{ trailer, field string }{
 		"reference with audio": {`"episode": "a", "audio": "t.mp3"`, "podcast.trailers[0]"},
 		"reference with date":  {`"episode": "a", "date": "` + trailerDate + `"`, "podcast.trailers[0]"},
+		"reference with ID":    {`"episode": "a", "id": "x"`, "podcast.trailers[0].id"},
+		"no ID":                {`"title": "T", "audio": "t.mp3", "date": "` + trailerDate + `"`, "podcast.trailers[0].id"},
+		"invalid ID":           {`"id": "Not valid", "title": "T", "audio": "t.mp3", "date": "` + trailerDate + `"`, "podcast.trailers[0].id"},
+		"repeated ID":          {own + `}, {` + own, "podcast.trailers[1].id"},
 		"no title":             {`"audio": "t.mp3", "date": "` + trailerDate + `"`, "podcast.trailers[0].title"},
 		"blank title":          {`"episode": "a", "title": " "`, "podcast.trailers[0].title"},
 		"no audio":             {`"title": "T", "date": "` + trailerDate + `"`, "podcast.trailers[0].audio"},
@@ -409,6 +480,30 @@ func TestLicenseErrors(t *testing.T) {
 	}
 }
 
+// Whitespace around an identifier is an error, and does not turn a listed license
+// into a custom one.
+func TestLicenseIdentifierWhitespace(t *testing.T) {
+	t.Parallel()
+	for _, space := range []string{" ", "\t", "\n", "\u00a0", "\u200b"} {
+		for _, id := range []string{"CC-BY-4.0", "Own-Terms"} {
+			for _, v := range []string{space + id, id + space, space + id + space} {
+				_, err := content.Resolve(&licensed(t, `"identifier": `+quote(v), `{"id": "x"}`).Source, false)
+				if err == nil || !strings.Contains(err.Error(), "identifier: starts or ends with whitespace") {
+					t.Errorf("license %q: %v", v, err)
+				} else if got := strings.Contains(err.Error(), "url: is required"); got != (id == "Own-Terms") {
+					t.Errorf("license %q is not classified as without whitespace:\n%v", v, err)
+				}
+				_, err = content.Resolve(&licensed(t, "", `{"id": "x", "exceptions": "M", "terms": {"url": "https://example.org/t", "identifier": `+quote(v)+`}}`).Source, false)
+				if err == nil || !strings.Contains(err.Error(), "podcast.license.terms.identifier: starts or ends with whitespace") {
+					t.Errorf("terms %q: %v", v, err)
+				} else if got := strings.Contains(err.Error(), "public license"); got != (id == "CC-BY-4.0") {
+					t.Errorf("terms %q are not classified as without whitespace:\n%v", v, err)
+				}
+			}
+		}
+	}
+}
+
 func TestLicenseOptOut(t *testing.T) {
 	t.Parallel()
 	s := licensed(t, `"identifier": "arr"`, `{"id": "x"}`)
@@ -473,6 +568,18 @@ func TestDiscussionProtocol(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			discussion(tc.fields).fails("en/s/episodes/a.md", tc.field)
 		})
+	}
+}
+
+// Only feeds treat a missing group as "cast". Pages get what the author wrote.
+func TestCreditsKeepTheWrittenGroup(t *testing.T) {
+	t.Parallel()
+	s := one(t, "", `"credits": [{"person": "ada", "roles": ["Host"]}, {"person": "ada", "group": "Cast", "roles": ["Host", "host"]}]`)
+	want := []content.Credit{
+		{Person: "ada", Role: "Host"}, {Person: "ada", Group: "Cast", Role: "Host"}, {Person: "ada", Group: "Cast", Role: "host"},
+	}
+	if got := firstEpisode(s).Credits; !slices.Equal(got, want) {
+		t.Errorf("credits = %+v, want %+v", got, want)
 	}
 }
 

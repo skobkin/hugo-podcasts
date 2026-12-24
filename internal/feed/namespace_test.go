@@ -170,8 +170,12 @@ func TestPersonsAndNames(t *testing.T) {
 	}
 	credits := []content.Credit{
 		{Person: "ada2", Role: "Host"}, {Person: "ada", Role: "Host"}, {Person: "ada", Role: "Guest"},
-		// The same to a reader of the feed, except for the first one.
+		// The same to a reader of the feed, who assumes the group "cast".
 		{Person: "ada", Role: "Host", Group: "Cast"}, {Person: "ada", Role: "host", Group: "cast"}, {Person: "ada", Role: "host"},
+		// The explicit group is first.
+		{Person: "ada", Role: "Narrator", Group: "CAST"}, {Person: "ada", Role: "narrator"},
+		// Another group.
+		{Person: "ada", Role: "Host", Group: "Writing"}, {Person: "ada", Role: "Host", Group: "writing"},
 	}
 	show := &in.Catalog.Shows[0]
 	show.Credits, show.Episodes[0].Credits = credits, credits
@@ -184,13 +188,15 @@ func TestPersonsAndNames(t *testing.T) {
 		`podcast:person role="Host": "Ada"`,
 		`podcast:person role="Host": "Ada E."`,
 		`podcast:person role="Guest": "Ada E."`,
-		`podcast:person role="Host" group="Cast": "Ada E."`,
+		`podcast:person role="Narrator" group="CAST": "Ada E."`,
+		`podcast:person role="Host" group="Writing": "Ada E."`,
 	})
 	equalLines(t, podcastLines(channel.one(t, "item"), ""), []string{
 		`podcast:person role="Host": "Ada"`,
 		`podcast:person role="Host": "Ада"`,
 		`podcast:person role="Guest": "Ада"`,
-		`podcast:person role="Host" group="Cast": "Ада"`,
+		`podcast:person role="Narrator" group="CAST": "Ада"`,
+		`podcast:person role="Host" group="Writing": "Ада"`,
 	})
 }
 

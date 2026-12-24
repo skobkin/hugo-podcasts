@@ -123,7 +123,7 @@ required, and without them the feed does not have the tag.
 | `txt` | list of `value` and optional `purpose` | [Text records](podcasting2.md#funding-and-text-records), such as verification codes. |
 | `funding` | list of `url` and `text` | [Funding links](podcasting2.md#funding-and-text-records). |
 | `seasons` | list of `number` and `name` | [Names of seasons](podcasting2.md#numbers). |
-| `trailers` | list of `episode`, or `title`, `date`, `audio`; and `season` | [Trailers](podcasting2.md#trailers) of the show or a season. |
+| `trailers` | list of `episode`, or `id`, `title`, `date`, `audio`; and `season` | [Trailers](podcasting2.md#trailers) of the show or a season. |
 
 ## Episode (`podcast` in an episode page)
 
@@ -206,7 +206,7 @@ Each pair of language and format may appear once.
 | (key) | yes | ID used in license choices. |
 | `name` | yes | License name. |
 | `url` | no | License text. |
-| `identifier` | no | Public name in [feeds](podcasting2.md#licenses), such as `cc-by-4.0`. Without it, the license is on pages only. |
+| `identifier` | no | Public name in [feeds](podcasting2.md#licenses), such as `cc-by-4.0`. No whitespace around it. Without it, the license is on pages only. |
 
 A **license choice** (in site settings, show or episode):
 
@@ -256,6 +256,7 @@ module does not compare the names with a list; see
 | show `guid` | Public show identifier | the site |
 | episode `id` | Internal reference to an episode | its show |
 | episode `guid` | How podcast apps recognize an item | its show |
+| trailer `id` | Internal reference to a [trailer](podcasting2.md#trailers) with audio of its own | the trailers of its show |
 | page URL | Web address; may change | the whole output |
 
 IDs and GUIDs are never derived from file names, titles or URLs. Quote GUIDs:

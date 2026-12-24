@@ -701,6 +701,9 @@ func (r *resolver) asset(owner, field, user, role string, kind media.Kind, forma
 	if a.Ref != "" {
 		shared, ok := r.shared[a.Ref]
 		switch {
+		case !idPattern.MatchString(a.Ref): // perhaps an address, so do not repeat it
+			r.problems.Add(owner, field+".ref", "is not the ID of an asset in data/podcasts/assets; %s", idRule)
+			return ""
 		case !ok:
 			r.problems.Add(owner, field+".ref", "there is no asset %q in data/podcasts/assets", a.Ref)
 			return ""

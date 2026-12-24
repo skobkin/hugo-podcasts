@@ -198,6 +198,7 @@ func TestManyCreditsAndTrailers(t *testing.T) {
 	s.episodePage("content/en/many/main.md", "main", "2024-03-01T00:00:00Z", `  credits:
     - {person: ann, group: cast, roles: [host, Executive Producer]}
     - {person: sam-a, group: cast, roles: [guest]}
+    - {person: sam-a, roles: [Guest]} # the same, because cast is the default
     - {person: sam-b, group: cast, roles: [guest]}
     - {person: bo, group: Audio Post-Production, roles: [Audio Editor, Sound Designer]}
     - {person: cy, group: Creative Direction, roles: [Director]}
@@ -284,6 +285,47 @@ func TestNamespaceTranslations(t *testing.T) {
 	equal(t, "Russian show", publishedPodcast(t, public, "ru/solo/feed.xml").channel, russian)
 }
 
+// TestTrailerListEdits checks that the inventory keeps the identity of a trailer's
+// audio when the list around it changes.
+func TestTrailerListEdits(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	const show = "content/en/teasers/_index.md"
+	for _, id := range []string{"one", "two", "three"} {
+		s.write("media/t/"+id+".mp3", "synthetic "+id)
+	}
+	build := func(ids ...string) (inventory map[string]string, trailers []string) {
+		t.Helper()
+		list := ""
+		for _, id := range ids {
+			list += "    - {id: " + id + ", title: " + id + ", date: 2024-04-10T09:00:00+02:00, audio: t/" + id + ".mp3}\n"
+		}
+		s.page(show, "title: Teasers\ntype: podcast-show\npodcast:\n  id: teasers\n  trailers:\n"+strings.TrimSuffix(list, "\n"))
+		trailers = named(publishedPodcast(t, s.build(), "teasers/feed.xml").channel, "trailer")
+		inventory = map[string]string{}
+		for _, a := range s.inventory("production") {
+			if strings.HasPrefix(a.Ref, "show/teasers/") {
+				inventory[a.Ref] = a.Source + " " + strings.Join(a.UsedBy, ",")
+			}
+		}
+		return inventory, trailers
+	}
+	asset := func(id string) string { return "t/" + id + ".mp3 show/teasers/trailer/" + id }
+	for _, ids := range [][]string{{"one", "two"}, {"three", "one", "two"}, {"two", "one", "three"}, {"two"}} {
+		want := map[string]string{}
+		for _, id := range ids {
+			want["show/teasers/trailer/"+id] = asset(id)
+		}
+		inventory, trailers := build(ids...)
+		equal(t, strings.Join(ids, ", "), inventory, want)
+		for i, id := range ids { // the feed has the written order
+			if len(trailers) != len(ids) || !strings.Contains(trailers[i], "/t/"+id+".mp3") {
+				t.Errorf("trailers of %q: %q", ids, trailers)
+			}
+		}
+	}
+}
+
 // TestFrontMatterForms covers values that YAML and TOML do not keep as strings.
 func TestFrontMatterForms(t *testing.T) {
 	t.Parallel()
@@ -303,7 +345,7 @@ func TestFrontMatterForms(t *testing.T) {
 	}
 	s.write("media/t/yaml.mp3", "synthetic yaml")
 	s.write("media/t/toml.mp3", "synthetic toml")
-	show("yaml-date", "  trailers:\n    - {title: Soon, date: 2024-04-10T09:00:00+02:00, audio: t/yaml.mp3}")
+	show("yaml-date", "  trailers:\n    - {id: soon, title: Soon, date: 2024-04-10T09:00:00+02:00, audio: t/yaml.mp3}")
 	const tomlShow = "content/en/toml-date/_index.md"
 	s.write(tomlShow, `+++
 title = "TOML"
@@ -312,6 +354,7 @@ type = "podcast-show"
 id = "toml-date"
 locked = false
 [[podcast.trailers]]
+id = "soon"
 title = "Soon"
 date = 2024-04-10T09:00:00-03:30
 audio = "t/toml.mp3"
@@ -621,6 +664,22 @@ func TestInvalidNamespaceValues(t *testing.T) {
 			pilotFile, "rootURI: https://social.example.net/@exampleshow/1\n    url: https://social.example.net/web",
 			"url: https://social.example.net/hunter2",
 			[]string{"@example-show/episodes/getting-started.md", "podcast.discussion.rootURI"},
+		},
+		"signed address as an episode": {
+			index, "    - episode: intro\n", "    - episode: https://media.example.org/a.mp3?X-Amz-Signature=hunter2\n",
+			[]string{owner, "podcast.trailers[0].episode"},
+		},
+		"episode that does not exist": {
+			index, "    - episode: intro\n", "    - episode: hunter2\n",
+			[]string{owner, "podcast.trailers[0].episode", `show "example-show"`},
+		},
+		"listed license with spaces as terms": {
+			pilotFile, "identifier: example-show-terms-1", `identifier: " CC-BY-4.0 "`,
+			[]string{"@example-show/episodes/getting-started.md", "podcast.license.terms.identifier", "public license"},
+		},
+		"listed license with spaces": {
+			"data/podcasts/licenses.yaml", "identifier: cc-by-4.0", `identifier: " CC-BY-4.0 "`,
+			[]string{"data/podcasts/licenses", "identifier", "whitespace"},
 		},
 		// Found when the feed is written, so the owner is the show, not a file.
 		"duplicate trailer": {

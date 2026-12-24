@@ -171,9 +171,13 @@ verification code when the service no longer needs it.
 
 The feed has one `podcast:person` for each [credit](authoring.md#credit), that is
 for each combination of person, role and group, in the written order. So a person
-with three roles appears three times. Roles or groups that differ only in letter
-case are the same. Two person IDs with the same name stay two
+with three roles appears three times. Two person IDs with the same name stay two
 people.
+
+Credits of one person that mean the same to an app appear once, as first written:
+letter case makes no difference in roles and groups, and a credit without a group
+is the same as one with the group `cast`. This applies to the feed only, not to
+pages.
 
 | Part | Source |
 |---|---|
@@ -234,7 +238,8 @@ trailers:
   # The audio of an episode of this show.
   - episode: intro
   # Audio that is not an episode.
-  - title: Coming in season two
+  - id: season-two
+    title: Coming in season two
     date: 2024-04-10T09:00:00+02:00
     season: 2
     audio: my-show/teaser.mp3
@@ -242,6 +247,7 @@ trailers:
 
 | Field | With `episode` | Without |
 |---|---|---|
+| `id` | not allowed | required, unique among the trailers of the show |
 | `title` | that of the episode, unless stated | required |
 | `date` | that of the episode | required, with a UTC offset |
 | `season` | that of the episode, unless stated | optional |
@@ -257,6 +263,8 @@ Address, size and type come from the inventory, as for an
   reference to a draft, a scheduled or an expired episode is an error in
   production, so nothing is published through it. The build therefore also fails
   as soon as a referenced episode has expired.
+- The `id` names the audio in the [inventory](assets.md#the-five-values). Keep it
+  when you change the order, the title or the file. It never reaches the feed.
 - To use one file for an episode and a trailer, refer to the episode.
 - The same audio may appear for several seasons, but not twice for the same one.
 - A trailer with audio of its own is public with the next build, whatever its
@@ -287,6 +295,7 @@ internal-note:
 - Any other identifier is a custom license. It is written as it is and needs the
   `url` of its public text. This includes other Creative Commons licenses, such
   as `cc-by-sa-4.0`.
+- Whitespace around an identifier is an error, also in [`terms`](#exceptions).
 
 ### Which episodes are covered
 
@@ -304,8 +313,8 @@ publish an episode. An independent trailer has no license tag of its own.
 
 The tag cannot say that a part is not covered. If a license choice has
 `exceptions`, the feed therefore does not declare the license. If the license has
-an `identifier`, the build prints a warning about that. To declare something, publish a text that states the exceptions,
-and name it in `terms`:
+an `identifier`, the build prints a warning about that. To declare something,
+publish a text that states the exceptions, and name it in `terms`:
 
 ```yaml
 license:
@@ -316,7 +325,8 @@ license:
     url: https://podcast.example.org/terms/show-1.html
 ```
 
-The feed then has this identifier and address instead of `cc-by-4.0`. The build
+The feed then has this identifier and address instead of `cc-by-4.0`. The
+identifier must not be one of the listed licenses. The build
 cannot check what the text says.
 
 Pages always show the license with its attribution and exceptions. The tag has no

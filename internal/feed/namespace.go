@@ -1,6 +1,7 @@
 package feed
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -40,13 +41,13 @@ func (b *builder) describeItem(e *content.Episode, out *item) {
 }
 
 // persons writes one element for each combination of person, group and role, in
-// the written order. Letter case makes no difference in the last two, so the first
-// spelling stands for all.
+// the written order. Letter case makes no difference in the last two, and no group
+// means the group "cast". The first form stands for all that mean the same.
 func (b *builder) persons(credits []content.Credit, language string) []person {
 	var out []person
 	for i, c := range credits {
 		if slices.ContainsFunc(credits[:i], func(d content.Credit) bool {
-			return d.Person == c.Person && strings.EqualFold(d.Group, c.Group) && strings.EqualFold(d.Role, c.Role)
+			return d.Person == c.Person && strings.EqualFold(groupOf(d), groupOf(c)) && strings.EqualFold(d.Role, c.Role)
 		}) {
 			continue
 		}
@@ -60,6 +61,9 @@ func (b *builder) persons(credits []content.Credit, language string) []person {
 	}
 	return out
 }
+
+// groupOf returns the group that a reader of the feed assumes for a credit.
+func groupOf(c content.Credit) string { return cmp.Or(c.Group, "cast") }
 
 // secure returns an optional address, or "" if the namespace does not allow it.
 // The development server has no HTTPS, and its feeds are not published.

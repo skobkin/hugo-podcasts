@@ -175,8 +175,9 @@ type seasonField struct {
 	Name   string `json:"name"`
 }
 
-// trailerField has either audio of its own or the ID of an episode.
+// trailerField has either an ID and audio of its own or the ID of an episode.
 type trailerField struct {
+	ID      string      `json:"id"`
 	Title   string      `json:"title"`
 	Episode string      `json:"episode"`
 	Audio   *AssetField `json:"audio"`
