@@ -112,6 +112,12 @@ func CheckLink(raw string) error {
 	return nil
 }
 
+// IsHTTPS reports whether an absolute URL uses HTTPS.
+func IsHTTPS(raw string) bool {
+	scheme, _, _ := strings.Cut(raw, ":")
+	return strings.EqualFold(scheme, "https")
+}
+
 var signingParameters = map[string]bool{
 	"x-amz-signature":      true,
 	"x-amz-credential":     true,

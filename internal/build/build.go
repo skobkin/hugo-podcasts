@@ -165,9 +165,7 @@ func (o *Options) prepare(dir string) error {
 	if err != nil {
 		return err
 	}
-	for _, w := range result.Warnings {
-		fmt.Fprintln(o.Log, "warning:", w)
-	}
+	o.warn(result.Warnings)
 
 	inv, assetClaims, err := o.inventory(result)
 	if err != nil {
@@ -196,6 +194,12 @@ func (o *Options) prepare(dir string) error {
 	}
 	_, err = writeJSON(filepath.Join(dir, manifestFile), m)
 	return err
+}
+
+func (o *Options) warn(warnings content.Problems) {
+	for _, w := range warnings {
+		fmt.Fprintln(o.Log, "warning:", w)
+	}
 }
 
 func (o *Options) inventory(result *content.Result) (*inventory.Inventory, []routes.Claim, error) {

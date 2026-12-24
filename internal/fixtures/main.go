@@ -64,6 +64,7 @@ var exampleSpec = spec{
 		"example-show/Part 1+2.mp3": "Synthetic parts one and two",
 		"example-show/outtakes.mp3": "Synthetic outtakes",
 		"example-show/trailer.mp3":  "Synthetic trailer",
+		"example-show/teaser.mp3":   "Synthetic teaser",
 		"field-notes/dawn.mp3":      "Synthetic dawn notes",
 		"field-notes/dusk.mp3":      "Synthetic dusk notes",
 		"private/unreleased.mp3":    "Synthetic unreleased draft",

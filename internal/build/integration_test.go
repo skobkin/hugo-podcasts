@@ -615,6 +615,7 @@ func TestModes(t *testing.T) {
 			for _, e := range []string{"getting-started", "part-one-and-two", "outtakes", "trailer"} {
 				s.replace("content/en/@example-show/episodes/"+e+".md", "mode: s3", "mode: local")
 			}
+			s.replace("content/en/@example-show/_index.md", "mode: s3", "mode: local")
 		}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -689,8 +690,14 @@ func checkRenderedAssets(t *testing.T, public string, assets map[string]inventor
 			}
 		}
 	}
+	feed := readFile(t, filepath.Join(public, exampleFeed))
 	for ref, a := range assets {
-		if !rendered[ref] && a.Kind == "audio" {
+		if strings.HasPrefix(ref, "show/example-show/trailer/") {
+			// A trailer that is not an episode is in the feed only.
+			if rendered[ref] || !strings.Contains(feed, `<podcast:trailer url="`+a.EffectiveURL+`"`) {
+				t.Errorf("%s is on a page or not in the feed", ref)
+			}
+		} else if !rendered[ref] && a.Kind == "audio" {
 			t.Errorf("%s is not linked from any page", ref)
 		}
 	}

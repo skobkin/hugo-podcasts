@@ -35,5 +35,30 @@ podcast:
   inlineChapters: auto
   # Announced in the feed. Nothing is sent to it.
   hubs: ["https://hub.example.org/"]
+  # The rest is for the Podcasting 2.0 tags of the feed. All of it is optional
+  # and public.
+  medium: podcast
+  locked:
+    value: "yes"
+    owner: feeds@example.org
+  updateFrequency: Sporadically
+  txt:
+    - purpose: verify
+      value: "0012345"
+  funding:
+    - url: https://support.example.com/example-show
+      text: Support the show
+  seasons:
+    - number: 1
+      name: Beginnings
+  trailers:
+    - episode: intro
+    # Not an episode, so it is in no list of episodes.
+    - title: Coming in season two
+      date: 2024-04-10T09:00:00+02:00
+      season: 2
+      audio:
+        source: example-show/teaser.mp3
+        mode: s3
 ---
 A show that does not exist, used to demonstrate the content model.

@@ -29,6 +29,7 @@ var prefixes = map[string]string{
 	"http://www.w3.org/2005/Atom": "atom:",
 	"http://purl.org/rss/1.0/modules/content/":   "content:",
 	"http://www.itunes.com/dtds/podcast-1.0.dtd": "itunes:",
+	"https://podcastindex.org/namespace/1.0":     "podcast:",
 }
 
 func (n node) name() string {
@@ -157,7 +158,7 @@ func addEpisode(in *Input, id, address string) {
 
 func build(t *testing.T, in Input) []byte {
 	t.Helper()
-	feeds, err := Build(in)
+	feeds, _, err := Build(in)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -213,7 +214,7 @@ func TestFullChannel(t *testing.T) {
 				declared[a.Name.Local] = a.Value
 			}
 		}
-		if want := "map[atom:http://www.w3.org/2005/Atom content:http://purl.org/rss/1.0/modules/content/ itunes:http://www.itunes.com/dtds/podcast-1.0.dtd]"; fmt.Sprint(declared) != want {
+		if want := "map[atom:http://www.w3.org/2005/Atom content:http://purl.org/rss/1.0/modules/content/ itunes:http://www.itunes.com/dtds/podcast-1.0.dtd podcast:https://podcastindex.org/namespace/1.0]"; fmt.Sprint(declared) != want {
 			t.Errorf("namespaces = %v, want %s", declared, want)
 		}
 		equalLines(t, channel.outline(""), []string{
@@ -604,7 +605,7 @@ func TestBuildErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			in := minimal()
 			tc.change(&in)
-			feeds, err := Build(in)
+			feeds, _, err := Build(in)
 			if err == nil || feeds != nil {
 				t.Fatalf("Build = %d feeds, %v; want only an error", len(feeds), err)
 			}
@@ -624,7 +625,7 @@ func TestSameAudioInTwoShows(t *testing.T) {
 	other := in.Catalog.Shows[0]
 	other.ID = "t"
 	in.Catalog.Shows = append(in.Catalog.Shows, other)
-	feeds, err := Build(in)
+	feeds, _, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
 	}

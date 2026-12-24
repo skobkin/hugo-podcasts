@@ -1,6 +1,10 @@
 package content
 
-import "time"
+import (
+	"cmp"
+	"strings"
+	"time"
+)
 
 // CatalogSchema and CatalogVersion identify the format of the catalog file.
 const (
@@ -64,7 +68,13 @@ type Show struct {
 	Social          []Link          `json:"social,omitempty"`
 	Feed            Feed            `json:"feed"`
 	InlineChapters  string          `json:"inlineChapters"`
-	Episodes        []Episode       `json:"episodes"` // newest first
+	Medium          string          `json:"medium,omitempty"` // absent if not stated
+	Locked          *Locked         `json:"locked,omitempty"` // likewise
+	UpdateFrequency string          `json:"updateFrequency,omitempty"`
+	Txt             []Txt           `json:"txt,omitempty"`
+	Funding         []Funding       `json:"funding,omitempty"`
+	Trailers        []Trailer       `json:"trailers,omitempty"` // in the written order
+	Episodes        []Episode       `json:"episodes"`           // newest first
 }
 
 // Episode is one logical episode, regardless of its number of translations.
@@ -76,10 +86,12 @@ type Episode struct {
 	PublishedAt       time.Time       `json:"publishedAt"`
 	EpisodeType       string          `json:"episodeType"`
 	Season            *int            `json:"season,omitempty"`
+	SeasonName        string          `json:"seasonName,omitempty"` // from the seasons of the show
 	Episode           *int            `json:"episode,omitempty"`
-	Duration          *int            `json:"duration,omitempty"` // seconds
-	Explicit          *bool           `json:"explicit"`           // null if not stated
-	EffectiveExplicit *bool           `json:"effectiveExplicit"`  // falls back to the show
+	EpisodeDisplay    string          `json:"episodeDisplay,omitempty"` // text to show instead of the number
+	Duration          *int            `json:"duration,omitempty"`       // seconds
+	Explicit          *bool           `json:"explicit"`                 // null if not stated
+	EffectiveExplicit *bool           `json:"effectiveExplicit"`        // falls back to the show
 	SpokenLanguages   []string        `json:"spokenLanguages"`
 	Audio             string          `json:"audio"`
 	Artwork           string          `json:"artwork,omitempty"`
@@ -91,6 +103,8 @@ type Episode struct {
 	License           *License        `json:"license,omitempty"`
 	Platforms         []Link          `json:"platforms,omitempty"`
 	Discussion        *Discussion     `json:"discussion,omitempty"`
+	Txt               []Txt           `json:"txt,omitempty"`
+	Funding           []Funding       `json:"funding,omitempty"`
 }
 
 // GUID is a public item identifier, kept exactly as written.
@@ -103,6 +117,35 @@ type GUID struct {
 type Owner struct {
 	Name  string `json:"name"`
 	Email string `json:"email,omitempty"`
+}
+
+// Locked says whether other hosting platforms may import the feed.
+type Locked struct {
+	Value string `json:"value"`           // "yes" or "no"
+	Owner string `json:"owner,omitempty"` // public email address, only as stated
+}
+
+// Txt is a free-form record for a service, such as a verification code. The value
+// is kept exactly as written.
+type Txt struct {
+	Purpose string `json:"purpose,omitempty"`
+	Value   string `json:"value"`
+}
+
+// Funding is a donation or membership link with its text.
+type Funding struct {
+	URL  string `json:"url"`
+	Text string `json:"text"`
+}
+
+// Trailer is a trailer of the show or of a season. It is not an episode, but its
+// audio may be that of one.
+type Trailer struct {
+	Title       string    `json:"title"`
+	Audio       string    `json:"audio"`
+	PublishedAt time.Time `json:"publishedAt"`
+	Season      *int      `json:"season,omitempty"`
+	Episode     string    `json:"episode,omitempty"` // the episode it was taken from
 }
 
 // Category is a feed category with optional subcategories.
@@ -118,6 +161,11 @@ type Person struct {
 	URL    string            `json:"url,omitempty"`
 	Avatar string            `json:"avatar,omitempty"`
 	Social []Link            `json:"social,omitempty"`
+}
+
+// NameIn returns the name in a Hugo language, or the default name.
+func (p Person) NameIn(language string) string {
+	return cmp.Or(p.Names[strings.ToLower(language)], p.Name)
 }
 
 // Credit is one role of one person.
@@ -162,6 +210,15 @@ type License struct {
 	Exceptions  string `json:"exceptions,omitempty"`
 	// Language is that of the page or site which states the two texts above.
 	Language string `json:"language,omitempty"`
+	// Declaration is the machine-readable form for feeds. It is absent if the
+	// license has none, or if it would also cover the exceptions.
+	Declaration *LicenseTerms `json:"declaration,omitempty"`
+}
+
+// LicenseTerms name a license in public, unlike the ID in the site data.
+type LicenseTerms struct {
+	Identifier string `json:"identifier"`
+	URL        string `json:"url,omitempty"`
 }
 
 // Link is a profile or a listening platform.
@@ -176,6 +233,8 @@ type Link struct {
 type Discussion struct {
 	RootURI string `json:"rootURI,omitempty"`
 	URL     string `json:"url,omitempty"`
+	// Protocol is stated only if RootURI is a post that apps can read with it.
+	Protocol string `json:"protocol,omitempty"`
 }
 
 // Transcript is a reference to a transcript file.

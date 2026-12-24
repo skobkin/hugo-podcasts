@@ -52,28 +52,44 @@ type Input struct {
 }
 
 // prologue is how every feed starts.
-const prologue = xml.Header + `<rss version="2.0" xmlns:atom="` + atomNamespace + `" xmlns:content="` + contentNamespace + `" xmlns:itunes="` + itunesNamespace + `">
+const prologue = xml.Header + `<rss version="2.0" xmlns:atom="` + atomNamespace + `" xmlns:content="` + contentNamespace + `" xmlns:itunes="` + itunesNamespace + `" xmlns:podcast="` + podcastNamespace + `">
   <channel>
 `
+
+// prologues has the earlier ones too, so that an old feed is still recognized
+// after an update of this module. They are literal and must not change.
+var prologues = []string{
+	prologue,
+	// Before the podcast namespace was added.
+	`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+`,
+}
 
 // IsGenerated reports whether r starts like a feed of this package. The exact
 // bytes tell it from a podcast feed that a site makes with a template.
 func IsGenerated(r io.Reader) (bool, error) {
-	head := make([]byte, len(prologue))
+	var longest int
+	for _, p := range prologues {
+		longest = max(longest, len(p))
+	}
+	head := make([]byte, longest)
 	n, err := io.ReadFull(r, head)
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		err = nil
 	}
-	return string(head[:n]) == prologue, err
+	return slices.ContainsFunc(prologues, func(p string) bool { return strings.HasPrefix(string(head[:n]), p) }), err
 }
 
-// Build returns the feed of every show by show ID, or content.Problems.
-func Build(in Input) (map[string][]byte, error) {
+// Build returns the feed of every show by show ID, or content.Problems as the
+// error. The warnings name what a feed leaves out.
+func Build(in Input) (feeds map[string][]byte, warnings content.Problems, err error) {
 	b := &builder{Input: in, assets: map[string]inventory.Asset{}}
 	for _, a := range in.Inventory.Assets {
 		b.assets[a.Ref] = a
 	}
-	feeds := map[string][]byte{}
+	feeds = map[string][]byte{}
 	for i := range in.Catalog.Shows {
 		show := &in.Catalog.Shows[i]
 		doc := rss{
@@ -81,6 +97,7 @@ func Build(in Input) (map[string][]byte, error) {
 			Atom:    atomNamespace,
 			Content: contentNamespace,
 			ITunes:  itunesNamespace,
+			Podcast: podcastNamespace,
 			Channel: b.channel(show),
 		}
 		var out bytes.Buffer
@@ -88,21 +105,23 @@ func Build(in Input) (map[string][]byte, error) {
 		e := xml.NewEncoder(&out)
 		e.Indent("", "  ")
 		if err := e.Encode(doc); err != nil {
-			return nil, fmt.Errorf("cannot write the feed of show %q: %w", show.ID, err)
+			return nil, nil, fmt.Errorf("cannot write the feed of show %q: %w", show.ID, err)
 		}
 		out.WriteByte('\n')
 		feeds[show.ID] = out.Bytes()
 	}
 	if err := b.problems.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return feeds, nil
+	slices.Sort(b.warnings)
+	return feeds, slices.Compact(b.warnings), nil
 }
 
 type builder struct {
 	Input
 	assets   map[string]inventory.Asset
 	problems content.Problems
+	warnings content.Problems
 }
 
 func (b *builder) preview() bool { return b.Catalog.Profile == "preview" }
@@ -149,11 +168,18 @@ func (b *builder) channel(show *content.Show) channel {
 		}
 		c.Categories = append(c.Categories, out)
 	}
+	b.describe(show, &c)
+	shared := sharedDeclaration(show)
+	c.License = declared(shared)
 
 	enclosures := map[string]string{} // address to episode ID
 	for i := range show.Episodes {
 		e := &show.Episodes[i]
-		c.Items = append(c.Items, b.item(show, e))
+		out := b.item(show, e)
+		if shared == nil && e.License != nil {
+			out.License = declared(e.License.Declaration)
+		}
+		c.Items = append(c.Items, out)
 		address := b.url(e.Audio)
 		key, err := media.SameURLKey(address)
 		if err != nil {
@@ -196,6 +222,7 @@ func (b *builder) item(show *content.Show, e *content.Episode) item {
 	if e.Artwork != show.Artwork { // otherwise the channel has it
 		out.Artwork = &href{b.url(e.Artwork)}
 	}
+	b.describeItem(e, &out)
 	return out
 }
 

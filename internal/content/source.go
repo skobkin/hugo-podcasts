@@ -137,6 +137,13 @@ type showFields struct {
 	FeedPath        string         `json:"feedPath"`
 	Hubs            []string       `json:"hubs"`
 	InlineChapters  string         `json:"inlineChapters"`
+	Medium          string         `json:"medium"`
+	Locked          *lockedField   `json:"locked"`
+	UpdateFrequency string         `json:"updateFrequency"`
+	Txt             []Txt          `json:"txt"`
+	Funding         []Funding      `json:"funding"`
+	Seasons         []seasonField  `json:"seasons"`
+	Trailers        []trailerField `json:"trailers"`
 }
 
 type episodeFields struct {
@@ -145,6 +152,7 @@ type episodeFields struct {
 	EpisodeType     string            `json:"episodeType"`
 	Season          *int              `json:"season"`
 	Episode         *int              `json:"episode"`
+	EpisodeDisplay  string            `json:"episodeDisplay"`
 	Duration        *int              `json:"duration"`
 	Explicit        *bool             `json:"explicit"`
 	SpokenLanguages []string          `json:"spokenLanguages"`
@@ -158,6 +166,53 @@ type episodeFields struct {
 	License         *LicenseChoice    `json:"license"`
 	Platforms       []Link            `json:"platforms"`
 	Discussion      *Discussion       `json:"discussion"`
+	Txt             []Txt             `json:"txt"`
+	Funding         []Funding         `json:"funding"`
+}
+
+type seasonField struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+}
+
+// trailerField has either audio of its own or the ID of an episode.
+type trailerField struct {
+	Title   string      `json:"title"`
+	Episode string      `json:"episode"`
+	Audio   *AssetField `json:"audio"`
+	Date    string      `json:"date"`
+	Season  *int        `json:"season"`
+}
+
+type lockedField struct {
+	Value yesNo  `json:"value"`
+	Owner string `json:"owner"`
+}
+
+// UnmarshalJSON accepts the value alone and the object form.
+func (l *lockedField) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] != '{' {
+		return json.Unmarshal(b, &l.Value)
+	}
+	type object lockedField
+	return decode(b, (*object)(l))
+}
+
+// yesNo is "yes" or "no". Some YAML and TOML forms of these words are booleans.
+type yesNo string
+
+// UnmarshalJSON never repeats the value, which may be a misplaced address.
+func (y *yesNo) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case `"yes"`, "true":
+		*y = "yes"
+	case `"no"`, "false":
+		*y = "no"
+	case `""`, "null":
+	default:
+		return errors.New(`locked: must be "yes" or "no", or a map with value and owner`)
+	}
+	return nil
 }
 
 type personFields struct {
@@ -169,8 +224,9 @@ type personFields struct {
 }
 
 type licenseFields struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	Identifier string `json:"identifier"` // public name for feeds
 }
 
 // LicenseChoice selects a license from the site data or opts out of an
@@ -179,7 +235,9 @@ type LicenseChoice struct {
 	ID          string `json:"id"`
 	Attribution string `json:"attribution"`
 	Exceptions  string `json:"exceptions"`
-	OptOut      bool   `json:"optOut"`
+	// Terms name a public text that states the exceptions, for feeds.
+	Terms  *LicenseTerms `json:"terms"`
+	OptOut bool          `json:"optOut"`
 }
 
 type creditField struct {

@@ -1,5 +1,9 @@
+# "identifier" is the public name for feeds. Without it, a license is shown on
+# pages only.
 cc-by-4-0:
   name: CC BY 4.0
+  identifier: cc-by-4.0
   url: https://creativecommons.org/licenses/by/4.0/
 all-rights-reserved:
   name: All rights reserved
+  identifier: arr

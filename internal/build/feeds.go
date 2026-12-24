@@ -33,13 +33,14 @@ func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.
 	if err != nil {
 		return nil, err
 	}
-	feeds, err := feed.Build(feed.Input{
+	feeds, warnings, err := feed.Build(feed.Input{
 		Catalog: catalog, Inventory: inv, Texts: texts,
 		CanonifyURLs: config.CanonifyURLs, RelativeURLs: config.RelativeURLs, Serving: o.serving,
 	})
 	if err != nil {
 		return nil, err
 	}
+	o.warn(warnings)
 	if err := os.Mkdir(filepath.Join(dir, feedsDir), 0o755); err != nil {
 		return nil, err
 	}

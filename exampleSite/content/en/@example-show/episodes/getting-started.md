@@ -37,7 +37,14 @@ podcast:
     id: cc-by-4-0
     attribution: Example Studio and guests
     exceptions: The theme music is not covered.
+    # The feed names these terms instead of a license that would also cover the
+    # music.
+    terms:
+      identifier: example-show-terms-1
+      url: https://site.example.org/terms/example-show-1.html
   discussion:
+    # States that the root URI is a post on ActivityPub.
+    protocol: activitypub
     rootURI: https://social.example.net/@exampleshow/1
     url: https://social.example.net/web/threads?id=1&view=full
 ---

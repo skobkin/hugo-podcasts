@@ -9,6 +9,7 @@ podcast:
     isPermaLink: false
   season: 1
   episode: 2
+  episodeDisplay: 2 and 3
   audio:
     # Spaces and "+" are written as they are; URLs are encoded by the module.
     source: "example-show/Part 1+2.mp3"

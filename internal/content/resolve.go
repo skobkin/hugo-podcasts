@@ -74,12 +74,16 @@ func Resolve(src *Source, preview bool) (*Result, error) {
 	r.readSite()
 	r.readShows()
 	r.readEpisodes()
+	r.readTrailers()
 	r.result.Catalog.Contributors = contributors(r.result.Catalog.Shows)
 	r.readCreditsIndex()
 	r.claimPages()
 	if err := r.problems.Err(); err != nil {
 		return nil, err
 	}
+	// Every heir of a license reports the same problem with it.
+	slices.Sort(r.result.Warnings)
+	r.result.Warnings = slices.Compact(r.result.Warnings)
 	return r.result, nil
 }
 
@@ -95,6 +99,7 @@ type resolver struct {
 
 	showPages  map[string]map[string]string // page path to language to show ID
 	showFields map[string]*showFields
+	showOwners map[string]string // name of the primary page, for diagnostics
 }
 
 // readSite decodes settings and site data.
@@ -134,6 +139,7 @@ func (r *resolver) readSite() {
 			r.problems.Add(fmt.Sprintf(licenseOwner, id), "name", "is required")
 		}
 		r.checkURL(fmt.Sprintf(licenseOwner, id), "url", l.URL)
+		r.checkIdentifier(fmt.Sprintf(licenseOwner, id), l)
 	}
 }
 
@@ -281,6 +287,7 @@ func (r *resolver) defaultLanguage() string {
 func (r *resolver) readShows() {
 	r.showPages = map[string]map[string]string{}
 	r.showFields = map[string]*showFields{}
+	r.showOwners = map[string]string{}
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
@@ -321,15 +328,19 @@ func (r *resolver) readShows() {
 		if err := decode(g.primary.Podcast, f); err != nil {
 			r.problems.Add(g.primary.name(), "podcast", "%v", err)
 		}
-		r.showFields[g.id] = f
+		r.showFields[g.id], r.showOwners[g.id] = f, g.primary.name()
 		r.addShow(g, f)
 		if f.GUID == "" {
 			continue
 		}
-		if other, ok := guids[f.GUID]; ok {
+		if !uuid5Pattern.MatchString(f.GUID) {
+			r.problems.Add(g.primary.name(), "podcast.guid", "must be a UUID of version 5, as in 01234567-89ab-5cde-8f01-23456789abcd; use the one that the podcast already has, or omit the field")
+		}
+		key := strings.ToLower(f.GUID) // letter case makes no difference in a UUID
+		if other, ok := guids[key]; ok {
 			r.problems.Add(g.primary.name(), "podcast.guid", "is already used by show %q", other)
 		}
-		guids[f.GUID] = g.id
+		guids[key] = g.id
 	}
 }
 
@@ -354,6 +365,11 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 		Platforms:       f.Platforms,
 		Social:          f.Social,
 		InlineChapters:  r.choice(owner, "podcast.inlineChapters", f.InlineChapters, "off", "manual", "auto"),
+		Medium:          f.Medium,
+		Locked:          r.locked(owner, f.Locked),
+		UpdateFrequency: f.UpdateFrequency,
+		Txt:             r.txt(owner, f.Txt),
+		Funding:         r.funding(owner, f.Funding),
 		Episodes:        []Episode{},
 	}
 	if s.FeedLanguage == "" {
@@ -386,6 +402,11 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 			r.checkText(owner, "podcast.categories", name)
 		}
 	}
+	if f.Medium != "" && !slices.Contains(mediums, f.Medium) {
+		r.problems.Add(owner, "podcast.medium", "is not a medium that this module supports; use one of: %s", strings.Join(mediums, ", "))
+	}
+	r.optionalText(owner, "podcast.updateFrequency", f.UpdateFrequency)
+	r.checkSeasons(owner, f.Seasons)
 	s.Feed = r.feed(g, f.FeedPath)
 	s.Feed.Hubs = r.hubs(owner, f.Hubs)
 	r.result.Catalog.Shows = append(r.result.Catalog.Shows, s)
@@ -557,6 +578,7 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 		EpisodeType:       r.choice(owner, "podcast.episodeType", f.EpisodeType, "full", "bonus", "trailer"),
 		Season:            f.Season,
 		Episode:           f.Episode,
+		EpisodeDisplay:    f.EpisodeDisplay,
 		Duration:          f.Duration,
 		Explicit:          f.Explicit,
 		EffectiveExplicit: f.Explicit,
@@ -570,6 +592,17 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 		License:           r.license(owner, "podcast.license", licenseText{f.License, g.primary.Language}, licenseText{inherited.License, show.PrimaryLanguage}),
 		Platforms:         f.Platforms,
 		Discussion:        f.Discussion,
+		Txt:               r.txt(owner, f.Txt),
+		Funding:           r.funding(owner, f.Funding),
+	}
+	if e.Season != nil {
+		if i := slices.IndexFunc(inherited.Seasons, func(s seasonField) bool { return s.Number == *e.Season }); i >= 0 {
+			e.SeasonName = inherited.Seasons[i].Name
+		}
+	}
+	r.optionalText(owner, "podcast.episodeDisplay", e.EpisodeDisplay)
+	if e.EpisodeDisplay != "" && e.Episode == nil {
+		r.problems.Add(owner, "podcast.episodeDisplay", "is shown instead of a number, so it needs podcast.episode")
 	}
 	if e.EffectiveExplicit == nil {
 		e.EffectiveExplicit = show.Explicit
@@ -620,6 +653,7 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 			}
 		}
 		r.checkURL(owner, "podcast.discussion.url", d.URL)
+		r.checkDiscussionProtocol(owner, d)
 	}
 	return e
 }
@@ -701,6 +735,10 @@ func (r *resolver) credits(owner string, fields []creditField) []Credit {
 		if f.Group != "" && isBlank(f.Group) {
 			r.problems.Add(owner, field+".group", "is blank; omit the field if there is no group")
 		}
+		r.checkText(owner, field+".group", f.Group)
+		for _, role := range f.Roles {
+			r.checkText(owner, field+".roles", role)
+		}
 		r.addPerson(f.Person, person)
 		for _, role := range f.Roles {
 			if c := (Credit{Person: f.Person, Group: f.Group, Role: role}); !slices.Contains(out, c) {
@@ -715,9 +753,14 @@ func (r *resolver) addPerson(id string, f *personFields) {
 	if _, ok := r.result.Catalog.People[id]; ok {
 		return
 	}
+	owner := fmt.Sprintf(personOwner, id)
+	r.checkText(owner, "name", f.Name)
+	for language, name := range f.Names {
+		r.checkText(owner, "names."+language, name)
+	}
 	r.result.Catalog.People[id] = Person{
 		Name: f.Name, Names: f.Names, URL: f.URL, Social: f.Social,
-		Avatar: r.asset(fmt.Sprintf(personOwner, id), "avatar", "person/"+id, "avatar", media.Image, "", f.Avatar),
+		Avatar: r.asset(owner, "avatar", "person/"+id, "avatar", media.Image, "", f.Avatar),
 	}
 }
 
@@ -779,6 +822,7 @@ func (r *resolver) license(owner, field string, choices ...licenseText) *License
 	return &License{
 		ID: choice.ID, Name: l.Name, URL: l.URL,
 		Attribution: choice.Attribution, Exceptions: choice.Exceptions, Language: choice.language,
+		Declaration: r.declaration(owner, field, choice.LicenseChoice, l),
 	}
 }
 
@@ -819,6 +863,34 @@ func (r *resolver) checkText(owner, field, value string) {
 		r.problems.Add(owner, field, "%v", err)
 	}
 }
+
+// requiredText and optionalText are for texts that feeds publish as written.
+func (r *resolver) requiredText(owner, field, value string) {
+	if isBlank(value) {
+		r.problems.Add(owner, field, "is required")
+	}
+	r.checkText(owner, field, value)
+}
+
+func (r *resolver) optionalText(owner, field, value string) {
+	if value != "" && isBlank(value) {
+		r.problems.Add(owner, field, "is blank; omit the field instead")
+	}
+	r.checkText(owner, field, value)
+}
+
+// checkSecureURL is for a required address in an element of the podcast namespace.
+func (r *resolver) checkSecureURL(owner, field, value string) {
+	if value == "" {
+		r.problems.Add(owner, field, "is required")
+	} else if err := media.CheckLink(value); err != nil {
+		r.problems.Add(owner, field, "%v", err)
+	} else if !media.IsHTTPS(value) {
+		r.problems.Add(owner, field, "must use https, which the podcast namespace requires")
+	}
+}
+
+func listField(list string, i int) string { return fmt.Sprintf("%s[%d]", list, i) }
 
 func (r *resolver) checkURL(owner, field, value string) {
 	if value == "" {
