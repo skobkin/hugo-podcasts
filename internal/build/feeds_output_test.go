@@ -1,6 +1,7 @@
 package build
 
 import (
+	"encoding/xml"
 	"fmt"
 	"os"
 	"reflect"
@@ -155,6 +156,15 @@ func TestFeedSurvivesMigration(t *testing.T) {
 	equal(t, "items after a rename", after.Channel.Items, want)
 }
 
+// standardCategories returns category elements without a namespace.
+func standardCategories(names ...string) []rssText {
+	var out []rssText
+	for _, name := range names {
+		out = append(out, rssText{XMLName: xml.Name{Local: "category"}, Text: name})
+	}
+	return out
+}
+
 func TestFeedMetadata(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
@@ -175,8 +185,12 @@ podcast:
   id: clean
   explicit: false
   categories:
+    - name: Technology
     - name: Arts & Leisure
-      subcategories: ["Places & Travel"]
+      subcategories: ["Places & Travel", "How <To>"]
+    - name: Education
+      subcategories: ["How <To>", Courses]
+    - name: Technology
   hubs: ["https://hub.example.org/", "https://hub.example.net/push?a=1&b=2"]`)
 	s.episodePage("content/en/clean/inherited.md", "inherited", "2024-01-02T00:00:00Z", "", "")
 	s.episodePage("content/en/clean/own.md", "own", "2024-01-01T00:00:00Z",
@@ -185,7 +199,7 @@ podcast:
 
 	bare := publishedFeed(t, public, "bare/feed.xml")
 	c := bare.Channel
-	if c.Author != nil || c.Copyright != nil || c.Owner != nil || c.Image != nil || c.Artwork != nil || c.Categories != nil || c.Explicit != nil || c.Block != nil {
+	if c.Author != nil || c.Copyright != nil || c.Owner != nil || c.Image != nil || c.Artwork != nil || c.Categories != nil || c.StandardCategories != nil || c.Explicit != nil || c.Block != nil {
 		t.Errorf("a show with nothing but an ID has optional fields: %+v", c)
 	}
 	equal(t, "links without hubs", c.Atom, []rssAtom{{Rel: "self", Href: feedBase + "bare/feed.xml", Type: "application/rss+xml"}})
@@ -205,7 +219,14 @@ podcast:
 	equal(t, "own explicit", str(own.Explicit), "true")
 	equal(t, "a GUID that is no address", str(own.GUID.IsPermaLink), "false")
 	equal(t, "own artwork", own.Artwork, []rssHref{{feedBase + "images/bonus-cover.png"}})
-	equal(t, "categories", clean.Channel.Categories, []rssCategory{{Text: "Arts & Leisure", Sub: []rssCategory{{Text: "Places & Travel"}}}})
+	equal(t, "categories", clean.Channel.Categories, []rssCategory{
+		{Text: "Technology"},
+		{Text: "Arts & Leisure", Sub: []rssCategory{{Text: "Places & Travel"}, {Text: "How <To>"}}},
+		{Text: "Education", Sub: []rssCategory{{Text: "How <To>"}, {Text: "Courses"}}},
+		{Text: "Technology"},
+	})
+	equal(t, "standard categories", clean.Channel.StandardCategories,
+		standardCategories("Technology", "Arts & Leisure", "Places & Travel", "How <To>", "Education", "Courses"))
 	equal(t, "links with two hubs", clean.Channel.Atom, []rssAtom{
 		{Rel: "self", Href: feedBase + "clean/feed.xml", Type: "application/rss+xml"},
 		{Rel: "hub", Href: "https://hub.example.org/"},
@@ -219,6 +240,8 @@ podcast:
 		{Text: "Technology"},
 		{Text: "Society & Culture", Sub: []rssCategory{{Text: "Documentary"}, {Text: "Personal Journals"}}},
 	})
+	equal(t, "standard categories of the example", example.Channel.StandardCategories,
+		standardCategories("Technology", "Society & Culture", "Documentary", "Personal Journals"))
 
 	files := tree(t, public)
 	for _, name := range []string{"bare/feed.xml", "clean/feed.xml", "feeds/field-notes.xml"} {

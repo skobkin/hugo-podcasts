@@ -173,7 +173,8 @@ The build does not create anything at a `legacyURL`. See
 | `itunes:owner` | `owner.name` and `owner.email` | without `owner`; `itunes:email` without `email` |
 | `itunes:image` | `artwork` | without `artwork` |
 | `itunes:type` | `showType`, by default `episodic` | never |
-| `itunes:category` | `categories` and their subcategories | without `categories` |
+| `itunes:category` | `categories`, with their subcategories nested | without `categories` |
+| `category` | The same names as a flat list: each category, then its subcategories. A repeated name is written once. | without `categories` |
 | `itunes:explicit` | `explicit` | if not stated |
 | `itunes:block` | `Yes` in a preview | in production |
 | `item` | One for each episode of the show, newest first | without episodes |
@@ -370,9 +371,15 @@ Apple also requires:
 - a feed without password protection;
 - category names exactly as in
   [its list](https://podcasters.apple.com/support/1691-apple-podcasts-categories).
-  It uses only the first category and subcategory.
 
-It asks for ASCII file names and URLs, and shows the latest 2000 episodes.
+Apple's pages disagree about the number of categories. The tag reference says
+that only the first category and subcategory are recognized. The
+[page about categories](https://podcasters.apple.com/support/1691-apple-podcasts-categories)
+describes a primary and a secondary category, each with its own subcategories.
+Other directories may have limits of their own. The module writes every category
+in the order of `categories`, so put the most relevant ones first.
+
+Apple asks for ASCII file names and URLs, and shows the latest 2000 episodes.
 
 The build checks none of these rules for Apple. Check the feed with the
 validator of the directory.

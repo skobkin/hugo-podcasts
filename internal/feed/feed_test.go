@@ -237,9 +237,56 @@ func TestFullChannel(t *testing.T) {
 			`itunes:category/itunes:category text="Documentary"`,
 			`itunes:category/itunes:category text="Places & Travel"`,
 			`itunes:category text="Technology"`,
+			`category: "Society & Culture"`,
+			`category: "Documentary"`,
+			`category: "Places & Travel"`,
+			`category: "Technology"`,
 			`itunes:explicit: "` + fmt.Sprint(explicit) + `"`,
 		})
 	}
+}
+
+// The standard elements name each category once. The hierarchy keeps every
+// category as it is declared.
+func TestCategories(t *testing.T) {
+	t.Parallel()
+	in := minimal()
+	in.Catalog.Shows[0].Categories = []content.Category{
+		{Name: "Technology"},
+		{Name: "Leisure", Subcategories: []string{"Games", "<Crafts> & \"Hobbies\"", "Games"}},
+		{Name: "Education", Subcategories: []string{"How To", "Technology"}},
+		{Name: "Games"},
+		{Name: "Leisure", Subcategories: []string{"Hobbies"}},
+		{Name: "technology"},
+	}
+	var got []string
+	for _, line := range channelOf(t, in).outline("") {
+		if strings.Contains(line, "category") {
+			got = append(got, line)
+		}
+	}
+	equalLines(t, got, []string{
+		`itunes:category text="Technology"`,
+		`itunes:category text="Leisure"`,
+		`itunes:category/itunes:category text="Games"`,
+		`itunes:category/itunes:category text="<Crafts> & \"Hobbies\""`,
+		`itunes:category/itunes:category text="Games"`,
+		`itunes:category text="Education"`,
+		`itunes:category/itunes:category text="How To"`,
+		`itunes:category/itunes:category text="Technology"`,
+		`itunes:category text="Games"`,
+		`itunes:category text="Leisure"`,
+		`itunes:category/itunes:category text="Hobbies"`,
+		`itunes:category text="technology"`,
+		`category: "Technology"`,
+		`category: "Leisure"`,
+		`category: "Games"`,
+		`category: "<Crafts> & \"Hobbies\""`,
+		`category: "Education"`,
+		`category: "How To"`,
+		`category: "Hobbies"`,
+		`category: "technology"`,
+	})
 }
 
 func TestMinimalChannelAndItem(t *testing.T) {

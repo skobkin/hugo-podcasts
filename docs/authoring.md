@@ -215,8 +215,10 @@ categories:
     subcategories: [Documentary, Personal Journals]
 ```
 
-Names are written to the feed as they are. The module does not compare them with
-a list; see [directory requirements](feeds.md#rss-and-directories).
+Names are written to the feed as they are and in this order. Put the most
+relevant category first, because a directory may use only some of them. The
+module does not compare the names with a list; see
+[directory requirements](feeds.md#rss-and-directories).
 
 # How to
 

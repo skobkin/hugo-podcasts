@@ -24,21 +24,22 @@ type rss struct {
 }
 
 type channel struct {
-	Title       string           `xml:"title"`
-	Link        string           `xml:"link"`
-	Description cdata            `xml:"description"`
-	Language    string           `xml:"language"`
-	Copyright   string           `xml:"copyright,omitempty"`
-	AtomLinks   []atomLink       `xml:"atom:link"`
-	Image       *image           `xml:"image"`
-	Author      string           `xml:"itunes:author,omitempty"`
-	Owner       *owner           `xml:"itunes:owner"`
-	Artwork     *href            `xml:"itunes:image"`
-	Type        string           `xml:"itunes:type"`
-	Categories  []itunesCategory `xml:"itunes:category"`
-	Explicit    *bool            `xml:"itunes:explicit"`
-	Block       string           `xml:"itunes:block,omitempty"`
-	Items       []item           `xml:"item"`
+	Title              string           `xml:"title"`
+	Link               string           `xml:"link"`
+	Description        cdata            `xml:"description"`
+	Language           string           `xml:"language"`
+	Copyright          string           `xml:"copyright,omitempty"`
+	AtomLinks          []atomLink       `xml:"atom:link"`
+	Image              *image           `xml:"image"`
+	Author             string           `xml:"itunes:author,omitempty"`
+	Owner              *owner           `xml:"itunes:owner"`
+	Artwork            *href            `xml:"itunes:image"`
+	Type               string           `xml:"itunes:type"`
+	Categories         []itunesCategory `xml:"itunes:category"`
+	StandardCategories []string         `xml:"category"` // the names in Categories, each once
+	Explicit           *bool            `xml:"itunes:explicit"`
+	Block              string           `xml:"itunes:block,omitempty"`
+	Items              []item           `xml:"item"`
 }
 
 type item struct {

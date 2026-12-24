@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"slices"
 	"strings"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
@@ -134,10 +135,17 @@ func (b *builder) channel(show *content.Show) channel {
 		c.Image = &image{URL: address, Title: page.Title, Link: page.URL}
 		c.Artwork = &href{address}
 	}
+	addStandard := func(name string) {
+		if !slices.Contains(c.StandardCategories, name) {
+			c.StandardCategories = append(c.StandardCategories, name)
+		}
+	}
 	for _, category := range show.Categories {
 		out := itunesCategory{Text: category.Name}
+		addStandard(category.Name)
 		for _, name := range category.Subcategories {
 			out.Subcategories = append(out.Subcategories, itunesCategory{Text: name})
+			addStandard(name)
 		}
 		c.Categories = append(c.Categories, out)
 	}

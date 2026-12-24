@@ -17,8 +17,8 @@ type rssFeed struct {
 		Description string  `xml:"description"`
 		Language    string  `xml:"language"`
 		Copyright   *string `xml:"copyright"`
-		// Artwork and Atom come before Image and Link, whose tags have no namespace
-		// and match any.
+		// Artwork, Atom and Categories come before Image, Link and StandardCategories, whose tags
+		// have no namespace and match any.
 		Artwork []rssHref `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
 		Atom    []rssAtom `xml:"http://www.w3.org/2005/Atom link"`
 		Link    []string  `xml:"link"`
@@ -32,11 +32,12 @@ type rssFeed struct {
 			Name  string  `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd name"`
 			Email *string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd email"`
 		} `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd owner"`
-		Type       string        `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd type"`
-		Categories []rssCategory `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd category"`
-		Explicit   *string       `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd explicit"`
-		Block      *string       `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd block"`
-		Items      []rssItem     `xml:"item"`
+		Type               string        `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd type"`
+		Categories         []rssCategory `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd category"`
+		StandardCategories []rssText     `xml:"category"`
+		Explicit           *string       `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd explicit"`
+		Block              *string       `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd block"`
+		Items              []rssItem     `xml:"item"`
 	} `xml:"channel"`
 }
 
@@ -53,6 +54,12 @@ type rssHref struct {
 type rssCategory struct {
 	Text string        `xml:"text,attr"`
 	Sub  []rssCategory `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd category"`
+}
+
+// rssText is an element with its namespace, which is empty in RSS itself.
+type rssText struct {
+	XMLName xml.Name
+	Text    string `xml:",chardata"`
 }
 
 type rssItem struct {
