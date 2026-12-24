@@ -369,6 +369,37 @@ podcast:
 		equal(t, "index link of ru a1", indexLinks(page(t, public, "ru/a/a1")), []string{radioBase + "ru/credits/"})
 	})
 
+	t.Run("profiles and labels", func(t *testing.T) {
+		for name, want := range map[string][]string{
+			"credits": {
+				`<h2><a href="https://ada.example.net/">Ada Example</a></h2>`,
+				`<li><a href="https://social.example.net/@ada">Ada Example on Example Social</a></li>`,
+				">Host (Cast)</li>", ">Editor (Crew)</li>", ">Composer</li>",
+			},
+			"a/a1": {
+				`<a href="https://ada.example.net/">Ada Example</a>`,
+				`<li><a href="https://social.example.net/@ada">Ada Example on Example Social</a></li>`,
+				">Editor (Crew)</li>", ">Composer</li>",
+			},
+			"ru/credits": {
+				`<h2><a href="https://ada.example.net/">Яна Пример</a></h2>`,
+				`<li><a href="https://social.example.net/@ada">Яна Пример: профиль в Example Social</a></li>`,
+				">Ведущий (В эфире)</li>", ">Редактор (Команда)</li>",
+			},
+			"ru/a/a1": {
+				`<a href="https://ada.example.net/">Яна Пример</a>`,
+				">Редактор (Команда)</li>", ">Яна Пример: участие во всех подкастах</a>", ">Все участники</a>",
+			},
+		} {
+			body := page(t, public, name)
+			for _, text := range want {
+				if !strings.Contains(body, text) {
+					t.Errorf("%s lacks %s", name, text)
+				}
+			}
+		}
+	})
+
 	t.Run("missing details", func(t *testing.T) {
 		for name, body := range htmlPages(t, public) {
 			for _, empty := range []string{`href=""`, `src=""`} {

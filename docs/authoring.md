@@ -375,8 +375,8 @@ strings of the default content language only. If that is another language, copy
 the module's `i18n/en.toml` to `i18n/<language>.toml` in your site and translate
 it. The build fails if there are no strings. Strings in your site override those
 of the module. After an update of the module, compare your copy with
-its `i18n/en.toml`: the build reports missing strings of the
-[credits index](#list-all-contributors), but not all others.
+its `i18n/en.toml`. If your site has a [credits index](#list-all-contributors),
+the build reports missing strings of it, but not all others.
 
 ## People and multiple roles
 
