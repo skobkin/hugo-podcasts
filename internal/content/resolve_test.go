@@ -543,6 +543,47 @@ func TestTranscripts(t *testing.T) {
 		fails("en/s/episodes/a.md", "podcast.transcripts[1]", `"en-GB"`, `"srt"`)
 }
 
+func TestTranscriptRel(t *testing.T) {
+	s := one(t, "", `"spokenLanguages": ["de"], "transcripts": [
+		{"source": "a.srt", "rel": "captions"},
+		{"source": "a.vtt", "language": "en-GB", "rel": "captions"},
+		{"source": "a.json", "rel": "captions"},
+		{"source": "a.html"}
+	]`)
+	got := s.resolve().Catalog.Shows[0].Episodes[0].Transcripts
+	want := []content.Transcript{
+		{Asset: "episode/s/a/transcript/de.srt", Language: "de", Format: "srt", Rel: "captions"},
+		{Asset: "episode/s/a/transcript/en-GB.vtt", Language: "en-GB", Format: "vtt", Rel: "captions"},
+		{Asset: "episode/s/a/transcript/de.json", Language: "de", Format: "json", Rel: "captions"},
+		{Asset: "episode/s/a/transcript/de.html", Language: "de", Format: "html"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("transcripts = %+v, want %+v", got, want)
+	}
+
+	for name, tc := range map[string]struct{ transcript, message string }{
+		"other relation": {`{"source": "a.srt", "rel": "private-value"}`, `only "captions" is supported`},
+		"letter case":    {`{"source": "a.srt", "rel": "Captions"}`, `only "captions" is supported`},
+		"untimed":        {`{"source": "a.html", "rel": "captions"}`, `needs a timed format`},
+		"stated untimed": {`{"source": "a.srt", "format": "HTML", "rel": "captions"}`, `needs a timed format`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := one(t, "", `"transcripts": [`+tc.transcript+`]`)
+			s.fails("en/s/episodes/a.md", "podcast.transcripts[0].rel", tc.message)
+			if _, err := content.Resolve(&s.Source, false); strings.Contains(err.Error(), "private-value") {
+				t.Errorf("the value is repeated: %v", err)
+			}
+		})
+	}
+}
+
+func TestTranscriptPairIgnoresLetterCase(t *testing.T) {
+	one(t, "", `"transcripts": [{"source": "a.srt", "language": "en-GB"}, {"source": "b.srt", "language": "en-gb"}]`).
+		fails("en/s/episodes/a.md", "podcast.transcripts[1]", `"en-gb"`, `"srt"`)
+	// Another format is another pair.
+	one(t, "", `"transcripts": [{"source": "a.srt", "language": "en-GB"}, {"source": "b.vtt", "language": "en-gb"}]`).resolve()
+}
+
 func TestFeedPath(t *testing.T) {
 	for _, tc := range []struct{ feedPath, want string }{
 		{"", "@s/feed.xml"},

@@ -22,6 +22,7 @@ const (
 	personOwner      = "data/podcasts/people %q"
 	licenseOwner     = "data/podcasts/licenses %q"
 	sharedAssetOwner = "data/podcasts/assets %q"
+	captions         = "captions" // the only supported relation of a transcript
 )
 
 var (
@@ -127,7 +128,7 @@ func (r *resolver) readSite() {
 	readData(r, r.src.Data.Licenses, r.licenses, licenseOwner)
 	readData(r, r.src.Data.Assets, r.shared, sharedAssetOwner)
 	for id, p := range r.people {
-		if isBlank(p.Name) {
+		if IsBlank(p.Name) {
 			r.problems.Add(fmt.Sprintf(personOwner, id), "name", "is required")
 		}
 		p.Names = r.localizedNames(fmt.Sprintf(personOwner, id), p.Names)
@@ -135,7 +136,7 @@ func (r *resolver) readSite() {
 		r.checkURL(fmt.Sprintf(personOwner, id), "url", p.URL)
 	}
 	for id, l := range r.licenses {
-		if isBlank(l.Name) {
+		if IsBlank(l.Name) {
 			r.problems.Add(fmt.Sprintf(licenseOwner, id), "name", "is required")
 		}
 		r.checkURL(fmt.Sprintf(licenseOwner, id), "url", l.URL)
@@ -291,7 +292,7 @@ func (r *resolver) readShows() {
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
-		if p.isOwn() && isBlank(p.Title) {
+		if p.isOwn() && IsBlank(p.Title) {
 			r.problems.Add(p.name(), "title", "is required")
 		}
 		if p.isPodcast() {
@@ -664,7 +665,7 @@ func (r *resolver) transcripts(owner, user string, fields []transcriptField, lan
 	seen := map[string]bool{}
 	for i, f := range fields {
 		field := fmt.Sprintf("podcast.transcripts[%d]", i)
-		t := Transcript{Language: f.Language, Format: strings.ToLower(f.Format)}
+		t := Transcript{Language: f.Language, Format: strings.ToLower(f.Format), Rel: f.Rel}
 		if t.Language == "" {
 			t.Language = language
 		}
@@ -676,12 +677,21 @@ func (r *resolver) transcripts(owner, user string, fields []transcriptField, lan
 			}
 			t.Format = media.Extension(source)
 		}
+		switch {
+		case t.Rel == "":
+		case t.Rel != captions:
+			r.problems.Add(owner, field+".rel", "only %q is supported; omit the field for any other transcript", captions)
+		case t.Format == "html":
+			r.problems.Add(owner, field+".rel", "%q needs a timed format: srt, vtt or json; remove the field", captions)
+		}
 		name := "transcript/" + t.Language + "." + t.Format
-		if seen[name] {
+		// Language tags that differ in letter case only mean the same.
+		pair := strings.ToLower(name)
+		if seen[pair] {
 			r.problems.Add(owner, field, "there is already a transcript with language %q and format %q", t.Language, t.Format)
 			continue
 		}
-		seen[name] = true
+		seen[pair] = true
 		t.Asset = r.asset(owner, field, user, name, media.Transcript, t.Format, &AssetField{Ref: f.Ref, Asset: f.Asset})
 		out = append(out, t)
 	}
@@ -733,10 +743,10 @@ func (r *resolver) credits(owner string, fields []creditField) []Credit {
 				r.problems.Add(owner, field+".person", "there is no person %q in data/podcasts/people", f.Person)
 			}
 			continue
-		case len(f.Roles) == 0 || slices.ContainsFunc(f.Roles, isBlank):
+		case len(f.Roles) == 0 || slices.ContainsFunc(f.Roles, IsBlank):
 			r.problems.Add(owner, field+".roles", "needs at least one role and no empty ones")
 		}
-		if f.Group != "" && isBlank(f.Group) {
+		if f.Group != "" && IsBlank(f.Group) {
 			r.problems.Add(owner, field+".group", "is blank; omit the field if there is no group")
 		}
 		r.checkText(owner, field+".group", f.Group)
@@ -780,7 +790,7 @@ func (r *resolver) localizedNames(owner string, names map[string]string) map[str
 			continue
 		}
 		written[key] = language
-		if name := names[language]; !isBlank(name) {
+		if name := names[language]; !IsBlank(name) {
 			out[key] = name
 		}
 	}
@@ -856,7 +866,7 @@ func (r *resolver) checkLanguages(owner, field string, tags ...string) {
 func (r *resolver) checkLinks(owner, field string, links []Link) {
 	for i, l := range links {
 		at := fmt.Sprintf("%s[%d]", field, i)
-		if isBlank(l.Name) {
+		if IsBlank(l.Name) {
 			r.problems.Add(owner, at+".name", "is required")
 		}
 		if l.URL == "" {
@@ -874,14 +884,14 @@ func (r *resolver) checkText(owner, field, value string) {
 
 // requiredText and optionalText are for texts that feeds publish as written.
 func (r *resolver) requiredText(owner, field, value string) {
-	if isBlank(value) {
+	if IsBlank(value) {
 		r.problems.Add(owner, field, "is required")
 	}
 	r.checkText(owner, field, value)
 }
 
 func (r *resolver) optionalText(owner, field, value string) {
-	if value != "" && isBlank(value) {
+	if value != "" && IsBlank(value) {
 		r.problems.Add(owner, field, "is blank; omit the field instead")
 	}
 	r.checkText(owner, field, value)

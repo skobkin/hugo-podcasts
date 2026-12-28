@@ -25,9 +25,9 @@ func CheckText(s string) error {
 	return nil
 }
 
-// isBlank reports whether a text is empty or has only whitespace, control and
+// IsBlank reports whether a text is empty or has only whitespace, control and
 // format characters, such as a zero-width space.
-func isBlank(s string) bool { return trimBlank(s) == "" }
+func IsBlank(s string) bool { return trimBlank(s) == "" }
 
 // trimBlank removes such characters from both ends of a text.
 func trimBlank(s string) string {

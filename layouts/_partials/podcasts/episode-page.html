@@ -51,7 +51,7 @@
       <ul>
         {{- range . }}
           {{- $language := partial "podcasts/label.html" (dict "kind" "language" "value" .language) }}
-          <li data-podcast-transcript="{{ .language }}">
+          <li data-podcast-transcript="{{ .language }}" data-podcast-format="{{ .format }}"{{ with .rel }} data-podcast-rel="{{ . }}"{{ end }}>
             {{- partial "podcasts/asset-details.html" (dict "ref" .asset "hreflang" .language "label" (T "podcasts_transcript_file" (dict "Language" $language "Format" (upper .format)))) -}}
           </li>
         {{- end }}

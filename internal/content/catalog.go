@@ -241,6 +241,7 @@ type Transcript struct {
 	Asset    string `json:"asset"`
 	Language string `json:"language"`
 	Format   string `json:"format"`
+	Rel      string `json:"rel,omitempty"` // "captions" or empty
 }
 
 // Feed says where the feed of a show is published.

@@ -276,6 +276,7 @@ type transcriptField struct {
 	Asset
 	Language string `json:"language"`
 	Format   string `json:"format"`
+	Rel      string `json:"rel"`
 }
 
 // UnmarshalJSON accepts a plain string as an episode GUID without a flag.

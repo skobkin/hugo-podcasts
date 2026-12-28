@@ -212,7 +212,7 @@ func (r *resolver) identifier(owner, field, value string) (listed string, ok boo
 // state the exceptions can stand for it.
 func (r *resolver) declaration(owner, field string, choice *LicenseChoice, l *licenseFields) *LicenseTerms {
 	if t := choice.Terms; t != nil {
-		if isBlank(choice.Exceptions) {
+		if IsBlank(choice.Exceptions) {
 			r.problems.Add(owner, field+".terms", "is only for a license with exceptions; without them, set identifier and url of the license in data/podcasts/licenses")
 		}
 		if _, ok := r.identifier(owner, field+".terms.identifier", t.Identifier); ok {
@@ -224,7 +224,7 @@ func (r *resolver) declaration(owner, field string, choice *LicenseChoice, l *li
 	if l.Identifier == "" {
 		return nil
 	}
-	if !isBlank(choice.Exceptions) {
+	if !IsBlank(choice.Exceptions) {
 		r.result.Warnings.Add(owner, field+".exceptions", "the feed cannot state exceptions, so it does not declare this license; to declare it, add terms with the identifier and url of a public text that states them")
 		return nil
 	}
