@@ -142,19 +142,24 @@ does not read it; it decides by extension. Check these:
 | `.jpg` and `.jpeg`, `.png`, `.webp` | `image/jpeg`, `image/png`, `image/webp` |
 | feed `.xml` | `application/rss+xml` |
 
+The text files must be UTF-8. State `charset=utf-8` for SRT and WebVTT, so that
+a browser that opens one shows it right.
+
 Chapter files and other JSON files have the same extension. To give chapters
 their own type, keep them in one directory and set the type for it. Many servers
 send `application/json`, which common apps accept, but this is up to the app.
 
 Example for nginx, whose own list lacks `.srt` and `.vtt`. The site is below
 `/show/`, chapters are in `chapters/`, feeds are named `feed.xml`, and the
-output is in `/srv/podcast/show`:
+output is in `/srv/podcast/show`. It also allows
+[cross-origin access](#cross-origin-access):
 
 ```nginx
 server {
     listen 80;
     root /srv/podcast;
     index index.html;
+    add_header Access-Control-Allow-Origin "*";
 
     location /show/ {
         try_files $uri $uri/ =404;
@@ -181,6 +186,24 @@ server {
     }
 }
 ```
+
+### Cross-origin access
+
+A browser gives a script the contents of a file from another origin only if the
+response has `Access-Control-Allow-Origin` with the origin of the page, or `*`.
+This concerns a web player that loads chapters JSON, WebVTT, SRT or a JSON
+transcript: your own player if the files are on another host, such as S3 media,
+and players and apps of others that run in a browser. A `<track>` element that
+loads WebVTT from another origin needs the header too, and a `crossorigin`
+attribute on the player element.
+
+A plain link that a visitor opens or downloads needs no header, and neither do
+apps that are not in a browser.
+
+`*` is fine for public files. In the nginx example, one `add_header` line covers
+the whole server. A `location` with an `add_header` of its own does not inherit
+it, so repeat the line there. For S3 and R2, see the
+[CORS rule](s3.md#public-address).
 
 ### Caching
 

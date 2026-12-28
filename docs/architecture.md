@@ -10,7 +10,9 @@ URLs.
    home page, set through environment variables for this run only. It writes
    the parsed pages and podcast data to a temporary directory.
 2. **Resolve.** The helper validates the data, applies defaults and ordering,
-   claims output paths, reads media files for size and digest, and writes
+   claims output paths and reads media files for size and digest. It then reads
+   the chapters and transcripts again, compares them with those digests and
+   [checks them](chapters-transcripts.md#checks) for each episode. It writes
    `catalog.json` and `inventory.json`.
 3. **Feeds.** For a site with shows, a second short Hugo run renders the content
    of the podcast pages with the output format `podcasttexts`. Its other output
@@ -40,6 +42,7 @@ does not depend on rendering.
 | `internal/inventory` | Asset resolution |
 | `internal/feed` | RSS documents, XML and GUID rules, absolute addresses in text |
 | `internal/media` | Path rules, URLs, media types, digests |
+| `internal/tracks` | Parsing and checks of chapters and transcripts; opens no files |
 | `internal/routes` | Output path conflicts |
 | `internal/fixtures` | Generator of the example media |
 | `publish-s3` | S3 upload tool, a separate module |
@@ -153,6 +156,9 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Templates only look up JSON | URLs and inheritance are computed once. |
 | Feeds written by the helper, not by a Hugo template | A foreign file cannot win silently, the output can be compared exactly, and XML and GUID rules are tested without Hugo. |
 | Feed texts rendered by Hugo | Shortcodes and render hooks work. |
+| Chapters and transcripts published unchanged | One file serves page, feed and players, and its digest stays true. |
+| Own parsers for them | Only structure and times are needed, without new dependencies. |
+| No search for timestamps in texts | A guess would duplicate or damage what the author wrote. |
 | Own small HTML scanner, not `golang.org/x/net` | Hugo would download seven modules for every site. |
 | Strict decoding | A misspelled field must not be ignored silently. |
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
@@ -178,6 +184,8 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 ## Limitations
 
 - A player is outside the current code. The site itself is not uploaded.
+- The checks of chapters and transcripts are about structure and times only. HTML
+  transcripts are not checked.
 - Feeds have their own [limitations](feeds.md#limitations).
 - If you run Hugo yourself, it does not notice that feed texts are out of date
   after changes of shortcodes, render hooks or other templates. See

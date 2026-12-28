@@ -18,13 +18,14 @@ helper written in Go.
   episodes.
 - Writes a podcast RSS [feed](docs/feeds.md) for every show, with optional
   [Podcasting 2.0 tags](docs/podcasting2.md).
+- Checks [chapters and transcripts](docs/chapters-transcripts.md), refers to them
+  in the feeds and can list the chapters in the text of an item.
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
 It does **not** provide an audio player, deploy the site or notify WebSub hubs.
-The feeds do not refer to chapters and transcripts yet.
 
 ## Requirements
 
@@ -139,7 +140,8 @@ data and can run next to a build.
 `serve` prepares the data once. After you change a podcast page or data file,
 restart it. It warns about changed or new podcast pages. A changed media file is
 served at once, but pages and feeds show its old size, and pages its old digest,
-until a restart.
+until a restart. Chapters and transcripts are also checked, and the chapter list
+of a feed made, only at the start.
 
 `build` is the recommended way. If you must run Hugo yourself, use this order:
 
@@ -174,6 +176,8 @@ See [publishing to S3](docs/s3.md).
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Assets](docs/assets.md): media paths, URLs and the inventory
 - [Feeds](docs/feeds.md): RSS elements, text, GUIDs, directory requirements
+- [Chapters and transcripts](docs/chapters-transcripts.md): files, checks,
+  inline lists, captions, themes and players
 - [Podcasting 2.0 tags](docs/podcasting2.md): people, trailers, licenses,
   funding, moving a podcast
 - [Publishing to S3](docs/s3.md): upload, AWS, R2, permissions, recovery

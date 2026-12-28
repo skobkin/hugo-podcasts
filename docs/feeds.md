@@ -190,7 +190,7 @@ fields, such as `banner`, `platforms` and `social`, are not in the feed.
 | `link` | Address of that page | never |
 | `guid` | `podcast.guid`, see [GUID](#guid) | only in a preview, if the episode has none |
 | `pubDate` | Publication time (`publishDate`, or `date`) | never |
-| `description` | [Text](#text) of that page | without content and `description` |
+| `description` | [Text](#text) of that page | without text |
 | `content:encoded` | The same text in full | with `description` |
 | `enclosure` | The `audio` file, see [enclosures](#enclosures) | never |
 | `itunes:episodeType` | `episodeType`, by default `full` | never |
@@ -200,9 +200,9 @@ fields, such as `banner`, `platforms` and `social`, are not in the feed.
 | `itunes:explicit` | `explicit` of the episode, otherwise of the show | if neither states it |
 | `itunes:image` | `artwork` of the episode | if the episode declares none, or uses the same [`ref`](assets.md#forms) as the show |
 
-An item can also have [Podcasting 2.0 tags](podcasting2.md). Other episode
-fields, such as `banner`, `chapters`, `transcripts` and `platforms`, are not in
-the feed.
+An item can also have [Podcasting 2.0 tags](podcasting2.md), among them those
+for [chapters and transcripts](chapters-transcripts.md). Other episode fields,
+such as `banner` and `platforms`, are not in the feed.
 
 ## Text
 
@@ -213,9 +213,13 @@ The text of a show or an episode is the first of these that is not empty:
 
 1. The rendered content of its primary page.
 2. The plain `description` in the front matter, escaped as HTML.
-3. For a channel, its title. An item then has no text.
+3. For a channel, its title. An item then has no text, unless it gets a chapter
+   list.
 
-Text is not truncated. Timestamps that you write stay as they are.
+Text is not truncated. Timestamps that you write stay as they are. With
+`inlineChapters: auto`, a
+[list of the chapters](chapters-transcripts.md#inline-chapters) follows the text
+of an item.
 
 These changes make the text independent of its page:
 
@@ -298,7 +302,9 @@ The feeds of `serve` and of a `--preview` build differ from production:
 
 - Drafts, scheduled and expired episodes are included.
 - An episode without a GUID has no `guid` element.
-- Podcasting 2.0 tags are the same, for the episodes that are included.
+- Podcasting 2.0 tags are the same, for the episodes that are included. Only
+  `serve` also writes those whose `local` files have no
+  [`https` address](podcasting2.md#requirements-and-recommendations).
 - `itunes:block` is `Yes`, and hubs are left out.
 
 In `serve`, links and the addresses of `local` files point to the preview
@@ -350,7 +356,8 @@ says what you have to add.
 | `itunes:explicit` | recommended | Taken from the show if the episode does not state it. |
 | `itunes:episode` | situational, **mandatory for each episode of a serial show** | Set `episode`. The build does not check this. |
 | `itunes:season`, `itunes:episodeType` | situational | Set `season`; the type is always written. |
-| `itunes:title`, `itunes:block`, `podcast:chapters`, `podcast:transcript` | situational | Not supported. |
+| `podcast:chapters`, `podcast:transcript` | situational | Set [`chapters` and `transcripts`](chapters-transcripts.md). |
+| `itunes:title`, `itunes:block` | situational | Not supported for items. |
 
 The limits for text differ in size and in unit:
 
@@ -361,7 +368,8 @@ The limits for text differ in size and in unit:
 | Any tag without a limit of its own | 255 characters |
 
 The text in the feed is HTML. Apple does not say whether it counts the tags, so
-leave some room. The build neither measures nor truncates the text. For an item,
+leave some room. A chapter list of `auto` is part of it. The build neither
+measures nor truncates the text. For an item,
 Apple names the HTML elements `p`, `ol`, `ul`, `li` and `a`.
 
 Apple also requires:
@@ -402,6 +410,7 @@ The build makes sure that:
   of a show share an audio address;
 - the [Podcasting 2.0 tags](podcasting2.md#requirements-and-recommendations) have
   valid values;
+- chapters and transcripts [pass their checks](chapters-transcripts.md#checks);
 - the feed path does not conflict with [other output](authoring.md#route-conflicts);
 - the file at the feed path is exactly the prepared feed. Another file there is
   an error and is not overwritten;
@@ -423,7 +432,6 @@ the rules of directories, or that links, enclosures and hubs answer.
 
 ## Limitations
 
-- Chapters and transcripts are not in the feed.
 - Not all [Podcasting 2.0 tags](podcasting2.md#not-supported) are supported.
 - There is no `lastBuildDate`.
 - There is no paging: one file has all episodes.

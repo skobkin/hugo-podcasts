@@ -158,7 +158,9 @@ The kind comes from the field that refers to the file, not from its name.
 | image | `webp` | `image/webp` |
 
 A transcript's `format` field replaces its extension. Image contents must match
-the type; other contents are not inspected. Empty files are rejected.
+the type. Chapters and transcripts other than HTML are
+[checked](chapters-transcripts.md#checks). Audio and HTML contents are not
+inspected. Empty files are rejected.
 
 `mimeType` is meant for both feed enclosures and the `Content-Type` of a stored
 object.
@@ -322,6 +324,11 @@ the media root is never published as a whole. `s3` assets are not copied.
   Therefore do not edit files in `public` in place.
 
 `serve` does not copy local assets. It serves them from the media root.
+
+If you [run Hugo yourself](../README.md#commands), note that `prepare` checks
+chapters and transcripts and writes the chapter lists of the feeds. `copy-media`
+and `verify` do not repeat this. They compare files with the inventory, so run
+`prepare` again after you change one.
 
 You do not need static mounts for media. In particular, do not mount the whole
 media root: it would publish private and `s3` files, and `verify` fails.

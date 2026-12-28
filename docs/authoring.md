@@ -110,7 +110,7 @@ prefix = "shows/"
 | `social` | list of link | no | none | Social profiles. |
 | `feedPath` | path | no | `feed.xml` | Where the [feed](feeds.md) is published: relative to the show page, or to the site root with a leading `/`. |
 | `hubs` | list of URL | no | none | WebSub [hubs](feeds.md#hubs) that the feed announces. |
-| `inlineChapters` | `off`, `manual`, `auto` | no | `off` | Inline chapter mode. Write `"off"` in quotes. |
+| `inlineChapters` | `off`, `manual`, `auto` | no | `off` | [Chapter list](chapters-transcripts.md#inline-chapters) in feed items. Write `"off"` in quotes. |
 
 These are for the [Podcasting 2.0 tags](podcasting2.md) of the feed only. None is
 required, and without them the feed does not have the tag.
@@ -141,9 +141,9 @@ required, and without them the feed does not have the tag.
 | `audio` | asset audio | yes | | The audio file. |
 | `artwork` | asset image | no | show | Cover. |
 | `banner` | asset image | no | none | Banner. |
-| `chapters` | asset chapters | no | none | Podcasting 2.0 chapter JSON. |
-| `inlineChapters` | `off`, `manual`, `auto` | no | show | Inline chapter mode. |
-| `transcripts` | list of transcript | no | none | See below. |
+| `chapters` | asset chapters | no | none | [Chapters](chapters-transcripts.md) in the JSON Chapters format. |
+| `inlineChapters` | `off`, `manual`, `auto` | no | show | [Chapter list](chapters-transcripts.md#inline-chapters) in the text of the feed item. |
+| `transcripts` | list of transcript | no | none | [Transcripts](chapters-transcripts.md). See below. |
 | `credits` | list of credit | no | none | Episode credits. |
 | `license` | license choice | no | show, then site | License. |
 | `platforms` | list of link | no | none | Episode on listening platforms. |
@@ -161,8 +161,10 @@ A transcript is a map. It takes the [asset fields](assets.md#forms) (`source`,
 |---|---|---|---|
 | `language` | no | first spoken language | Language of the text. |
 | `format` | no | file extension | `srt`, `vtt`, `json` or `html`. |
+| `rel` | no | none | `captions` for a [timed transcript](chapters-transcripts.md#captions). |
 
-Each pair of language and format may appear once.
+Each pair of language and format may appear once, whatever the
+[letter case](chapters-transcripts.md#languages) of the language.
 
 ## Person (`data/podcasts/people`)
 

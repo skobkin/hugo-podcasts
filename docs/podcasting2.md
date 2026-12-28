@@ -55,6 +55,8 @@ In an item:
 | `podcast:season` | `season`, with the name from the [`seasons`](#numbers) of the show |
 | `podcast:episode` | `episode`, with `episodeDisplay` |
 | `podcast:socialInteract` | [`discussion`](#discussion) with a `protocol` |
+| `podcast:chapters` | [`chapters`](chapters-transcripts.md) |
+| `podcast:transcript` | each of the [`transcripts`](chapters-transcripts.md), in the written order |
 
 In both, each from the fields of the show or the episode itself:
 
@@ -76,9 +78,11 @@ The build enforces what the namespace requires:
 - the presence of required values;
 - `https` for all addresses. A funding link, a trailer, a license or a root post
   with `http` is an error. The profile and the picture of a person are optional,
-  so they are left out of the feed with a warning. Pages still use them. If the
+  so they are left out of the feed with a warning. So are
+  [chapters and transcripts](chapters-transcripts.md#https). Pages still use all
+  of them. If the
   base URL of the site itself has `http`, trailers must be in S3 or have a
-  `legacyURL` with `https`. This does not apply to `serve`.
+  `legacyURL` with `https`. `serve` does not require `https` of `local` files.
 
 It does not measure lengths. The namespace recommends these limits, and an app
 may cut a longer text. The feed always has the complete text.
@@ -409,6 +413,9 @@ podcast:
 ---
 ```
 
+For old show notes, subtitles and chapters, see
+[chapters and transcripts](chapters-transcripts.md#move-from-an-old-podcast).
+
 The feed has as many items as before, with their GUIDs. A `legacyURL` with `http`
 is fine for an enclosure, but not for a trailer.
 
@@ -426,9 +433,8 @@ These tags appear in older proposals and feeds, but not in the current namespace
 | `podcast:social` | Profiles in `social` are shown on pages. |
 | `podcast:id` | IDs of other services are not published in the feed. Links in `platforms` are shown on pages. |
 
-The build never turns their contents into another tag.
-`podcast:chapters` and `podcast:transcript` are not written yet. The other tags of
-the namespace, such as `podcast:value`, are not supported either.
+The build never turns their contents into another tag. The other tags of the
+namespace, such as `podcast:value`, are not supported either.
 
 ## After an update of this module
 
@@ -442,5 +448,19 @@ Feeds that were made before these tags existed get:
   value. It was never in a feed, only on the page of the show.
 
 Control characters in names, roles and groups of credited people are an error now,
-because XML cannot represent them. Items, their GUIDs, enclosures and iTunes tags
-do not change.
+because XML cannot represent them.
+
+Feeds that were made before chapters and transcripts were in them change too:
+
+- Episodes with `chapters` or `transcripts` get `podcast:chapters` and
+  `podcast:transcript`.
+- A show with `inlineChapters: auto` now gets a
+  [chapter list](chapters-transcripts.md#inline-chapters) in the text of its
+  items. Set `manual` on every episode whose text has its own timestamps.
+- The files are now [checked](chapters-transcripts.md#checks). A broken file, or
+  a time after the `duration`, stops the build.
+- Two transcripts whose languages differ only by letter case, with the same
+  format, are an error now.
+
+Items, their GUIDs, enclosures and iTunes tags do not change, apart from the
+chapter list in the text.
