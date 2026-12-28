@@ -1,6 +1,32 @@
 package media
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestSignedAddresses(t *testing.T) {
+	const secret = "hunter2"
+	for name, check := range map[string]func(string) error{"CheckLink": CheckLink, "CheckReference": CheckReference} {
+		for _, query := range []string{
+			"X-Amz-Signature=" + secret,
+			"X-Amz-Algorithm=a&amp;X-Amz-Signature=" + secret,
+			"v=1;sig=" + secret,
+			"sig=" + secret + "%",
+			"%73ig=" + secret,
+		} {
+			err := check("https://example.org/a.png?" + query)
+			if err == nil || !strings.Contains(err.Error(), "signed") || strings.Contains(err.Error(), secret) {
+				t.Errorf("%s with %q = %v", name, query, err)
+			}
+		}
+		for _, query := range []string{"", "a=1;b=2&amp;c=%", "design=1&q=sig"} {
+			if err := check("https://example.org/a.png?" + query); err != nil {
+				t.Errorf("%s with %q = %v", name, query, err)
+			}
+		}
+	}
+}
 
 func TestSameURLKey(t *testing.T) {
 	key := func(raw string) string {

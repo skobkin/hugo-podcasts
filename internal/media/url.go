@@ -107,8 +107,14 @@ func CheckLink(raw string) error {
 	return checkUnsigned(u)
 }
 
+// checkUnsigned splits the query itself, because url.ParseQuery drops a pair with
+// a semicolon, such as one after "&amp;", or with a broken escape.
 func checkUnsigned(u *url.URL) error {
-	for name := range u.Query() {
+	for _, pair := range strings.FieldsFunc(u.RawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, _, _ := strings.Cut(pair, "=")
+		if decoded, err := url.QueryUnescape(name); err == nil {
+			name = decoded
+		}
 		if signingParameters[strings.ToLower(name)] {
 			return errors.New("looks like a signed or credentialed URL, which must not be published")
 		}
