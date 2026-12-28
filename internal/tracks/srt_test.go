@@ -63,6 +63,7 @@ func TestSRTMessages(t *testing.T) {
 		"not UTF": {in: "1\n" + good + "\n\xff", errors: []string{"line 3 is not valid UTF-8"}},
 		"blank line inside a text": {in: "1\n" + good + "\n" + secret + "\n\n" + secret + "\n",
 			errors: []string{"line 5: expected a cue number and a timing line; remove any blank line"}},
+		"placeholder lines": {in: "1\n" + good + "\n\u00a0\n" + secret + "\n\u3000\n" + secret + "\n\n\u00a0\n" + srt(2, good) + "\u00a0\n"},
 		"missing blank line": {in: "1\n" + good + "\n" + secret + "\n2\n" + good + "\n",
 			errors: []string{"cue 1 (line 1): line 5 is a timing line inside the text; add a blank line"}},
 		"missing number": {in: good + "\n" + secret, errors: []string{"cue 1 (line 1): the number line is missing"}},

@@ -17,14 +17,16 @@ var (
 
 func (t *transcript) srt(b []byte) {
 	lines := textLines(b)
-	blank := func(i int) bool { return i >= len(lines) || strings.TrimSpace(lines[i]) == "" }
+	// Only spaces and tabs make a line blank. A no-break or an ideographic space
+	// keeps a line of the text free on purpose.
+	blank := func(i int) bool { return i >= len(lines) || strings.Trim(lines[i], " \t\v\f") == "" }
 	if keyword(lines[0], "WEBVTT") {
 		t.problems.add(`line 1: this is a WebVTT file; set format to "vtt"`)
 		return
 	}
 	n := 0 // counts only what starts like a cue
 	for i := 0; i < len(lines); i++ {
-		if blank(i) {
+		if strings.TrimSpace(lines[i]) == "" { // between cues, any space is blank
 			continue
 		}
 		first := i
