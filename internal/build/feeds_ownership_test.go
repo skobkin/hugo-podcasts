@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -282,7 +283,39 @@ func TestServeFeeds(t *testing.T) {
 	s := newSite(t)
 	const legacy = "https://site.example.org/radio/audio/dawn-old.mp3"
 	s.replace(dawnFile, "audio: field-notes/dawn.mp3", "audio: {source: field-notes/dawn.mp3, legacyURL: \""+legacy+"\"}")
+	// Old addresses of files that the development server has itself.
+	s.replace(dawnFile, "source: texts/dawn.srt", "source: texts/dawn.srt\n      legacyURL: http://old.example.net/dawn.srt")
+	s.replace(pilotFile, "chapters: chapters/pilot.json", "chapters: {source: chapters/pilot.json, legacyURL: http://old.example.net/pilot.json}")
 	srv := s.serve("")
+
+	// The server has no HTTPS, and still its feeds keep the tags, with its own addresses.
+	tracksOf := func(feed, guid string) []string {
+		t.Helper()
+		_, body := srv.get(srv.base + feed)
+		for _, i := range readPodcast(t, body).items {
+			if i.guid == guid {
+				return slices.Concat(named(i.elements, "chapters"), named(i.elements, "transcript"))
+			}
+		}
+		t.Fatalf("%s has no item %s", feed, guid)
+		return nil
+	}
+	equal(t, "tracks of dawn", tracksOf(fieldFeed, "http://old.example.net/?p=12"), []string{
+		`transcript language="en" type="application/x-subrip" url="` + srv.base + `texts/dawn.srt"`,
+	})
+	equal(t, "tracks of the pilot", tracksOf(exampleFeed, feedBase+"@example-show/episodes/pilot/"), []string{
+		`chapters type="application/json+chapters" url="` + srv.base + `chapters/pilot.json"`,
+		`transcript language="en" rel="captions" type="application/x-subrip" url="` + srv.base + `texts/pilot.en.srt"`,
+		`transcript language="ru" type="application/x-subrip" url="` + srv.base + `texts/pilot.ru.srt"`,
+	})
+	for name, source := range map[string]string{
+		"texts/dawn.srt": "texts/dawn.srt", "chapters/pilot.json": "chapters/pilot.json",
+		"texts/pilot.en.srt": "texts/pilot.en.srt", "texts/pilot.ru.srt": "texts/pilot.ru.srt",
+	} {
+		if response, body := srv.get(srv.base + name); response.StatusCode != http.StatusOK || body != s.read("media/"+source) {
+			t.Errorf("%s: %s", name, response.Status)
+		}
+	}
 
 	var body string
 	for _, method := range []string{http.MethodHead, http.MethodGet} {

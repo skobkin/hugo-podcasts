@@ -366,7 +366,17 @@ func TestLocalFeedAddresses(t *testing.T) {
 			equal(t, "RSS image", feed.Channel.Image.URL, base+"images/show-cover.png")
 			equal(t, "channel artwork", feed.Channel.Artwork, []rssHref{{base + "images/show-cover.png"}})
 			equal(t, "episode artwork", item.Artwork, []rssHref{{base + "images/pilot-cover.png"}})
-			for _, name := range []string{"audio/pilot.mp3", "images/show-cover.png", "images/pilot-cover.png"} {
+			items := publishedPodcast(t, public, "show/feed.xml").items
+			i := slices.IndexFunc(items, func(i podcastItem) bool { return i.guid == "local-example-0001" })
+			equal(t, "chapters", named(items[i].elements, "chapters"), []string{
+				`chapters type="application/json+chapters" url="` + base + `chapters/pilot.json"`,
+			})
+			equal(t, "transcripts", named(items[i].elements, "transcript"), []string{
+				`transcript language="en" rel="captions" type="text/vtt" url="` + base + `texts/pilot.vtt"`,
+				`transcript language="en" type="application/json" url="` + base + `texts/pilot.json"`,
+			})
+			for _, name := range []string{"audio/pilot.mp3", "images/show-cover.png", "images/pilot-cover.png",
+				"chapters/pilot.json", "texts/pilot.vtt", "texts/pilot.json"} {
 				if !exists(public + "/" + name) {
 					t.Errorf("%s is not in the output", name)
 				}
