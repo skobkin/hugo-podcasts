@@ -171,6 +171,10 @@ func (o *Options) prepare(dir string) error {
 	if err != nil {
 		return err
 	}
+	chapters, err := o.readTracks(&result.Catalog, inv)
+	if err != nil {
+		return err
+	}
 	staticClaims, err := claimStatic(static, inv)
 	if err != nil {
 		return err
@@ -185,7 +189,7 @@ func (o *Options) prepare(dir string) error {
 	if m.Inventory, err = writeJSON(filepath.Join(dir, inventoryFile), inv); err != nil {
 		return err
 	}
-	feeds, err := o.prepareFeeds(config, dir, &result.Catalog, inv)
+	feeds, err := o.prepareFeeds(config, dir, &result.Catalog, inv, chapters)
 	if err != nil {
 		return err
 	}

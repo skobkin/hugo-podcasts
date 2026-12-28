@@ -100,6 +100,7 @@ func TestParseChaptersProblems(t *testing.T) {
 		"boolean start":    {chapterList(`{"startTime": true}`), []string{"chapter 1: startTime must be a number"}},
 		"negative":         {chapterList(`{"startTime": -1}`), []string{"chapter 1: startTime must not be negative"}},
 		"huge":             {chapterList(`{"startTime": 1e999}`), []string{"chapter 1: startTime is too large"}},
+		"implausible":      {chapterList(`{"startTime": 1000000001}`), []string{"chapter 1: startTime is too large"}},
 		"huge end":         {chapterList(`{"startTime": 0, "endTime": 1e999}`), []string{"chapter 1: endTime is too large"}},
 		"descending":       {chapterList(`{"startTime": 10}, {"startTime": 9.5}`), []string{"chapter 2: starts at 00:00:09.500, before"}},
 		"end equals start": {chapterList(`{"startTime": 5, "endTime": 5}`), []string{"chapter 1: endTime 00:00:05.000 must be later"}},
@@ -147,10 +148,10 @@ func TestChaptersBeyond(t *testing.T) {
 		{Start: 50, End: seconds(101)},
 	}
 	says(t, tracks.ChaptersBeyond(chapters, 100))
-	says(t, tracks.ChaptersBeyond([]tracks.Chapter{{Start: 101.001}, {Start: 1, End: seconds(14400.5)}, {Start: 1e300}}, 100),
+	says(t, tracks.ChaptersBeyond([]tracks.Chapter{{Start: 101.001}, {Start: 1, End: seconds(14400.5)}, {Start: 999999999}}, 100),
 		"chapter 1: the start 00:01:41.001 is after the end of the episode (00:01:40.000)",
 		"chapter 2: the end 04:00:00.500",
-		"chapter 3: the start 1e+300 s")
+		"chapter 3: the start 277777:46:39.000")
 	if got := tracks.ChaptersBeyond(slices.Repeat([]tracks.Chapter{{Start: 9}}, 13), 1); len(got) != 11 || got[10] != "and 3 more problems" {
 		t.Errorf("problems = %q", got)
 	}

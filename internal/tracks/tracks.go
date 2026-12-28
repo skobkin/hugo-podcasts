@@ -8,6 +8,9 @@ package tracks
 // which is stated in whole seconds and may have been rounded in either direction.
 const Tolerance = 1
 
+// maxTime is about 31 years. It keeps every time countable in milliseconds.
+const maxTime = 1_000_000_000
+
 // Chapter is one entry of a chapters file, in the order of the file.
 type Chapter struct {
 	Start float64  // seconds, exactly as a reader of the JSON file has it

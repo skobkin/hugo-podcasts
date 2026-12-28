@@ -16,6 +16,7 @@ import (
 	"git.skobk.in/skobkin/hugo-podcasts/internal/feed"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/tracks"
 )
 
 // feedFile is the prepared feed of a show in the directory of a run or profile.
@@ -25,7 +26,7 @@ func feedFile(dir, show string) string { return filepath.Join(dir, feedsDir, sho
 // before the site is rendered, so that every way to publish it can compare the
 // output with them. The catalog and the inventory must be in dir already. It
 // returns the feeds by show ID.
-func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.Catalog, inv *inventory.Inventory) (map[string][]byte, error) {
+func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.Catalog, inv *inventory.Inventory, chapters map[string][]tracks.Chapter) (map[string][]byte, error) {
 	if len(catalog.Shows) == 0 {
 		return nil, nil
 	}
@@ -34,7 +35,7 @@ func (o *Options) prepareFeeds(config *siteConfig, dir string, catalog *content.
 		return nil, err
 	}
 	feeds, warnings, err := feed.Build(feed.Input{
-		Catalog: catalog, Inventory: inv, Texts: texts,
+		Catalog: catalog, Inventory: inv, Texts: texts, Chapters: chapters,
 		CanonifyURLs: config.CanonifyURLs, RelativeURLs: config.RelativeURLs, Serving: o.serving,
 	})
 	if err != nil {

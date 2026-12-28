@@ -91,7 +91,7 @@ func TestPublishedDestinations(t *testing.T) {
 	s.replace(dawnFile, "source: texts/dawn.srt", `source: texts/dawn.srt
       destination: "`+odd+`"`)
 	// The source name is decomposed, the destination is composed.
-	s.write("media/texts/cafe\u0301.srt", "coffee")
+	s.write("media/texts/cafe\u0301.srt", "1\n00:00:00,000 --> 00:00:01,000\nSynthetic coffee.\n")
 	s.page("content/en/field-notes/episodes/extra.md", `
 title: Extra
 date: 2024-06-01T00:00:00Z
@@ -249,7 +249,7 @@ func TestMediaChangedDuringBuild(t *testing.T) {
 			public := s.build()
 			if !tc.previous {
 				// The previous site has other bytes, so they cannot be reused.
-				s.write("media/"+dawnText, "new "+s.read("media/"+dawnText))
+				s.write("media/"+dawnText, "1"+s.read("media/"+dawnText)) // as the number of the first cue
 			}
 			before := tree(t, public)
 			s.script("case \"$*\" in *--printPathWarnings*) " + tc.change + ";; esac\nexec '" + hugoPath + "' \"$@\"\n")

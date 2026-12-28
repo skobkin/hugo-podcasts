@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"strconv"
 	"unicode/utf8"
@@ -129,7 +128,7 @@ func timeField(o object, name, pos string, l *list) *float64 {
 	// The value is known to be valid JSON, so only a number parses here.
 	t, err := strconv.ParseFloat(string(raw), 64)
 	switch {
-	case errors.Is(err, strconv.ErrRange) || math.IsInf(t, 0):
+	case errors.Is(err, strconv.ErrRange) || t > maxTime:
 		l.add("%s%s is too large", pos, name)
 	case err != nil:
 		l.add("%s%s must be a number of seconds", pos, name)

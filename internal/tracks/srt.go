@@ -70,11 +70,10 @@ func srtTimes(line string) (start, end float64, err error) {
 
 // seconds adds up the digits of a timing line. The hours may be empty.
 func seconds(hours, minutes, secs, millis string) (float64, error) {
-	// More digits could not be counted exactly.
-	if len(hours) > 9 {
+	h, err := strconv.ParseInt("0"+hours, 10, 64)
+	if err != nil || h > maxTime/3600 {
 		return 0, errors.New("the hours are too large")
 	}
-	h, _ := strconv.ParseInt("0"+hours, 10, 64)
 	m, _ := strconv.ParseInt(minutes, 10, 64)
 	s, _ := strconv.ParseInt(secs, 10, 64)
 	ms, _ := strconv.ParseInt(millis, 10, 64)

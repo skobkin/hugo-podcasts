@@ -177,11 +177,6 @@ func (l *list) result(noun string) []string {
 
 // clock writes seconds as 03:58:31.500.
 func clock(seconds float64) string {
-	// A time this large cannot be counted in milliseconds, and nobody reads it
-	// as a clock time.
-	if seconds >= 1e12 {
-		return fmt.Sprintf("%g s", seconds)
-	}
 	ms := int64(math.Round(seconds * 1000))
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3_600_000, ms/60_000%60, ms/1000%60, ms%1000)
 }
