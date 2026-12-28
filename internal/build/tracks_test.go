@@ -442,6 +442,15 @@ func TestTracksWithoutHTTPS(t *testing.T) {
 		}
 	}
 	pilot := page(t, public, "@example-show/episodes/getting-started")
+	// What a player needs besides the link.
+	for _, want := range []string{
+		`<li data-podcast-transcript="en" data-podcast-format="srt" data-podcast-rel="captions">`,
+		`<li data-podcast-transcript="ru" data-podcast-format="srt">`,
+	} {
+		if !strings.Contains(pilot, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
 	for _, name := range []string{"chapters/pilot.json", "texts/pilot.en.srt", "texts/pilot.ru.srt"} {
 		if !strings.Contains(pilot, `href="`+base+name+`"`) {
 			t.Errorf("the page does not link %s", name)

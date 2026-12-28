@@ -156,7 +156,7 @@ Optional fields of chapters:
 | `endTime` | A number greater than `startTime`. Gaps and overlaps between chapters are fine. |
 | `title` | A string that XML can represent. |
 | `toc` | `true` or `false`. |
-| `img`, `url` | A string: empty, or an absolute URL without a user name, password or signature parameter. It need not be percent-encoded, and schemes such as `mailto` are fine, but not `javascript`, `vbscript`, `data` or `file`. |
+| `img`, `url` | A string: empty, or an absolute URL without a user name, password or signature parameter. Characters need not be percent-encoded, except that a `%` must start a valid escape. No spaces around it. Schemes such as `mailto` are fine, but not `javascript`, `vbscript`, `data` or `file`. |
 | `location` | An object with non-empty strings `name` and `geo`. |
 
 At the root, `author`, `title`, `podcastName`, `description` and `fileName` are

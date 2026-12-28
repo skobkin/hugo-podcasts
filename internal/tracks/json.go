@@ -53,7 +53,7 @@ func decodeFile(b []byte, example string, l *list) object {
 	return root
 }
 
-var version = regexp.MustCompile(`^([0-9]+)(\.[0-9]+){0,2}$`)
+var version = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+){0,2}$`)
 
 func checkVersion(root object, example string, l *list) {
 	v, ok := asString(root.field("version"))

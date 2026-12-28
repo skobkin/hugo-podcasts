@@ -80,6 +80,7 @@ func TestParseChaptersProblems(t *testing.T) {
 		"not UTF-8":       {"{\r\n\"a\": \"\xff\"}", []string{"line 2 is not valid UTF-8"}},
 		"array root":      {`[]`, []string{"must be a JSON object"}},
 		"null root":       {`null`, []string{"must be a JSON object"}},
+		"leading zero":    {`{"version": "01.2.0", "chapters": []}`, []string{`version must be a string such as "1.2.0"`}},
 		"no version":      {`{"chapters": []}`, []string{"version is missing"}},
 		"null version":    {`{"version": null, "chapters": []}`, []string{"version is missing"}},
 		"number version":  {`{"version": 1.2, "chapters": []}`, []string{"version must be a string"}},
