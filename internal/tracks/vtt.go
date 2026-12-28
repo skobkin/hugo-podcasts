@@ -36,7 +36,10 @@ func (t *transcript) vtt(b []byte) {
 			i++
 		}
 		block := lines[first : i+1]
-		if keyword(block[0], "NOTE") || keyword(block[0], "STYLE") || keyword(block[0], "REGION") {
+		// Unlike NOTE, the other two stand alone on their line. With more text, it is
+		// the identifier of a cue.
+		word := strings.TrimRight(block[0], " \t")
+		if keyword(block[0], "NOTE") || word == "STYLE" || word == "REGION" {
 			for j, line := range block {
 				if strings.Contains(line, "-->") {
 					t.problems.add("line %d: a NOTE, STYLE or REGION block must not contain -->; add a blank line before the cue", first+j+1)
