@@ -18,9 +18,13 @@ podcast:
     # Kept as published, so that existing downloads are not repeated.
     legacyURL: https://site.example.org/radio/audio/old-name.mp3
   chapters: chapters/pilot.json
+  # The timestamps in the text are written by hand, and the show has "auto".
+  inlineChapters: manual
   transcripts:
     - source: texts/pilot.en.srt
       language: en
+      # A migrated SRT with times, so apps may show it as captions.
+      rel: captions
     - source: texts/pilot.ru.srt
       language: ru
   credits:

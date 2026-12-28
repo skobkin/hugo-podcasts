@@ -12,6 +12,7 @@ podcast:
   chapters: chapters/pilot.json
   transcripts:
     - source: texts/pilot.vtt
+      rel: captions
     - source: texts/pilot.json
   credits:
     - person: robin

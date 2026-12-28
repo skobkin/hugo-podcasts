@@ -1,0 +1,15 @@
+{
+  "version": "1.2.0",
+  "author": "Example Studio",
+  "title": "Synthetic chapters of two parts",
+  "chapters": [
+    {"startTime": 0.5, "title": "Part one begins"},
+    {"startTime": 1.2, "title": "Questions & <answers>"},
+    {"startTime": 1.8, "title": "A page about it", "url": "https://example.org/notes", "img": "https://example.org/notes.png"},
+    {"startTime": 2, "img": "https://example.org/marker.png", "toc": false},
+    {"startTime": 2.4, "title": "Part two begins"},
+    {"startTime": 2.9},
+    {"startTime": 3.5, "endTime": 4, "title": "A short aside"},
+    {"startTime": 4.2, "title": "Goodbye"}
+  ]
+}

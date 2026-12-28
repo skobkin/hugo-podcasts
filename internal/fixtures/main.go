@@ -48,6 +48,7 @@ func generate(site, dir string) error {
 // spec describes the files of one site by their slash-separated paths.
 type spec struct {
 	audio  map[string]string     // ID3 title
+	frames map[string]int        // of audio files that last more than a second
 	images map[string]color.RGBA // fill colour
 	texts  map[string]string     // whole content
 }
@@ -72,6 +73,8 @@ var exampleSpec = spec{
 		"private/retired.mp3":       "Synthetic retired episode",
 		"private/unreferenced.mp3":  "Synthetic unreferenced file",
 	},
+	// About five seconds, for chapters that are seconds apart.
+	frames: map[string]int{"example-show/Part 1+2.mp3": 192},
 	images: map[string]color.RGBA{
 		"images/example-show-cover.png":  {R: 0x1f, G: 0x6f, B: 0xb2, A: 0xff},
 		"images/example-show-banner.png": {R: 0x2e, G: 0x8b, B: 0x57, A: 0xff},
@@ -111,6 +114,22 @@ Nothing was recorded.
   "chapters": [
     {"startTime": 0, "title": "Synthetic introduction"},
     {"startTime": 0.5, "title": "Synthetic ending"}
+  ]
+}
+`,
+		"chapters/parts.json": `{
+  "version": "1.2.0",
+  "author": "Example Studio",
+  "title": "Synthetic chapters of two parts",
+  "chapters": [
+    {"startTime": 0.5, "title": "Part one begins"},
+    {"startTime": 1.2, "title": "Questions & <answers>"},
+    {"startTime": 1.8, "title": "A page about it", "url": "https://example.org/notes", "img": "https://example.org/notes.png"},
+    {"startTime": 2, "img": "https://example.org/marker.png", "toc": false},
+    {"startTime": 2.4, "title": "Part two begins"},
+    {"startTime": 2.9},
+    {"startTime": 3.5, "endTime": 4, "title": "A short aside"},
+    {"startTime": 4.2, "title": "Goodbye"}
   ]
 }
 `,
@@ -160,7 +179,11 @@ func fixtures(site string) (map[string][]byte, error) {
 	}
 	files := map[string][]byte{}
 	for name, title := range s.audio {
-		files[name] = silentMP3(title)
+		frames, ok := s.frames[name]
+		if !ok {
+			frames = 39 // about a second
+		}
+		files[name] = silentMP3(title, frames)
 	}
 	for name, c := range s.images {
 		b, err := solidPNG(c)
@@ -175,13 +198,12 @@ func fixtures(site string) (map[string][]byte, error) {
 	return files, nil
 }
 
-// silentMP3 returns an ID3v2.3 tag with a title, followed by about one second
-// of silent MPEG-1 Layer III audio: mono, 44.1 kHz, 32 kbit/s.
-func silentMP3(title string) []byte {
+// silentMP3 returns an ID3v2.3 tag with a title, followed by frames of silent
+// MPEG-1 Layer III audio: mono, 44.1 kHz, 32 kbit/s.
+func silentMP3(title string, frames int) []byte {
 	const (
 		bitRate    = 32000
-		sampleRate = 44100
-		frames     = 39 // 1152 samples each
+		sampleRate = 44100 // a frame has 1152 samples
 	)
 
 	// TIT2 body: encoding byte 0 (ISO-8859-1), then the ASCII title.

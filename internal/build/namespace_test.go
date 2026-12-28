@@ -135,7 +135,10 @@ func TestExampleNamespace(t *testing.T) {
 	public := newSite(t).build()
 	for name, want := range map[string]podcastElements{
 		exampleFeed: {exampleChannel, []podcastItem{
-			{"example-show-0002", []string{`season name="Beginnings" "1"`, `episode display="2 and 3" "2"`, ccBy}},
+			{"example-show-0002", []string{
+				`season name="Beginnings" "1"`, `episode display="2 and 3" "2"`, ccBy,
+				`chapters type="application/json+chapters" url="https://site.example.org/radio/chapters/parts.json"`,
+			}},
 			{"urn:example:outtakes", []string{`season name="Beginnings" "1"`}},
 			{feedBase + "@example-show/episodes/pilot/", []string{
 				`season name="Beginnings" "1"`,
@@ -145,6 +148,9 @@ func TestExampleNamespace(t *testing.T) {
 				`person group="cast" role="guest" "Casey Placeholder"`,
 				`license url="https://site.example.org/terms/example-show-1.html" "example-show-terms-1"`,
 				`socialInteract protocol="activitypub" uri="https://social.example.net/@exampleshow/1"`,
+				`chapters type="application/json+chapters" url="https://site.example.org/radio/chapters/pilot.json"`,
+				`transcript language="en" rel="captions" type="application/x-subrip" url="https://site.example.org/radio/texts/pilot.en.srt"`,
+				`transcript language="ru" type="application/x-subrip" url="https://site.example.org/radio/texts/pilot.ru.srt"`,
 			}},
 			{"example-show-trailer", []string{ccBy}},
 		}},
@@ -153,6 +159,7 @@ func TestExampleNamespace(t *testing.T) {
 			{"http://old.example.net/?p=12", []string{
 				`person role="host" "Brook Sample"`,
 				`person href="https://ada.example.net/" img="https://site.example.org/radio/images/ada.png" role="guest" "Ada Example"`,
+				`transcript language="en" type="application/x-subrip" url="https://site.example.org/radio/texts/dawn.srt"`,
 			}},
 		}},
 	} {
@@ -162,7 +169,12 @@ func TestExampleNamespace(t *testing.T) {
 	local := publishedPodcast(t, copySite(t, "exampleLocalSite").build(), "show/feed.xml")
 	equal(t, "local site", local, podcastElements{nil, []podcastItem{
 		{"local-example-0002", nil},
-		{"local-example-0001", []string{`person img="https://podcast.example.org/show/images/host.png" role="host" "Robin Example"`}},
+		{"local-example-0001", []string{
+			`person img="https://podcast.example.org/show/images/host.png" role="host" "Robin Example"`,
+			`chapters type="application/json+chapters" url="https://podcast.example.org/show/chapters/pilot.json"`,
+			`transcript language="en" rel="captions" type="text/vtt" url="https://podcast.example.org/show/texts/pilot.vtt"`,
+			`transcript language="en" type="application/json" url="https://podcast.example.org/show/texts/pilot.json"`,
+		}},
 	}})
 }
 
@@ -501,6 +513,17 @@ func TestPreviewNamespace(t *testing.T) {
 	equal(t, "channel", publishedPodcast(t, public, exampleFeed).channel, exampleChannel)
 	feed := publishedFeed(t, public, exampleFeed)
 	equal(t, "block", str(feed.Channel.Block), "Yes")
+	// The pilot is public, so a preview announces the same files for it.
+	items := publishedPodcast(t, public, exampleFeed).items
+	i := slices.IndexFunc(items, func(i podcastItem) bool { return i.guid == feedBase+"@example-show/episodes/pilot/" })
+	if i < 0 {
+		t.Fatal("the preview feed lacks the pilot")
+	}
+	equal(t, "tracks of the pilot", slices.Concat(named(items[i].elements, "chapters"), named(items[i].elements, "transcript")), []string{
+		`chapters type="application/json+chapters" url="https://site.example.org/radio/chapters/pilot.json"`,
+		`transcript language="en" rel="captions" type="application/x-subrip" url="https://site.example.org/radio/texts/pilot.en.srt"`,
+		`transcript language="ru" type="application/x-subrip" url="https://site.example.org/radio/texts/pilot.ru.srt"`,
+	})
 	if strings.Contains(readFile(t, public+"/"+exampleFeed), `rel="hub"`) {
 		t.Error("the preview feed announces a hub")
 	}

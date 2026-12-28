@@ -15,6 +15,8 @@ podcast:
     source: "example-show/Part 1+2.mp3"
     destination: "sample/Part 1+2.mp3"
     mode: s3
-  inlineChapters: manual
+  duration: 5
+  # The show has inlineChapters "auto", so the visible chapters follow the text.
+  chapters: chapters/parts.json
 ---
 Two recordings joined into one episode.
