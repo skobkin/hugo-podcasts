@@ -26,7 +26,7 @@ func (b *builder) describe(show *content.Show, c *channel) {
 	c.Trailers = b.trailers(show)
 }
 
-func (b *builder) describeItem(e *content.Episode, out *item) {
+func (b *builder) describeItem(show *content.Show, e *content.Episode, out *item) {
 	if e.Season != nil {
 		out.PodcastSeason = &seasonNumber{Number: *e.Season, Name: e.SeasonName}
 	}
@@ -37,6 +37,18 @@ func (b *builder) describeItem(e *content.Episode, out *item) {
 	out.Funding, out.Txt = fundingLinks(e.Funding), txtRecords(e.Txt)
 	if d := e.Discussion; d != nil && d.Protocol != "" {
 		out.Discussion = &socialInteract{Protocol: d.Protocol, URI: d.RootURI}
+	}
+	owner := owned(show, e)
+	if address := b.secureAsset(owner, "podcast.chapters", "podcast:chapters", e.Chapters); address != "" {
+		out.Chapters = &chaptersFile{URL: address, Type: b.assets[e.Chapters].MIMEType}
+	}
+	for i, t := range e.Transcripts {
+		field := fmt.Sprintf("podcast.transcripts[%d]", i)
+		if address := b.secureAsset(owner, field, "podcast:transcript", t.Asset); address != "" {
+			out.Transcripts = append(out.Transcripts, transcript{
+				URL: address, Type: b.assets[t.Asset].MIMEType, Language: t.Language, Rel: t.Rel,
+			})
+		}
 	}
 }
 
@@ -55,8 +67,8 @@ func (b *builder) persons(credits []content.Credit, language string) []person {
 		owner := fmt.Sprintf("data/podcasts/people %q", c.Person)
 		out = append(out, person{
 			Name: p.NameIn(language), Role: c.Role, Group: c.Group,
-			Img:  b.secure(owner, "avatar", b.url(p.Avatar), b.local(p.Avatar)),
-			Href: b.secure(owner, "url", p.URL, false),
+			Img:  b.secureAsset(owner, "avatar", "podcast:person", p.Avatar),
+			Href: b.secure(owner, "url", "podcast:person", p.URL, false),
 		})
 	}
 	return out
@@ -67,12 +79,17 @@ func groupOf(c content.Credit) string { return cmp.Or(c.Group, "cast") }
 
 // secure returns an optional address, or "" if the namespace does not allow it.
 // The development server has no HTTPS, and its feeds are not published.
-func (b *builder) secure(owner, field, address string, served bool) string {
+func (b *builder) secure(owner, field, tag, address string, served bool) string {
 	if address == "" || served || media.IsHTTPS(address) {
 		return address
 	}
-	b.warnings.Add(owner, field, "does not use https, which the podcast namespace requires, so podcast:person leaves it out")
+	b.warnings.Add(owner, field, "does not use https, which the podcast namespace requires, so %s leaves it out", tag)
 	return ""
+}
+
+// secureAsset is secure for the address of an asset.
+func (b *builder) secureAsset(owner, field, tag, ref string) string {
+	return b.secure(owner, field, tag, b.url(ref), b.local(ref))
 }
 
 // local reports whether the development server answers for an asset.

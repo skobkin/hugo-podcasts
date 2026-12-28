@@ -17,6 +17,7 @@ import (
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/tracks"
 )
 
 // MIMEType is the media type of a feed.
@@ -43,6 +44,8 @@ type Input struct {
 	Catalog   *content.Catalog
 	Inventory *inventory.Inventory
 	Texts     map[string]Text // by key of Catalog.Pages
+	// Chapters are those of the chapters files, by asset reference.
+	Chapters map[string][]tracks.Chapter
 	// CanonifyURLs and RelativeURLs are Hugo's settings. With either, an address
 	// with a leading slash is relative to the base URL, not to the server root.
 	CanonifyURLs, RelativeURLs bool
@@ -216,13 +219,18 @@ func (b *builder) item(show *content.Show, e *content.Episode) item {
 			out.GUID.IsPermaLink = new(bool) // an omitted flag would mean true
 		}
 	}
-	if text := b.text(e.PrimaryLanguage, page); text != "" {
+	text := b.text(e.PrimaryLanguage, page)
+	// After the fallback to the description, which the list must not displace.
+	if e.InlineChapters == "auto" {
+		text = withChapters(text, b.Chapters[e.Chapters])
+	}
+	if text != "" {
 		out.Description, out.Content = &cdata{text}, &cdata{text}
 	}
 	if e.Artwork != show.Artwork { // otherwise the channel has it
 		out.Artwork = &href{b.url(e.Artwork)}
 	}
-	b.describeItem(e, &out)
+	b.describeItem(show, e, &out)
 	return out
 }
 

@@ -75,6 +75,8 @@ type item struct {
 	Funding        []funding       `xml:"podcast:funding"`
 	Txt            []txt           `xml:"podcast:txt"`
 	Discussion     *socialInteract `xml:"podcast:socialInteract"`
+	Chapters       *chaptersFile   `xml:"podcast:chapters"`
+	Transcripts    []transcript    `xml:"podcast:transcript"`
 }
 
 type cdata struct {
@@ -168,4 +170,16 @@ type episodeNumber struct {
 type socialInteract struct {
 	Protocol string `xml:"protocol,attr"`
 	URI      string `xml:"uri,attr"`
+}
+
+type chaptersFile struct {
+	URL  string `xml:"url,attr"`
+	Type string `xml:"type,attr"`
+}
+
+type transcript struct {
+	URL      string `xml:"url,attr"`
+	Type     string `xml:"type,attr"`
+	Language string `xml:"language,attr"`
+	Rel      string `xml:"rel,attr,omitempty"`
 }
