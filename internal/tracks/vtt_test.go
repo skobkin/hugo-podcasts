@@ -41,7 +41,7 @@ func TestVTTMessages(t *testing.T) {
 		"arrow in NOTE":  {in: "WEBVTT\n\nNOTE\n" + cue + "\n" + cue, errors: []string{"line 4: a NOTE, STYLE or REGION block"}},
 		"arrow in STYLE": {in: "WEBVTT\n\nSTYLE --> x\n\n" + cue, errors: []string{"line 3: a NOTE"}},
 		"blank line inside a text": {in: "WEBVTT\n\n" + cue + secret + "\n\n" + secret + "\n",
-			errors: []string{"cue 2 (line 6): has no timing line"}},
+			errors: []string{"line 6: expected a cue with a timing line"}},
 		"missing blank line": {in: "WEBVTT\n\n" + cue + secret + "\n" + cue,
 			errors: []string{"cue 1 (line 3): line 5 contains -->"}},
 		"comma":          {in: "WEBVTT\n\n00:01,000 --> 00:02,000\n", errors: []string{"cue 1 (line 3): the timing line must look like"}},

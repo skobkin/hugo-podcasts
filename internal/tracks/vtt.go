@@ -45,16 +45,16 @@ func (t *transcript) vtt(b []byte) {
 			}
 			continue
 		}
-		n++
-		pos := position(t.noun, n, first+1)
 		at := 0
 		if !strings.Contains(block[0], "-->") {
 			at = 1 // after the identifier
 		}
 		if at >= len(block) || !strings.Contains(block[at], "-->") {
-			t.problems.add("%s: has no timing line; remove any blank line inside the text of a cue", pos)
+			t.problems.add("line %d: expected a cue with a timing line; remove any blank line inside the text of a cue", first+1)
 			continue
 		}
+		n++
+		pos := position(t.noun, n, first+1)
 		start, end, err := vttTimes(block[at])
 		if err != nil {
 			t.problems.add("%s: %v", pos, err)

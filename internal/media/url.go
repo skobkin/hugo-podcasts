@@ -104,12 +104,35 @@ func CheckLink(raw string) error {
 	if err != nil {
 		return err
 	}
+	return checkUnsigned(u)
+}
+
+func checkUnsigned(u *url.URL) error {
 	for name := range u.Query() {
 		if signingParameters[strings.ToLower(name)] {
 			return errors.New("looks like a signed or credentialed URL, which must not be published")
 		}
 	}
 	return nil
+}
+
+// CheckReference validates an address inside a file that is published unchanged.
+// Other programs write such files, so characters that are not percent-encoded and
+// schemes such as mailto are accepted, but none that would run or show contents of
+// its own, and no secrets.
+func CheckReference(raw string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return errors.New("is not a valid URL")
+	case !u.IsAbs() || (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() == "":
+		return errors.New("must be an absolute URL")
+	case u.Scheme == "javascript" || u.Scheme == "vbscript" || u.Scheme == "data" || u.Scheme == "file":
+		return errors.New("has a scheme that is not allowed here; use the address of a page or picture")
+	case u.User != nil:
+		return errors.New("must not contain a user name or password")
+	}
+	return checkUnsigned(u)
 }
 
 // IsHTTPS reports whether an absolute URL uses HTTPS.

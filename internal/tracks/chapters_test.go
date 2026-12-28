@@ -109,11 +109,15 @@ func TestParseChaptersProblems(t *testing.T) {
 		"title type":       {chapterList(`{"startTime": 0, "title": ["` + secret + `"]}`), []string{"chapter 1: title must be a string"}},
 		"title character":  {chapterList(`{"startTime": 0, "title": "` + secret + `\u0001"}`), []string{"chapter 1: title contains the character U+0001"}},
 		"toc type":         {chapterList(`{"startTime": 0, "toc": "false"}`), []string{"chapter 1: toc must be true or false"}},
-		"url": {chapterList(`{"startTime": 0, "url": "` + secret + `", "img": "ftp://example.org/` + secret + `"}`),
+		"url": {chapterList(`{"startTime": 0, "url": "` + secret + `", "img": "//example.org/` + secret + `"}`),
 			[]string{"chapter 1: img must be an absolute", "chapter 1: url must be an absolute"}},
 		"signed img": {chapterList(`{"startTime": 0, "img": "https://example.org/a?sig=` + secret + `"}`), []string{"chapter 1: img looks like a signed"}},
-		"url type":   {chapterList(`{"startTime": 0, "url": 1}`), []string{"chapter 1: url must be a string"}},
-		"location":   {chapterList(`{"startTime": 0, "location": "` + secret + `"}`), []string{"chapter 1: location must be an object"}},
+		"url scheme": {chapterList(`{"startTime": 0, "url": "JavaScript:` + secret + `", "img": "data:image/png,` + secret + `"}`),
+			[]string{"chapter 1: img has a scheme that is not allowed", "chapter 1: url has a scheme that is not allowed"}},
+		"url secrets": {chapterList(`{"startTime": 0, "url": "https://a:` + secret + `@example.org/", "img": "https://example.org/?sig=` + secret + `"}`),
+			[]string{"chapter 1: img looks like a signed", "chapter 1: url must not contain a user name"}},
+		"url type": {chapterList(`{"startTime": 0, "url": 1}`), []string{"chapter 1: url must be a string"}},
+		"location": {chapterList(`{"startTime": 0, "location": "` + secret + `"}`), []string{"chapter 1: location must be an object"}},
 		"location fields": {chapterList(`{"startTime": 0, "location": {"Name": "x", "geo": ""}}`),
 			[]string{"chapter 1: location.name must be a non-empty string", "chapter 1: location.geo must be a non-empty string"}},
 	} {
@@ -138,6 +142,13 @@ func TestMessageLimit(t *testing.T) {
 	if len(problems) != 11 || problems[10] != "and 1 more problem" {
 		t.Errorf("problems = %q", problems)
 	}
+}
+
+func TestChapterAddresses(t *testing.T) {
+	t.Parallel()
+	_, problems := tracks.ParseChapters([]byte(chapterList(
+		`{"startTime": 0, "url": "https://example.org/страница?a=б c", "img": "https://example.org/рис.png"}, {"startTime": 1, "url": "mailto:a@example.org"}`)))
+	says(t, problems)
 }
 
 func TestChaptersBeyond(t *testing.T) {

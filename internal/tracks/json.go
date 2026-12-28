@@ -23,8 +23,9 @@ func (o object) field(name string) json.RawMessage {
 }
 
 // decodeFile reads the root object of a chapters file or a JSON transcript and
-// checks its version. A nil object comes with the reason.
-func decodeFile(b []byte, l *list) object {
+// checks its version, of which the messages give an example. A nil object comes
+// with the reason.
+func decodeFile(b []byte, example string, l *list) object {
 	if bytes.HasPrefix(b, []byte("\ufeff")) {
 		l.add("starts with a byte order mark; save the file as UTF-8 without one")
 		return nil
@@ -48,20 +49,20 @@ func decodeFile(b []byte, l *list) object {
 		l.add("must be a JSON object")
 		return nil
 	}
-	checkVersion(root, l)
+	checkVersion(root, example, l)
 	return root
 }
 
 var version = regexp.MustCompile(`^([0-9]+)(\.[0-9]+){0,2}$`)
 
-func checkVersion(root object, l *list) {
+func checkVersion(root object, example string, l *list) {
 	v, ok := asString(root.field("version"))
 	m := version.FindStringSubmatch(v)
 	switch {
 	case root.field("version") == nil:
-		l.add(`version is missing; add it as a string, such as "1.2.0"`)
+		l.add("version is missing; add it as a string, such as %q", example)
 	case !ok || m == nil:
-		l.add(`version must be a string such as "1.2.0"`)
+		l.add("version must be a string such as %q", example)
 	case m[1] != "1":
 		l.add("version: this major version is not supported; use version 1")
 	}
@@ -151,7 +152,7 @@ func startTime(o object, pos string, l *list) *float64 {
 }
 
 func (t *transcript) json(b []byte) {
-	root := decodeFile(b, &t.problems)
+	root := decodeFile(b, "1.0.0", &t.problems)
 	if root == nil {
 		return
 	}

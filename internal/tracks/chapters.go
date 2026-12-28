@@ -32,7 +32,7 @@ func ChaptersBeyond(chapters []Chapter, duration int) []string {
 }
 
 func parseChapters(b []byte, l *list) []Chapter {
-	root := decodeFile(b, l)
+	root := decodeFile(b, "1.2.0", l)
 	if root == nil {
 		return nil
 	}
@@ -74,7 +74,7 @@ func parseChapters(b []byte, l *list) []Chapter {
 		}
 		for _, name := range []string{"img", "url"} {
 			if link, ok := stringField(o, name, pos, l); ok && link != "" {
-				if err := media.CheckLink(link); err != nil {
+				if err := media.CheckReference(link); err != nil {
 					l.add("%s%s %v", pos, name, err)
 				}
 			}

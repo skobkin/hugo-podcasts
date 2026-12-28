@@ -18,7 +18,11 @@ var (
 func (t *transcript) srt(b []byte) {
 	lines := textLines(b)
 	blank := func(i int) bool { return i >= len(lines) || strings.TrimSpace(lines[i]) == "" }
-	n := 0
+	if keyword(lines[0], "WEBVTT") {
+		t.problems.add(`line 1: this is a WebVTT file; set format to "vtt"`)
+		return
+	}
+	n := 0 // counts only what starts like a cue
 	for i := 0; i < len(lines); i++ {
 		if blank(i) {
 			continue
@@ -28,14 +32,14 @@ func (t *transcript) srt(b []byte) {
 			i++
 		}
 		block := lines[first : i+1]
+		if !srtTimingStart.MatchString(block[0]) && (len(block) < 2 || !cueNumber.MatchString(block[0]) || !strings.Contains(block[1], "-->")) {
+			t.problems.add("line %d: expected a cue number and a timing line; remove any blank line inside the text of a cue", first+1)
+			continue
+		}
 		n++
 		pos := position(t.noun, n, first+1)
-		switch {
-		case srtTimingStart.MatchString(block[0]):
+		if srtTimingStart.MatchString(block[0]) {
 			t.problems.add("%s: the number line is missing; add it above the timing line", pos)
-			continue
-		case len(block) < 2 || !cueNumber.MatchString(block[0]) || !strings.Contains(block[1], "-->"):
-			t.problems.add("%s: does not start with a cue number and a timing line; remove any blank line inside the text of a cue", pos)
 			continue
 		}
 		start, end, err := srtTimes(block[1])

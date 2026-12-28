@@ -56,14 +56,17 @@ func TestSRTMessages(t *testing.T) {
 	const good = "00:00:01,000 --> 00:00:02,000"
 	const still = "00:00:05,000 --> 00:00:05,000"
 	checkTranscripts(t, "srt", map[string]transcriptCase{
-		"empty":   {in: "", errors: []string{"has no cues"}},
+		"empty":  {in: "", errors: []string{"has no cues"}},
+		"WebVTT": {in: "WEBVTT\n\n00:01.000 --> 00:02.000\n" + secret, errors: []string{`line 1: this is a WebVTT file; set format to "vtt"`}},
+		"numbers after a broken text": {in: srt(1, good) + secret + "\n\n" + srt(2, "00:00:05,000 --> 00:00:04,000"),
+			errors: []string{"line 5: expected a cue number", "cue 2 (line 7): ends at"}},
 		"not UTF": {in: "1\n" + good + "\n\xff", errors: []string{"line 3 is not valid UTF-8"}},
 		"blank line inside a text": {in: "1\n" + good + "\n" + secret + "\n\n" + secret + "\n",
-			errors: []string{"cue 2 (line 5): does not start with a cue number and a timing line; remove any blank line"}},
+			errors: []string{"line 5: expected a cue number and a timing line; remove any blank line"}},
 		"missing blank line": {in: "1\n" + good + "\n" + secret + "\n2\n" + good + "\n",
 			errors: []string{"cue 1 (line 1): line 5 is a timing line inside the text; add a blank line"}},
 		"missing number": {in: good + "\n" + secret, errors: []string{"cue 1 (line 1): the number line is missing"}},
-		"number only":    {in: "1\n", errors: []string{"cue 1 (line 1): does not start"}},
+		"number only":    {in: "1\n", errors: []string{"line 1: expected a cue number and a timing line"}},
 		"dot":            {in: srt(1, "00:00:01.000 --> 00:00:02,000"), errors: []string{"cue 1 (line 1): write a comma"}},
 		"minutes of 60":  {in: srt(1, "00:60:00,000 --> 01:00:01,000"), errors: []string{"below 60"}},
 		"seconds of 60":  {in: srt(1, "00:00:01,000 --> 00:00:60,000"), errors: []string{"below 60"}},

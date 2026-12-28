@@ -31,7 +31,7 @@ func TestJSONTranscriptMessages(t *testing.T) {
 		"syntax":        {in: segments(secret), errors: []string{"is not valid JSON (line 1, column 35)"}},
 		"trailing data": {in: segments(good) + " 1", errors: []string{"is not valid JSON"}},
 		"version":       {in: `{"version": "2", "segments": [` + good + `]}`, errors: []string{"not supported"}},
-		"no version":    {in: `{"segments": [` + good + `]}`, errors: []string{"version is missing"}},
+		"no version":    {in: `{"segments": [` + good + `]}`, errors: []string{`version is missing; add it as a string, such as "1.0.0"`}},
 		"chapters":      {in: chapterList(`{"startTime": 0}`), errors: []string{"segments is missing"}},
 		"empty":         {in: segments(""), errors: []string{"has no segments"}},
 		"not object":    {in: segments(`"` + secret + `"`), errors: []string{"segment 1: must be an object"}},
