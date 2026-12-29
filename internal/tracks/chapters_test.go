@@ -117,6 +117,8 @@ func TestParseChaptersProblems(t *testing.T) {
 			[]string{"chapter 1: img has a scheme that is not allowed", "chapter 1: url has a scheme that is not allowed"}},
 		"url secrets": {chapterList(`{"startTime": 0, "url": "https://a:` + secret + `@example.org/", "img": "https://example.org/?sig=` + secret + `"}`),
 			[]string{"chapter 1: img looks like a signed", "chapter 1: url must not contain a user name"}},
+		"url spaces and escapes": {chapterList(`{"startTime": 0, "img": "https://example.org/` + secret + ` ", "url": "https://example.org/?q=` + secret + `%"}`),
+			[]string{"chapter 1: img must not start or end with a space", "chapter 1: url has a % that does not start a valid escape"}},
 		"url type": {chapterList(`{"startTime": 0, "url": 1}`), []string{"chapter 1: url must be a string"}},
 		"location": {chapterList(`{"startTime": 0, "location": "` + secret + `"}`), []string{"chapter 1: location must be an object"}},
 		"location fields": {chapterList(`{"startTime": 0, "location": {"Name": "x", "geo": ""}}`),

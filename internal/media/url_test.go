@@ -20,10 +20,44 @@ func TestSignedAddresses(t *testing.T) {
 				t.Errorf("%s with %q = %v", name, query, err)
 			}
 		}
-		for _, query := range []string{"", "a=1;b=2&amp;c=%", "design=1&q=sig"} {
+		for _, query := range []string{"", "a=1;b=2&amp;c=3", "design=1&q=sig"} {
 			if err := check("https://example.org/a.png?" + query); err != nil {
 				t.Errorf("%s with %q = %v", name, query, err)
 			}
+		}
+	}
+}
+
+// Legacy addresses are kept as they were published, unlike those inside a file.
+func TestBrokenEscapesAndSpaces(t *testing.T) {
+	const secret = "hunter2"
+	const base = "https://example.org/"
+	if err := CheckLink(base + "a?c=%"); err != nil {
+		t.Errorf("CheckLink = %v", err)
+	}
+	for want, addresses := range map[string][]string{
+		"valid escape": {
+			base + secret + "%", base + "%zz" + secret, base + "?c=" + secret + "%", base + "?c=%2&d=" + secret,
+			base + "?c=%zz" + secret, base + "?%%41=" + secret, base + "#" + secret + "%2", "mailto:" + secret + "%@example.org",
+		},
+		"white space": {
+			" " + base + secret, base + secret + " ", "\t" + base + secret, base + secret + "\n",
+			base + "?q=" + secret + "\u00a0", "mailto:" + secret + " ",
+		},
+	} {
+		for _, address := range addresses {
+			err := CheckReference(address)
+			if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), secret) {
+				t.Errorf("%q = %v, want %q", address, err, want)
+			}
+		}
+	}
+	for _, address := range []string{
+		base + "a%20b?c=%D0%B1&d=%d0%b1#%2F", base + "путь?запрос=да#тут", base + "a b?c=d e",
+		"mailto:a%40b@example.org?subject=a b",
+	} {
+		if err := CheckReference(address); err != nil {
+			t.Errorf("%q = %v", address, err)
 		}
 	}
 }

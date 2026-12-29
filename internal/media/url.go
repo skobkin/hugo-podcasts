@@ -127,8 +127,16 @@ func checkUnsigned(u *url.URL) error {
 // schemes such as mailto are accepted, but none that would run or show contents of
 // its own, and no secrets.
 func CheckReference(raw string) error {
+	if strings.TrimSpace(raw) != raw {
+		return errors.New("must not start or end with a space, a line break or other white space")
+	}
+	// url.Parse accepts a broken escape in a query and in an address like mailto:.
+	broken := strings.Count(raw, "%") != len(escapePattern.FindAllStringIndex(raw, -1))
+	brokenEscape := errors.New("has a % that does not start a valid escape; write a percent sign as %25")
 	u, err := url.Parse(raw)
 	switch {
+	case err != nil && broken:
+		return brokenEscape
 	case err != nil:
 		return errors.New("is not a valid URL")
 	case !u.IsAbs() || (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() == "":
@@ -138,7 +146,11 @@ func CheckReference(raw string) error {
 	case u.User != nil:
 		return errors.New("must not contain a user name or password")
 	}
-	return checkUnsigned(u)
+	// A signed address is reported as such, even if it also has a broken escape.
+	if err := checkUnsigned(u); err != nil || !broken {
+		return err
+	}
+	return brokenEscape
 }
 
 // IsHTTPS reports whether an absolute URL uses HTTPS.
