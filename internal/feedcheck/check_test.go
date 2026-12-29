@@ -4,10 +4,12 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
@@ -725,6 +727,128 @@ func TestReportsDoNotQuote(t *testing.T) {
 		}
 		if strings.Contains(got, "example.org") || strings.Contains(got, "urn:") {
 			t.Errorf("%s: the report has an address or identifier:\n%s", name, got)
+		}
+	}
+}
+
+// quadratic is the plain form of misplaced, which tries every pair of items.
+func quadratic(episode []int) []bool {
+	length, previous := make([]int, len(episode)), make([]int, len(episode))
+	out := make([]bool, len(episode))
+	last := -1
+	for i, e := range episode {
+		if e < 0 {
+			continue
+		}
+		out[i], length[i], previous[i] = true, 1, -1
+		for j := range i {
+			if episode[j] >= 0 && episode[j] < e && length[j] >= length[i] {
+				length[i], previous[i] = length[j]+1, j
+			}
+		}
+		if last < 0 || length[i] > length[last] {
+			last = i
+		}
+	}
+	for i := last; i >= 0; i = previous[i] {
+		out[i] = false
+	}
+	return out
+}
+
+func misplaced(episode []int) []bool {
+	p := &pairing{items: make([]*element, len(episode)), episode: episode}
+	return p.misplaced()
+}
+
+// permute calls visit with every order of the numbers from i on.
+func permute(numbers []int, i int, visit func()) {
+	if i == len(numbers) {
+		visit()
+		return
+	}
+	for j := i; j < len(numbers); j++ {
+		numbers[i], numbers[j] = numbers[j], numbers[i]
+		permute(numbers, i+1, visit)
+		numbers[i], numbers[j] = numbers[j], numbers[i]
+	}
+}
+
+// Of several longest runs, the same one as by the plain form must be chosen.
+func TestMisplaced(t *testing.T) {
+	t.Parallel()
+	same := func(episode []int) {
+		t.Helper()
+		if got, want := misplaced(episode), quadratic(episode); !slices.Equal(got, want) {
+			t.Fatalf("%v gives %v, want %v", episode, got, want)
+		}
+	}
+	for n := range 8 {
+		numbers := make([]int, n)
+		for i := range numbers {
+			numbers[i] = i
+		}
+		permute(numbers, 0, func() {
+			// The numbers from paired on stand for items without an episode.
+			for paired := range n + 1 {
+				episode := slices.Clone(numbers)
+				for i, e := range episode {
+					if e >= paired {
+						episode[i] = -1
+					}
+				}
+				same(episode)
+			}
+		})
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for round := range 3000 {
+		episode := random.Perm(1 + random.IntN(200))
+		if round%2 == 0 { // nearly in order
+			slices.Sort(episode)
+			for range random.IntN(8) {
+				i, j := random.IntN(len(episode)), random.IntN(len(episode))
+				episode[i], episode[j] = episode[j], episode[i]
+			}
+		}
+		for range random.IntN(len(episode)/2 + 1) {
+			episode[random.IntN(len(episode))] = -1
+		}
+		same(episode)
+	}
+}
+
+// A comparison of every pair of so many items takes many times the limit, and a
+// search a small part of a second.
+func TestMisplacedLongFeed(t *testing.T) {
+	t.Parallel()
+	const n, limit = 300_000, 10 * time.Second
+	ordered := make([]int, n)
+	for i := range ordered {
+		ordered[i] = i
+	}
+	reversed := slices.Clone(ordered)
+	slices.Reverse(reversed)
+	for _, tc := range []struct {
+		name    string
+		episode []int
+		moved   int
+	}{{"ordered", ordered, 0}, {"reversed", reversed, n - 1}} {
+		start := time.Now()
+		out := misplaced(tc.episode)
+		took := time.Since(start)
+		t.Logf("%s: %v", tc.name, took)
+		if took > limit {
+			t.Errorf("%s: %d items took %v", tc.name, n, took)
+		}
+		moved := 0
+		for _, m := range out {
+			if m {
+				moved++
+			}
+		}
+		if moved != tc.moved {
+			t.Errorf("%s: %d items are out of order, want %d", tc.name, moved, tc.moved)
 		}
 	}
 }

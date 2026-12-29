@@ -113,24 +113,39 @@ func match(show *content.Show, items []*element, preview bool) *pairing {
 // misplaced returns the items outside the longest run that is in order, so that
 // one moved item gives one report and not one for each item after it.
 func (p *pairing) misplaced() []bool {
-	length, previous := make([]int, len(p.items)), make([]int, len(p.items))
+	previous := make([]int, len(p.items))
 	out := make([]bool, len(p.items))
-	last := -1
+	// runs[k] has the items that end a run of k+1, in the order of the feed.
+	// Their episodes fall, or one of them would continue the run of another. So
+	// the last one has the lowest, and these rise with k. Both can be searched,
+	// which keeps a long feed fast.
+	var runs [][]int
 	for i, e := range p.episode {
 		if e < 0 {
 			continue
 		}
-		out[i], length[i], previous[i] = true, 1, -1
-		for j := range i {
-			if p.episode[j] >= 0 && p.episode[j] < e && length[j] >= length[i] {
-				length[i], previous[i] = length[j]+1, j
-			}
+		out[i], previous[i] = true, -1
+		// The longest run that the item can continue ends in runs[k-1].
+		k, _ := slices.BinarySearchFunc(runs, e, func(run []int, e int) int {
+			return cmp.Compare(p.episode[run[len(run)-1]], e)
+		})
+		if k > 0 {
+			// The first item there with a lower episode.
+			j, _ := slices.BinarySearchFunc(runs[k-1], e, func(j, e int) int {
+				return cmp.Compare(e, p.episode[j])
+			})
+			previous[i] = runs[k-1][j]
 		}
-		if last < 0 || length[i] > length[last] {
-			last = i
+		if k == len(runs) {
+			runs = append(runs, nil)
 		}
+		runs[k] = append(runs[k], i)
 	}
-	for i := last; i >= 0; i = previous[i] {
+	if len(runs) == 0 {
+		return out
+	}
+	// Of the longest runs, the one that is complete first.
+	for i := runs[len(runs)-1][0]; i >= 0; i = previous[i] {
 		out[i] = false
 	}
 	return out
