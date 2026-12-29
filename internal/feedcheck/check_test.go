@@ -1,7 +1,9 @@
 package feedcheck
 
 import (
+	"encoding/xml"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -169,9 +171,9 @@ func TestMalformed(t *testing.T) {
 	const title = "<title>Example Show</title>\n    <link>"
 	run(t, valid, []change{
 		{name: "syntax", old: "</language>", new: "</lang>", at: "</lang>", want: one(malformed)},
-		{name: "truncated", old: "  </channel>\n</rss>\n", new: "", want: one(inShow + "its feed is not well-formed XML, at line 83")},
+		{name: "truncated", old: "  </channel>\n</rss>\n", new: "", want: one(inShow + "its feed is not well-formed XML, at line 84")},
 		{name: "empty", old: valid, new: "", want: one(inShow + "its feed is not well-formed XML, at line 1")},
-		{name: "text after root", old: "</rss>", new: "</rss>\nx", at: "\nx", want: one(inShow + "its feed is not well-formed XML, at line 86")},
+		{name: "text after root", old: "</rss>", new: "</rss>\nx", at: "\nx", want: one(inShow + "its feed is not well-formed XML, at line 87")},
 		{name: "text before root", old: "<rss ", new: "x<rss ", at: "x<rss", want: one(malformed)},
 		{name: "second root", old: "</rss>", new: "</rss><rss/>", at: "<rss/>", want: one(malformed)},
 		{name: "late declaration", old: "<?xml", new: "\n<?xml", at: "<?xml", want: one(malformed)},
@@ -185,6 +187,19 @@ func TestMalformed(t *testing.T) {
 		{name: "undeclared prefix binding", old: "<channel>", new: `<channel xmlns:q="">`, at: "xmlns:q", want: one(malformed)},
 		{name: "broken entity", old: "en-GB", new: "&nbsp;", at: "&nbsp;", want: one(malformed)},
 		{name: "forbidden character", old: "en-GB", new: "&#1;", at: "&#1;", want: one(malformed)},
+		{name: "declaration in capitals", old: "<?xml", new: "<?XML", want: one(inShow + "its feed is not well-formed XML, at line 1")},
+		{name: "declaration without version", old: `version="1.0" encoding`, new: `encoding`, want: one(inShow + "its feed is not well-formed XML, at line 1")},
+		{name: "empty declaration", old: `<?xml version="1.0" encoding="UTF-8"?>`, new: `<?xml?>`, want: one(inShow + "its feed is not well-formed XML, at line 1")},
+		{name: "instruction first", old: "<?xml", new: "<?a b?><?xml", at: "<?a", want: one(malformed)},
+		{name: "instruction inside", old: "<channel>", new: "<channel><?a b?>", at: "<?a", want: one(malformed)},
+		{name: "instruction after root", old: "</rss>", new: "</rss><?a?>", at: "<?a", want: one(malformed)},
+		{name: "prefix xml", old: "<channel>", new: `<channel xmlns:xml="http://www.w3.org/XML/1998/namespace">`, at: "xmlns:xml=", want: one(malformed)},
+		{name: "prefix xmlns", old: "<channel>", new: `<channel xmlns:xmlns="urn:q">`, at: "xmlns:xmlns", want: one(malformed)},
+		{name: "prefix bound to xmlns", old: `rel="self"`, new: `xmlns:q="xmlns" q:rel="x" rel="self"`, at: "xmlns:q", want: one(malformed)},
+		{name: "null in comment", old: "<channel>", new: "<channel><!-- \x00 -->", at: "<!--", want: one(malformed)},
+		{name: "control in comment", old: "<channel>", new: "<channel><!-- \x01 -->", at: "<!--", want: one(malformed)},
+		{name: "no character in comment", old: "<channel>", new: "<channel><!-- \uFFFE -->", at: "<!--", want: one(malformed)},
+		{name: "broken UTF-8 in comment", old: "<channel>", new: "<channel><!-- \xff -->", at: "<!--", want: one(malformed)},
 		{name: "other encoding", old: "UTF-8", new: "latin1", want: one(inShow + "its feed is not well-formed XML, at line 1")},
 	})
 }
@@ -217,7 +232,7 @@ func TestStructure(t *testing.T) {
 			inShow + "channel.itunes:author: is missing",
 			inShow + "channel.itunes:type: is missing",
 			inShow + "channel.itunes:explicit: is missing",
-			inShow + "and 22 more problems in its feed",
+			inShow + "its feed has 22 more problems that are not listed",
 		}},
 		{name: "undeclared prefix", old: typeTag, new: "<it:type>serial</it:type>", at: "<it:type>", want: []string{inChannel, noType}},
 		{name: "rebound prefix", old: typeTag, new: `<itunes:type xmlns:itunes="urn:x">serial</itunes:type>`, at: "urn:x", want: []string{inChannel, noType}},
@@ -465,7 +480,7 @@ func TestOtherShow(t *testing.T) {
 		other + "channel.podcast:guid: is not expected",
 		other + "channel.podcast:medium: is not expected",
 		other + "channel.atom:link[1].href: differs from the catalog",
-		other + "and 16 more problems in its feed",
+		other + "its feed has 16 more problems that are not listed",
 	})
 }
 
@@ -476,8 +491,8 @@ func TestLimit(t *testing.T) {
 		last  string
 	}{
 		{10, inShow + "channel: has an element that a feed of this module cannot have here, at line 21"},
-		{11, inShow + "and 1 more problem in its feed"},
-		{13, inShow + "and 3 more problems in its feed"},
+		{11, inShow + "its feed has 1 more problem that is not listed"},
+		{13, inShow + "its feed has 3 more problems that are not listed"},
 	} {
 		feed := strings.Replace(valid, "<image>", strings.Repeat("<x/>\n", tc.extra)+"<image>", 1)
 		first := check(feed)
@@ -488,6 +503,118 @@ func TestLimit(t *testing.T) {
 			if again := check(feed); !slices.Equal(first, again) {
 				t.Fatalf("the report changes:\n%s", strings.Join(again, "\n"))
 			}
+		}
+	}
+}
+
+func TestEqualReportsCountOnce(t *testing.T) {
+	t.Parallel()
+	// More than the limit, all on the line of the image.
+	feed := replace(t, valid, "<image>", strings.Repeat("<x/>", limit+2)+"<image>", 1)
+	compare(t, check(feed), feed, "<image>", []string{inShow + "channel: " + foreignElement})
+}
+
+// occurrence is one element of a feed.
+type occurrence struct {
+	rule       string // the names from the root, as in the table
+	path       string // as in a report
+	owner      string
+	start, end int64
+}
+
+func occurrences(t *testing.T, feed string) []occurrence {
+	t.Helper()
+	d := xml.NewDecoder(strings.NewReader(feed))
+	var out []occurrence
+	var open []int // indices into out; the root is not in it
+	depth, items := 0, 0
+	for {
+		start := d.InputOffset()
+		token, err := d.Token()
+		if err == io.EOF {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch token := token.(type) {
+		case xml.StartElement:
+			depth++
+			if depth == 1 {
+				continue
+			}
+			o := occurrence{rule: name(token.Name), path: name(token.Name), owner: inShow, start: start}
+			if len(open) > 0 {
+				parent := out[open[len(open)-1]]
+				o.rule, o.path, o.owner = parent.rule+"/"+o.rule, parent.path+"."+o.path, parent.owner
+			}
+			if o.rule == "channel/item" {
+				o.path = fmt.Sprintf("item[%d]", items+1)
+				o.owner = []string{inFinale, inPilot, inSecond}[items]
+				items++
+			}
+			open = append(open, len(out))
+			out = append(out, o)
+		case xml.EndElement:
+			depth--
+			if depth > 0 {
+				out[open[len(open)-1]].end = d.InputOffset()
+				open = open[:len(open)-1]
+			}
+		}
+	}
+}
+
+// singletons lists the elements of the table that may not be repeated.
+func singletons(r rule, at string) []string {
+	var out []string
+	for name, child := range r.children {
+		path := at + name
+		if path == "channel/item" {
+			child = itemRule
+			child.many = true
+		}
+		if !child.many {
+			out = append(out, path)
+		}
+		out = append(out, singletons(child, path+"/")...)
+	}
+	return out
+}
+
+// Every element of a valid feed is repeated, one at a time. The names that may
+// repeat are listed here again, so that the table cannot widen unnoticed.
+func TestCardinality(t *testing.T) {
+	t.Parallel()
+	repeatable := []string{
+		"atom:link", "category", "itunes:category", "podcast:person", "podcast:funding",
+		"podcast:txt", "podcast:trailer", "podcast:transcript", "item",
+	}
+	exercised := map[string]bool{}
+	for _, tc := range []struct {
+		feed   string
+		setups []setup
+	}{
+		{feed: valid},
+		{feed: previewFeed(), setups: []setup{preview, noGUID("pilot")}}, // has itunes:block
+	} {
+		for _, o := range occurrences(t, tc.feed) {
+			if slices.Contains(repeatable, o.rule[strings.LastIndex(o.rule, "/")+1:]) {
+				continue
+			}
+			exercised[o.rule] = true
+			feed := tc.feed[:o.end] + tc.feed[o.start:o.end] + tc.feed[o.end:]
+			want := []string{o.owner + o.path + ": appears more than once"}
+			if got := check(feed, tc.setups...); !slices.Equal([]string(got), want) {
+				t.Errorf("%s twice gives:\n%s\nwant:\n%s", o.path, strings.Join(got, "\n"), want[0])
+			}
+		}
+	}
+	all := singletons(rssRule, "")
+	slices.Sort(all)
+	for _, path := range all {
+		if !exercised[path] {
+			t.Errorf("no fixture has %s, so its cardinality is not checked", path)
 		}
 	}
 }

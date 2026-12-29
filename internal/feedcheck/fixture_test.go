@@ -70,6 +70,7 @@ const itemFinale = `    <item>
       <podcast:season name="Second year">2</podcast:season>
       <podcast:episode display="Ch. 3">3</podcast:episode>
       <podcast:person role="Guest">Brook Sample</podcast:person>
+      <podcast:license url="https://example.org/terms/2">example-2</podcast:license>
       <podcast:socialInteract protocol="activitypub" uri="https://social.example.org/1"></podcast:socialInteract>
       <podcast:chapters url="https://media.example.org/finale.json" type="application/json+chapters"></podcast:chapters>
       <podcast:transcript url="https://media.example.org/finale.srt" type="application/x-subrip" language="en" rel="captions"></podcast:transcript>

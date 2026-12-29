@@ -68,6 +68,15 @@ func match(show *content.Show, items []*element, preview bool) *pairing {
 			}
 		}
 	}
+	// A search through all episodes for each item would take seconds for a
+	// long feed of unknown items.
+	byURL := map[string][]int{}
+	for e := range p.episodes {
+		if !p.item[e] {
+			url := page(&p.episodes[e]).URL
+			byURL[url] = append(byURL[url], e)
+		}
+	}
 	for i, item := range items {
 		if p.episode[i] >= 0 {
 			continue
@@ -75,11 +84,9 @@ func match(show *content.Show, items []*element, preview bool) *pairing {
 		if guid := item.first("guid").value(); guid != nil && len(byGUID[*guid]) > 0 {
 			p.repeats[i] = byGUID[*guid][0]
 		}
-		for e := range p.episodes {
-			if !p.item[e] && p.samePage(i, e) {
-				p.pair(i, e)
-				break
-			}
+		if link := item.first("link").value(); link != nil && len(byURL[*link]) > 0 {
+			p.pair(i, byURL[*link][0])
+			byURL[*link] = byURL[*link][1:]
 		}
 	}
 	if !preview {

@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"io"
 	"strings"
+
+	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 )
 
 // The namespaces and the prefixes that stand for them here, whatever the feed
@@ -74,9 +76,14 @@ func parse(feed []byte) (*element, int) {
 			} else if !blank(string(t)) {
 				return nil, line
 			}
+		case xml.Comment:
+			// The decoder does not look at the characters of a comment.
+			if content.CheckText(string(t)) != nil {
+				return nil, line
+			}
 		case xml.ProcInst:
-			// The XML declaration, which may only start the document.
-			if strings.EqualFold(t.Target, "xml") && (t.Target != "xml" || offset != 0) {
+			// Only the XML declaration, which may only start the document.
+			if offset != 0 || t.Target != "xml" || !bytes.HasPrefix(t.Inst, []byte(`version="1.0"`)) {
 				return nil, line
 			}
 		case xml.Directive:
@@ -100,9 +107,10 @@ func newElement(t xml.StartElement, line int) (*element, bool) {
 		seen[a.Name] = true
 		switch {
 		case a.Name.Space == "xmlns":
-			// A prefix cannot be undeclared, and the decoder would take the
-			// names of one bound to "" or "xmlns" for something else.
-			if a.Value == "" || a.Value == "xmlns" {
+			// The prefixes xml and xmlns are reserved. A prefix cannot be
+			// undeclared, and the decoder would take the names of one bound to
+			// "" or "xmlns" for something else.
+			if a.Name.Local == "xml" || a.Name.Local == "xmlns" || a.Value == "" || a.Value == "xmlns" {
 				return nil, false
 			}
 		case a.Name == xml.Name{Local: "xmlns"}:

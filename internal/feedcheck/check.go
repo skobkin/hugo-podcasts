@@ -56,12 +56,13 @@ func (c *Checker) Check(show *content.Show, feed []byte) content.Problems {
 		}
 	}
 	if more := len(f.list) - limit; more > 0 {
-		noun := "problems"
+		rest := "more problems that are not listed"
 		if more == 1 {
-			noun = "problem"
+			rest = "more problem that is not listed"
 		}
 		f.list = f.list[:limit]
-		f.list.Add(owner, "", "and %d more %s in its feed", more, noun)
+		// content.Problems sorts its lines, so this one cannot refer to a place.
+		f.list.Add(owner, "", "its feed has %d %s", more, rest)
 	}
 	return f.list
 }
