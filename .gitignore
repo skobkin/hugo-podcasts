@@ -1,4 +1,5 @@
 /.tools/
+/.ci-cache/
 /exampleSite/build/
 /exampleSite/public/
 /exampleSite/resources/

@@ -8,22 +8,39 @@ export GOFLAGS := -mod=readonly
 # server and not through public proxies.
 export GOPRIVATE := git.skobk.in
 
-.PHONY: setup check fmt vet test test-publish test-large test-s3 example serve serve-local fixtures clean
+# Fails on unformatted files in the given directories and if gofmt itself fails.
+gofmt-check = @files=$$(gofmt -l $(1)) || exit 1; test -z "$$files" || { echo "gofmt needed:"; echo "$$files"; exit 1; }
 
-setup: ## Install the pinned Hugo and fetch dependencies (needs network access)
+.PHONY: setup setup-main check check-main fmt fmt-main fmt-publish vet vet-main \
+	vet-publish test test-publish test-large test-s3 example serve serve-local fixtures clean
+
+setup: setup-main ## Install the pinned Hugo and fetch dependencies (needs network access)
+	cd publish-s3 && GOWORK=off go mod download
+
+setup-main: ## The same without the S3 publisher
 	go mod download
 	GOBIN=$(CURDIR)/.tools/bin CGO_ENABLED=0 go install github.com/gohugoio/hugo@$(HUGO_VERSION)
 	cd exampleSite && $(HUGO) config >/dev/null # fills Hugo's own module cache
 	cd exampleLocalSite && $(HUGO) config >/dev/null
-	cd publish-s3 && GOWORK=off go mod download
 
-check: fmt vet test test-publish example ## Run every check
+check: check-main fmt-publish vet-publish test-publish ## Run every check
 
-fmt:
-	@files=$$(gofmt -l cmd internal publish-s3); test -z "$$files" || { echo "gofmt needed:"; echo "$$files"; exit 1; }
+check-main: fmt-main vet-main test example ## Run the checks without the S3 publisher
 
-vet:
+fmt: fmt-main fmt-publish
+
+fmt-main:
+	$(call gofmt-check,cmd internal)
+
+fmt-publish:
+	$(call gofmt-check,publish-s3)
+
+vet: vet-main vet-publish
+
+vet-main:
 	go vet ./...
+
+vet-publish:
 	cd publish-s3 && go vet ./...
 
 test: $(HUGO)

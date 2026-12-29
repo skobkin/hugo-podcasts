@@ -1,0 +1,36 @@
+when:
+  - event: pull_request
+  - event: push
+    branch: master
+
+# A fixed path, so that the cache directories below can be given as values. The
+# clone step requires this base.
+workspace:
+  base: /woodpecker
+  path: src
+
+# Steps share only the workspace, so the caches are kept there. git ignores
+# .ci-cache, and so do Go and Hugo.
+# GOMODCACHE stays unset: Hugo would use it in place of its own module cache,
+# and a test needs that one to be separate.
+steps:
+  - name: setup
+    image: docker.io/library/golang:1.27.5-trixie
+    environment:
+      GOTOOLCHAIN: local
+      GOPRIVATE: git.skobk.in
+      GOPATH: /woodpecker/src/.ci-cache/go
+      HUGO_CACHEDIR: /woodpecker/src/.ci-cache/hugo
+    commands:
+      - make setup-main
+
+  - name: check
+    image: docker.io/library/golang:1.27.5-trixie
+    environment:
+      GOTOOLCHAIN: local
+      GOPRIVATE: git.skobk.in
+      GOPROXY: "off"
+      GOPATH: /woodpecker/src/.ci-cache/go
+      HUGO_CACHEDIR: /woodpecker/src/.ci-cache/hugo
+    commands:
+      - make check-main

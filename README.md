@@ -38,10 +38,12 @@ From this checkout:
 
 ```sh
 make setup        # install the pinned Hugo; needs network access
+make setup-main   # the same without the S3 publisher
 make serve        # preview the example site
 make serve-local  # preview the site without any S3 settings
 make example      # build both example sites
 make check        # run all checks
+make check-main   # run the checks without the S3 publisher, as CI does
 make test-s3      # test uploads against a local S3 service; needs Docker
 ```
 
