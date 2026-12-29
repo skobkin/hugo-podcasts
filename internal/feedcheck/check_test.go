@@ -444,6 +444,14 @@ func TestMatching(t *testing.T) {
 			inShow + "item[2]: matches no episode of the catalog",
 			inPilot + "item: is missing",
 		}},
+		{name: "two items with the link of one episode",
+			old: itemPilot,
+			new: strings.Replace(itemPilot, ">urn:example:pilot<", ">urn:example:one<", 1) + strings.Replace(itemPilot, ">urn:example:pilot<", ">urn:example:two<", 1),
+			want: []string{
+				inPilot + "item[2].guid: differs from the catalog",
+				inShow + "item[3]: matches no episode of the catalog",
+				inShow + "item[3].enclosure.url: has the same address as the enclosure of an earlier item",
+			}},
 		{name: "tied items swapped", old: itemPilot + itemSecond, new: itemSecond + itemPilot, want: one(inPilot + "item[3]: is out of order")},
 		{name: "first item last", old: itemFinale + itemPilot + itemSecond, new: itemPilot + itemSecond + itemFinale, want: one(inFinale + "item[3]: is out of order")},
 		{name: "newer in the catalog", setups: []setup{func(c *content.Catalog, _ *inventory.Inventory) {

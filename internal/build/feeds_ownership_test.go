@@ -116,6 +116,18 @@ func TestVerifyComparesFeeds(t *testing.T) {
 		t.Fatal("the feed does not contain the title")
 	}
 	write := func(body string) error { return os.WriteFile(name, []byte(body), 0o644) }
+	// The changed title is wrong for the catalog too, but a file that is not the
+	// prepared one is only reported as such.
+	if err := write(changed); err != nil {
+		t.Fatal(err)
+	}
+	const other = `show "field-notes": output file "` + fieldFeed + `" occupies the path reserved for its feed, but is not the feed that was prepared`
+	if err := Verify(s.options(), public); err == nil || err.Error() != other {
+		t.Errorf("a changed title: %v, want %s", err, other)
+	}
+	if err := write(body); err != nil {
+		t.Fatal(err)
+	}
 	copied := filepath.Join(t.TempDir(), "feed.xml")
 	if err := os.WriteFile(copied, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

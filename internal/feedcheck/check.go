@@ -1,6 +1,8 @@
 // Package feedcheck compares a published podcast feed with the catalog and the
-// media inventory. It is independent of the writer of the feeds: it shares no
-// code or constants with it, so that a mistake there cannot pass as correct.
+// media inventory. It is independent of the writer of the feeds: it uses nothing
+// of internal/feed, so that a mistake there cannot pass as correct. The only
+// rules that it shares with the writer are those of internal/content and
+// internal/media.
 // Its reports name shows, episodes and fields, but never a value from the feed
 // or an address, because either may be private.
 package feedcheck
