@@ -146,7 +146,7 @@ twice in one object, at any depth.
 |---|---|
 | Chapters JSON | A root object with `version` (a string: `1`, `1.x` or `1.x.y`) and an array `chapters`, which may be empty. Each chapter has `startTime`, not lower than that of the chapter before it. Equal is fine. |
 | SRT | Each cue is a number line, a timing line `00:00:01,000 --> 00:00:04,000` and then its text. Blank lines separate cues. Minutes and seconds are below 60. Numbers need not be consecutive. A byte order mark is allowed, and lines may end in LF, CRLF or CR. Position coordinates (`X1:`...) may follow the times. |
-| WebVTT | The first line is `WEBVTT`, alone or followed by a space or tab and text. An empty line ends the header and each cue. `NOTE`, `STYLE` and `REGION` blocks are skipped. A cue may have an identifier and settings. `-->` appears in timing lines only. A byte order mark is allowed. Cues are in the order of their starts. |
+| WebVTT | The first line is `WEBVTT`, alone or followed by a space or tab and text. An empty line ends the header and each cue. `NOTE` blocks are skipped. So are `STYLE` and `REGION` blocks before the first cue; after it, those words are only identifiers of cues. A cue may have an identifier and settings. A timing line has a space or tab on both sides of `-->`, which appears in timing lines only. A byte order mark is allowed. Cues are in the order of their starts. |
 | Transcript JSON | A root object with `version`, as above, and an array `segments`. Each segment has `startTime`, a string `body` and, if you like, `endTime` and a string `speaker`. |
 | HTML | Nothing. |
 

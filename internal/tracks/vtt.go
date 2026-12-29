@@ -7,7 +7,7 @@ import (
 )
 
 // The settings after the end time are not checked.
-var vttTiming = regexp.MustCompile(`^[ \t]*(?:(\d{2,}):)?(\d\d):(\d\d)\.(\d{3})[ \t]*-->[ \t]*(?:(\d{2,}):)?(\d\d):(\d\d)\.(\d{3})(?:[ \t].*)?$`)
+var vttTiming = regexp.MustCompile(`^[ \t]*(?:(\d{2,}):)?(\d\d):(\d\d)\.(\d{3})[ \t]+-->[ \t]+(?:(\d{2,}):)?(\d\d):(\d\d)\.(\d{3})(?:[ \t].*)?$`)
 
 func (t *transcript) vtt(b []byte) {
 	lines := textLines(b)
@@ -36,10 +36,16 @@ func (t *transcript) vtt(b []byte) {
 			i++
 		}
 		block := lines[first : i+1]
-		// Unlike NOTE, the other two stand alone on their line. With more text, it is
-		// the identifier of a cue.
+		// Unlike NOTE, the other two stand alone on their line and come before the
+		// first cue. With more text, or a timing line next, it is the identifier of a
+		// cue, as it is for the parser of the standard.
 		word := strings.TrimRight(block[0], " \t")
-		if keyword(block[0], "NOTE") || word == "STYLE" || word == "REGION" {
+		setting := (word == "STYLE" || word == "REGION") && (len(block) < 2 || !strings.Contains(block[1], "-->"))
+		if setting && n > 0 {
+			t.problems.add("line %d: STYLE and REGION blocks must come before the first cue", first+1)
+			continue
+		}
+		if keyword(block[0], "NOTE") || setting {
 			for j, line := range block {
 				if strings.Contains(line, "-->") {
 					t.problems.add("line %d: a NOTE, STYLE or REGION block must not contain -->; add a blank line before the cue", first+j+1)
@@ -83,7 +89,7 @@ func keyword(line, word string) bool {
 func vttTimes(line string) (start, end float64, err error) {
 	m := vttTiming.FindStringSubmatch(line)
 	if m == nil {
-		return 0, 0, errors.New("the timing line must look like 00:00:01.000 --> 00:00:04.000")
+		return 0, 0, errors.New("the timing line must look like 00:00:01.000 --> 00:00:04.000, with a space on both sides of the arrow")
 	}
 	if start, err = seconds(m[1], m[2], m[3], m[4]); err != nil {
 		return 0, 0, err
