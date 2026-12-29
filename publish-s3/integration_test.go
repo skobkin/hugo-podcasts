@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	mathrand "math/rand/v2"
 	"net"
 	"net/http"
@@ -220,6 +221,29 @@ func (b *bucket) put(key string, body []byte, contentType, cacheControl string, 
 	}
 	if _, err := b.e.client.PutObject(context.Background(), in); err != nil {
 		b.t.Fatalf("PutObject %q: %v", key, err)
+	}
+}
+
+// objects returns everything in the bucket, by key.
+func (b *bucket) objects() map[string]object {
+	b.t.Helper()
+	objects := map[string]object{}
+	for _, key := range b.keys() {
+		objects[key] = b.get(key)
+	}
+	return objects
+}
+
+// expectKept requires that none of the objects was written again or changed.
+func (b *bucket) expectKept(before map[string]object) {
+	b.t.Helper()
+	for key, o := range before {
+		now := b.get(key)
+		if now.stamp != o.stamp || now.etag != o.etag || !bytes.Equal(now.body, o.body) ||
+			now.cacheControl != o.cacheControl || now.contentType != o.contentType || !maps.Equal(now.metadata, o.metadata) ||
+			now.encoding != o.encoding || now.disposition != o.disposition {
+			b.t.Errorf("%q was changed", key)
+		}
 	}
 }
 

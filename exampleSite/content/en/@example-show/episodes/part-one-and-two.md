@@ -13,7 +13,9 @@ podcast:
   audio:
     # Spaces and "+" are written as they are; URLs are encoded by the module.
     source: "example-show/Part 1+2.mp3"
-    destination: "sample/Part 1+2.mp3"
+    # The audio was replaced. Published objects are never overwritten, so the
+    # new file has a new destination.
+    destination: "sample/Part 1+2-v2.mp3"
     mode: s3
   duration: 5
   # The show has inlineChapters "auto", so the visible chapters follow the text.

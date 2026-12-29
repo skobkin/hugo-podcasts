@@ -709,7 +709,7 @@ func TestWorkedExample(t *testing.T) {
 	s.build()
 	assets := s.inventory("production")
 	mixing := assets["episode/example-show/mixing/audio"]
-	if mixing.Destination != "shows/sample/Part 1+2.mp3" || mixing.PublicURL != "https://media.example.org/shows/sample/Part%201%2B2.mp3" || mixing.MIMEType != "audio/mpeg" {
+	if mixing.Destination != "shows/sample/Part 1+2-v2.mp3" || mixing.PublicURL != "https://media.example.org/shows/sample/Part%201%2B2-v2.mp3" || mixing.MIMEType != "audio/mpeg" {
 		t.Errorf("mixing audio = %+v", mixing)
 	}
 	pilot := assets["episode/example-show/pilot/audio"]
@@ -725,6 +725,31 @@ func TestWorkedExample(t *testing.T) {
 	}
 	if got := assets["shared/bonus-cover"].UsedBy; !slices.Equal(got, []string{"episode/example-show/intro/artwork", "episode/example-show/outtakes/artwork"}) {
 		t.Errorf("the shared cover is used by %q", got)
+	}
+}
+
+// publishedExampleObjects lists every object which the example site has ever
+// published to S3, with its SHA-256. A bucket may still hold any of them.
+var publishedExampleObjects = map[string]string{
+	"shows/example-show/outtakes.mp3": "32fb63f37efbd189eca8b72ea4e2d5e834bbde6d5e104e9ebd813e78041e08dd",
+	"shows/example-show/pilot.mp3":    "1312d81615b5dc7185c073aa56e943c0764749689f66dbb22271f7c739599a12",
+	"shows/example-show/teaser.mp3":   "19ae8c7912abed2df0544bc03ea7542036511e5b6582fcb48d79fdf457f0d427",
+	"shows/example-show/trailer.mp3":  "bdbb4733a2ec7f3f192cee96ae28c6cc61b8ac086b8b8fbc2809dd5cd38eda81",
+	"shows/sample/Part 1+2.mp3":       "2fe03dbb21c89121652025498dc0d2dc6d7ddc8422029f19110d20d1aa5a0b8f", // retired
+	"shows/sample/Part 1+2-v2.mp3":    "8f1a3edc2a617589209f7cbee5c4eb4e8af4f04b9749698c35b2532cfffeb1ae",
+}
+
+// TestExampleObjectsAreNeverReplaced keeps the example publishable over what an
+// older version of it has published.
+func TestExampleObjectsAreNeverReplaced(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.build()
+	for ref, a := range s.inventory("production") {
+		if a.Mode == inventory.S3 && publishedExampleObjects[a.Destination] != a.Digest {
+			t.Errorf("%s: %q with SHA-256 %s is not in publishedExampleObjects. Published objects are never overwritten: "+
+				"give changed contents a new destination and add a line; never edit a line.", ref, a.Destination, a.Digest)
+		}
 	}
 }
 

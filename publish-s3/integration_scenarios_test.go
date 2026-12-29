@@ -49,6 +49,7 @@ func TestS3(t *testing.T) {
 		"local-only site":              testLocalOnly,
 		"preview and changed source":   testInvalidAndStale,
 		"pre-existing objects":         testExisting,
+		"previous example":             testPreviousExample,
 		"race of different publishers": testRace,
 		"identical publishers":         testIdentical,
 		"multipart":                    testMultipart,
@@ -83,7 +84,12 @@ func mixedSite(t *testing.T, e *s3env, s3Default bool) *testSite {
 			return err
 		}
 		rel, _ := filepath.Rel(s.dir, name)
-		return os.WriteFile(name, append(body, "\n"+filepath.ToSlash(rel)+"\n"...), 0o644)
+		// In a transcript the name joins the last cue: after a blank line it
+		// would be a cue without timing.
+		if filepath.Ext(name) != ".srt" {
+			body = append(body, '\n')
+		}
+		return os.WriteFile(name, append(body, filepath.ToSlash(rel)+"\n"...), 0o644)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +137,7 @@ func testMixed(t *testing.T, e *s3env, s3Default bool) {
 	if refs["episode/example-show/pilot/audio"].LegacyURL == "" {
 		t.Fatal("the pilot has no legacy URL")
 	}
-	for _, key := range []string{"shows/sample/Part 1+2.mp3", "shows/odd/a b+c.mp3", "shows/odd/100%20 sure.mp3",
+	for _, key := range []string{"shows/sample/Part 1+2-v2.mp3", "shows/odd/a b+c.mp3", "shows/odd/100%20 sure.mp3",
 		"shows/odd/#1.mp3", "shows/odd/who?.mp3", "shows/odd/Ünïcode — тест.mp3"} {
 		if _, ok := remote[key]; !ok {
 			t.Fatalf("the inventory has no s3 destination %q", key)
@@ -349,7 +355,7 @@ func testExisting(t *testing.T, e *s3env) {
 	source := func(key string) []byte { return s.read("media/" + remote[key].Source) }
 	meta := func(digest string) map[string]string { return map[string]string{digestName: digest} }
 	const (
-		bytesKey = "shows/sample/Part 1+2.mp3"
+		bytesKey = "shows/sample/Part 1+2-v2.mp3"
 		bareKey  = "shows/example-show/pilot.mp3"
 		cacheKey = "shows/example-show/outtakes.mp3"
 		typeKey  = "shows/example-show/trailer.mp3"
@@ -372,10 +378,7 @@ func testExisting(t *testing.T, e *s3env) {
 	if len(remote) <= 4 {
 		t.Fatalf("want a fifth, absent object; the site has %d", len(remote))
 	}
-	before := map[string]object{}
-	for _, key := range b.keys() {
-		before[key] = b.get(key)
-	}
+	before := b.objects()
 	// The server keeps the markers, so the publisher gets to see them.
 	marked := before[typeKey]
 	for _, value := range []string{marked.contentType, marked.cacheControl, marked.encoding, marked.disposition,
@@ -404,14 +407,71 @@ func testExisting(t *testing.T, e *s3env) {
 	if keys := b.keys(); !slices.Equal(keys, slices.Sorted(maps.Keys(before))) {
 		t.Errorf("keys changed: %q", keys)
 	}
-	for key, o := range before {
-		now := b.get(key)
-		if now.stamp != o.stamp || now.etag != o.etag || !bytes.Equal(now.body, o.body) ||
-			now.cacheControl != o.cacheControl || now.contentType != o.contentType || !maps.Equal(now.metadata, o.metadata) ||
-			now.encoding != o.encoding || now.disposition != o.disposition {
-			t.Errorf("%q was changed", key)
+	b.expectKept(before)
+}
+
+// testPreviousExample publishes the example over the bucket of its previous
+// version, whose audio of parts one and two was the start of today's file.
+func testPreviousExample(t *testing.T, e *s3env) {
+	const (
+		oldKey    = "shows/sample/Part 1+2.mp3"
+		oldSize   = 4123
+		oldDigest = "2fe03dbb21c89121652025498dc0d2dc6d7ddc8422029f19110d20d1aa5a0b8f"
+	)
+	s := copyExample(t, "exampleSite")
+	s.build(e)
+	remote := s.remote()
+	var added inventory.Asset
+	for _, a := range remote {
+		if a.Ref == "episode/example-show/mixing/audio" {
+			added = a
 		}
 	}
+	newKey := added.Destination
+	if newKey == "" {
+		t.Fatal("the audio of parts one and two is not an s3 file")
+	}
+	old := s.read("media/" + added.Source)[:oldSize]
+	if digest(old) != oldDigest {
+		t.Fatalf("the first %d bytes of %s are not the previous audio", oldSize, added.Source)
+	}
+	b := e.newBucket(t)
+	b.put(oldKey, old, added.MIMEType, stableCache, map[string]string{digestName: oldDigest})
+	for key, a := range remote {
+		if key != newKey {
+			b.put(key, s.read("media/"+a.Source), a.MIMEType, stableCache, map[string]string{digestName: a.Digest})
+		}
+	}
+	before := b.objects()
+
+	p := e.newProxy(t)
+	g := e.target(b, p.url, "--site", s.dir)
+	// The pause makes a rewrite visible in the time.
+	time.Sleep(1100 * time.Millisecond)
+	r := g.expect(t, "compare", 3, `upload "`+newKey+`"`, "to upload: 1. ")
+	if strings.Contains(r.all(), "conflict") {
+		t.Errorf("compare reports a conflict: %s", r)
+	}
+	if w := writes(p.take()); len(w) > 0 {
+		t.Errorf("compare wrote: %q", w)
+	}
+
+	g.expect(t, "upload", 0, `uploaded "`+newKey+`"`)
+	for _, w := range writes(p.take()) {
+		if !strings.Contains(w, "/"+newKey+"?") && !strings.Contains(w, "/"+writeCheckKey+"?") {
+			t.Errorf("upload wrote another object: %q", w)
+		}
+	}
+	want := slices.Sorted(maps.Keys(before))
+	want = append(want, writeCheckKey, newKey)
+	slices.Sort(want)
+	if keys := b.keys(); !slices.Equal(keys, want) {
+		t.Errorf("keys in the bucket:\n%q\nwant:\n%q", keys, want)
+	}
+	if digest(b.get(newKey).body) != added.Digest {
+		t.Errorf("%q does not have the bytes of %s", newKey, added.Source)
+	}
+	b.expectKept(before)
 }
 
 // meet holds the matching requests until two of them have arrived, so that both
