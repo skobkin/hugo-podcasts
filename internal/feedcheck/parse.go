@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"regexp"
 	"strings"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
@@ -33,6 +34,10 @@ type element struct {
 }
 
 type attribute struct{ name, value string }
+
+// declaration is what the XML declaration may contain. The decoder looks only for
+// the version and the encoding in it, and accepts anything around them.
+var declaration = regexp.MustCompile(`^version="1\.0"([ \t\r\n]+encoding="(?i:utf-8)")?([ \t\r\n]+standalone="(yes|no)")?[ \t\r\n]*$`)
 
 // parse reads the whole document. It returns the root, or the line at which the
 // document is malformed. The decoder's own message is dropped, because it can
@@ -83,7 +88,7 @@ func parse(feed []byte) (*element, int) {
 			}
 		case xml.ProcInst:
 			// Only the XML declaration, which may only start the document.
-			if offset != 0 || t.Target != "xml" || !bytes.HasPrefix(t.Inst, []byte(`version="1.0"`)) {
+			if offset != 0 || t.Target != "xml" || !declaration.Match(t.Inst) {
 				return nil, line
 			}
 		case xml.Directive:
