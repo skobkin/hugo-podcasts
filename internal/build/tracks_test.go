@@ -262,6 +262,8 @@ func TestBrokenTracksFailTheBuild(t *testing.T) {
 			[]string{at("podcast.chapters", "c.json", "chapter 2: starts at 00:00:01.000, before the chapter above it")}},
 		"chapter address": {"c.json", `{"version": "1.2.0", "chapters": [{"startTime": 0, "url": "` + secret + `"}]}`,
 			[]string{at("podcast.chapters", "c.json", "chapter 1: url ")}},
+		"chapter keys": {"c.json", `{"version": "1.2.0", "chapters": [{"startTime": 0, "url": "` + secret + `", "url": ""}]}`,
+			[]string{at("podcast.chapters", "c.json", "line 1, column "), "already in the same object"}},
 		"SRT timing": {"s.srt", "1\n00:00:00.000 --> 00:00:01,000\n" + secret + "\n",
 			[]string{at("podcast.transcripts[0]", "s.srt", "cue 1 (line 1): write a comma")}},
 		"SRT reversed": {"s.srt", "1\n00:00:00,000 --> 00:00:01,000\nA\n\n2\n00:00:03,000 --> 00:00:02,000\n" + secret + "\n",

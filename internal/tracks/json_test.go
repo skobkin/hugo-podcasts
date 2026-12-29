@@ -49,11 +49,16 @@ func TestJSONTranscriptMessages(t *testing.T) {
 		"nothing lasts":    {in: segments(still), errors: []string{"no segment lasts any time"}},
 		"end not stated":   {in: segments(still + `, {"startTime": 2, "body": "x"}`), warnings: []string{"segment 1 at"}},
 		"overlapping pair": {in: segments(good + "," + good)},
+		"repeated body": {in: segments(`{"startTime": 1, "body": "` + secret + `", "body": "x"}`),
+			errors: []string{"this key is already in the same object"}},
+		"repeated root": {in: `{"version": "1.0.0", "segments": [], "segments": [` + good + `]}`,
+			errors: []string{"line 1, column 38: this key is already"}},
 	})
 }
 
 func FuzzJSONTranscript(f *testing.F) {
 	fuzzTranscript(f, "json",
 		segments(`{"startTime": 0.5, "endTime": 0.5, "body": "a"}, {"startTime": 1e999}`),
-		"\ufeff{}", `{"version": "1", "segments": null}`, `{"a": [[[[`)
+		"\ufeff{}", `{"version": "1", "segments": null}`, `{"a": [[[[`,
+		`{"a": [{"b": 1, "b": []}], "a": 0}`)
 }

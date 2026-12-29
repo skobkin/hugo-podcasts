@@ -139,7 +139,8 @@ limited in the same way.
 Every checked file must be UTF-8 and at most 64 MiB. No time may be negative or
 above 1,000,000,000 seconds. In JSON files, a byte order mark and data after the
 root object are errors, field names must match exactly, including letter case,
-`null` means absent, and unknown fields are allowed.
+`null` means absent, and unknown fields are allowed. A key must not appear
+twice in one object, at any depth.
 
 | Format | What must hold |
 |---|---|

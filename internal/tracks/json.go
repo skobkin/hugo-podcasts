@@ -38,10 +38,11 @@ func decodeFile(b []byte, example string, l *list) object {
 			// The offset counts the bytes read, including the offending one.
 			offset = min(max(int(syntax.Offset)-1, 0), len(b))
 		}
-		before := b[:offset]
-		line := 1 + bytes.Count(before, []byte("\n"))
-		column := 1 + utf8.RuneCount(before[bytes.LastIndexByte(before, '\n')+1:])
+		line, column := lineColumn(b, offset)
 		l.add("is not valid JSON (line %d, column %d)", line, column)
+		return nil
+	}
+	if repeatedKeys(b, l) {
 		return nil
 	}
 	root, ok := asObject(raw)
@@ -51,6 +52,61 @@ func decodeFile(b []byte, example string, l *list) object {
 	}
 	checkVersion(root, example, l)
 	return root
+}
+
+// lineColumn locates a byte of the file. Columns count characters.
+func lineColumn(b []byte, offset int) (line, column int) {
+	before := b[:offset]
+	line = 1 + bytes.Count(before, []byte("\n"))
+	return line, 1 + utf8.RuneCount(before[bytes.LastIndexByte(before, '\n')+1:])
+}
+
+// repeatedKeys reports keys that an object of the valid JSON in b has twice. The
+// checks see only the last value, but the file is published with all of them.
+func repeatedKeys(b []byte, l *list) (found bool) {
+	type level struct {
+		keys  map[string]bool // decoded; nil for an array
+		atKey bool            // the next string is a key
+	}
+	var open []level
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber() // a huge number is for timeField to report
+	for {
+		before := int(d.InputOffset())
+		token, err := d.Token()
+		if err != nil {
+			return found
+		}
+		if key, ok := token.(string); ok && len(open) > 0 && open[len(open)-1].atKey {
+			top := &open[len(open)-1]
+			if top.keys[key] {
+				found = true
+				var line, column int
+				// Locating a key reads the file up to it, so only listed ones are.
+				if len(l.items) < maxMessages {
+					line, column = lineColumn(b, before+bytes.IndexByte(b[before:], '"'))
+				}
+				l.add("line %d, column %d: this key is already in the same object; remove one of the two", line, column)
+			}
+			top.keys[key] = true
+			top.atKey = false
+			continue
+		}
+		switch token {
+		case json.Delim('{'):
+			open = append(open, level{keys: map[string]bool{}, atKey: true})
+			continue
+		case json.Delim('['):
+			open = append(open, level{})
+			continue
+		case json.Delim('}'), json.Delim(']'):
+			open = open[:len(open)-1]
+		}
+		// A value has ended.
+		if len(open) > 0 {
+			open[len(open)-1].atKey = open[len(open)-1].keys != nil
+		}
+	}
 }
 
 var version = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+){0,2}$`)

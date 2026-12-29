@@ -121,6 +121,18 @@ func TestParseChaptersProblems(t *testing.T) {
 		"location": {chapterList(`{"startTime": 0, "location": "` + secret + `"}`), []string{"chapter 1: location must be an object"}},
 		"location fields": {chapterList(`{"startTime": 0, "location": {"Name": "x", "geo": ""}}`),
 			[]string{"chapter 1: location.name must be a non-empty string", "chapter 1: location.geo must be a non-empty string"}},
+		"repeated metadata": {`{"version": "1", "title": "a", "title": "b", "chapters": []}`, []string{"line 1, column 32: this key is already in the same object"}},
+		"repeated address": {chapterList(`{"startTime": 0, "url": "https://example.org/?sig=` + secret + `", "url": ""}`),
+			[]string{"this key is already in the same object; remove one of the two"}},
+		"escaped key": {chapterList(`{"startTime": 0, "url": "` + secret + `", "\u0075rl": ""}`), []string{"this key is already"}},
+		"repeated in location": {chapterList(`{"startTime": 0, "location": {"name": "n", "geo": "g", "geo": "g"}}`),
+			[]string{"this key is already"}},
+		"repeated deep in an unknown field": {`{"version": "1", "x": [1, {"y": [{"z": 1e999, "z": {}}]}], "chapters": []}`,
+			[]string{"this key is already"}},
+		"repeated secret key": {`{"version": "1", "` + secret + `": [], "` + secret + `": 1, "chapters": []}`,
+			[]string{"this key is already"}},
+		"two repeated keys": {"{\"version\": \"1\", \"chapters\": [],\n \"é€\": {\"a\": 1, \"a\": 2},\n \"é€\": 0}",
+			[]string{"line 2, column 17: this key", "line 3, column 2: this key"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, problems := tracks.ParseChapters([]byte(test.in))
@@ -152,6 +164,22 @@ func TestChapterAddresses(t *testing.T) {
 	says(t, problems)
 }
 
+func TestKeysThatOnlyLookRepeated(t *testing.T) {
+	t.Parallel()
+	_, problems := tracks.ParseChapters([]byte(`{"version": "1", "url": "url", "URL": [{"a": "a", "b": "a"}, {"a": {"a": 1}}, "a", "a"],
+		"chapters": [{"startTime": 0, "url": "", "Url": ""}, {"startTime": 1, "url": ""}]}`))
+	says(t, problems)
+}
+
+// The limit holds for repeated keys too.
+func TestManyRepeatedKeys(t *testing.T) {
+	t.Parallel()
+	_, problems := tracks.ParseChapters([]byte(`{"a": 0` + strings.Repeat(`, "a": 0`, 12) + `}`))
+	if len(problems) != 11 || problems[10] != "and 2 more problems" {
+		t.Errorf("problems = %q", problems)
+	}
+}
+
 func TestChaptersBeyond(t *testing.T) {
 	t.Parallel()
 	chapters := []tracks.Chapter{
@@ -173,6 +201,7 @@ func FuzzParseChapters(f *testing.F) {
 	f.Add([]byte(chapterList(`{"startTime": 211.3, "endTime": 300, "title": "a", "toc": false, "url": "https://example.org/", "location": {"name": "n", "geo": "geo:1,2"}}`)))
 	f.Add([]byte(chapterList(`{"startTime": 1e999}, {"StartTime": -0}, null, 1`)))
 	f.Add([]byte("\ufeff{}"))
+	f.Add([]byte(`{"a": [{"b": 1e999, "\u0062": {}}], "a": "a"}`))
 	f.Add([]byte("{\"version\": \"1\", \"chapters\": [] } x"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		chapters, problems := tracks.ParseChapters(b)
