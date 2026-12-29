@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/feedcheck"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 )
 
@@ -156,9 +157,32 @@ func addEpisode(in *Input, id, address string) {
 	in.Texts["en:/@show/episodes/"+id] = Text{Owner: "page " + id, HTML: "<p>" + id + "</p>"}
 }
 
+// buildChecked is Build, and every feed that it returns must also pass the check
+// that shares no code with it. The check knows nothing of the development server.
+// Most inputs here have no GUIDs, which a real production build refuses, so that
+// report is left out.
+func buildChecked(t *testing.T, in Input) (map[string][]byte, content.Problems, error) {
+	t.Helper()
+	feeds, warnings, err := Build(in)
+	if err != nil || in.Serving {
+		return feeds, warnings, err
+	}
+	checker := feedcheck.New(in.Catalog, in.Inventory)
+	for i := range in.Catalog.Shows {
+		show := &in.Catalog.Shows[i]
+		problems := slices.DeleteFunc(checker.Check(show, feeds[show.ID]), func(p string) bool {
+			return strings.HasSuffix(p, ": podcast.guid: is missing in the catalog, and a production feed needs it")
+		})
+		if len(problems) > 0 {
+			t.Errorf("feedcheck:\n%v", problems)
+		}
+	}
+	return feeds, warnings, err
+}
+
 func build(t *testing.T, in Input) []byte {
 	t.Helper()
-	feeds, _, err := Build(in)
+	feeds, _, err := buildChecked(t, in)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -196,6 +220,7 @@ func TestFullChannel(t *testing.T) {
 		show.Author = "Ada <Example>"
 		show.Owner = &content.Owner{Name: "Brook Sample", Email: "feeds@example.org"}
 		show.Artwork = "art"
+		show.Episodes[0].Artwork = "art" // as the catalog inherits it
 		show.ShowType = "serial"
 		show.Explicit = &explicit
 		show.Categories = []content.Category{
@@ -381,9 +406,15 @@ func TestItemOrder(t *testing.T) {
 	addEpisode(&in, "c", "https://media.example.org/c.mp3")
 	addEpisode(&in, "b", "https://media.example.org/b.mp3")
 	// The catalog is already ordered; neither dates nor IDs may reorder it.
+	// This one is not, on purpose, so the feed does not pass feedcheck.
 	in.Catalog.Shows[0].Episodes[1].PublishedAt = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	feeds, _, err := Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	_, channel := parse(t, feeds["s"])
 	var got []string
-	for _, item := range channelOf(t, in).all("item") {
+	for _, item := range channel.all("item") {
 		got = append(got, item.one(t, "title").Text)
 	}
 	equalLines(t, got, []string{"Episode a", "Episode c", "Episode b"})
@@ -605,7 +636,7 @@ func TestBuildErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			in := minimal()
 			tc.change(&in)
-			feeds, _, err := Build(in)
+			feeds, _, err := buildChecked(t, in)
 			if err == nil || feeds != nil {
 				t.Fatalf("Build = %d feeds, %v; want only an error", len(feeds), err)
 			}
@@ -625,7 +656,7 @@ func TestSameAudioInTwoShows(t *testing.T) {
 	other := in.Catalog.Shows[0]
 	other.ID = "t"
 	in.Catalog.Shows = append(in.Catalog.Shows, other)
-	feeds, _, err := Build(in)
+	feeds, _, err := buildChecked(t, in)
 	if err != nil {
 		t.Fatal(err)
 	}

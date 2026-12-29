@@ -122,7 +122,7 @@ func TestTrackAddresses(t *testing.T) {
 			e := &in.Catalog.Shows[0].Episodes[0]
 			e.Chapters = "old-chapters"
 			e.Transcripts[1].Asset = "old-subs"
-			feeds, got, err := Build(in)
+			feeds, got, err := buildChecked(t, in)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -226,7 +226,7 @@ func TestPersonAddresses(t *testing.T) {
 			show := &in.Catalog.Shows[0]
 			show.Credits = []content.Credit{{Person: "ada", Role: "Host"}, {Person: "ada", Role: "Guest"}}
 			show.Episodes[0].Credits = show.Credits
-			feeds, warnings, err := Build(in)
+			feeds, warnings, err := buildChecked(t, in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -304,7 +304,7 @@ func TestRepeatedTrailers(t *testing.T) {
 				{Title: "One", Audio: "a", Season: tc.first},
 				{Title: "Two", Audio: "a", Season: tc.second},
 			}
-			_, _, err := Build(in)
+			_, _, err := buildChecked(t, in)
 			if tc.repeated {
 				if err == nil || !strings.Contains(err.Error(), `show "s": podcast.trailers[1]: repeats`) {
 					t.Errorf("Build: %v", err)
@@ -342,7 +342,7 @@ func TestTrailerAddress(t *testing.T) {
 				MIMEType: "audio/mpeg", Size: 99,
 			})
 			in.Catalog.Shows[0].Trailers = []content.Trailer{{Title: "T", Audio: "teaser"}}
-			feeds, _, err := Build(in)
+			feeds, _, err := buildChecked(t, in)
 			if tc.want == "" {
 				if err == nil || !strings.Contains(err.Error(), `show "s": podcast.trailers[0]:`) || !strings.Contains(err.Error(), "https") {
 					t.Errorf("Build: %v", err)
