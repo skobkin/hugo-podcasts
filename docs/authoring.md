@@ -73,7 +73,9 @@ without a user name, password or signature query parameter.
 | `media.s3.publicBaseURL` | URL | if any asset is `s3` | none | Public HTTPS base URL. |
 | `media.s3.prefix` | path | no | empty | Prefix of object keys. |
 
-Do not set `profile` or `dataDir`; the helper does. The settings must be the same for all
+Do not set `profile` or `dataDir` in the configuration; the helper does. Only a
+preview that you render yourself needs the [profile](hosting.md#separate-jobs).
+The settings must be the same for all
 languages, so do not put them below `languages`.
 
 ```toml

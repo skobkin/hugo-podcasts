@@ -22,6 +22,9 @@ helper written in Go.
   in the feeds and can list the chapters in the text of an item.
 - Copies the selected local media into the site, so that any static web server can
   host it, and checks the result for missing, changed and private files.
+- Checks that the published feeds [agree with the
+  content](docs/feeds.md#published-feeds) and media, so that
+  [CI](docs/hosting.md#ci) can deploy only what passed.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
@@ -51,6 +54,11 @@ make test-s3      # test uploads against a local S3 service; needs Docker
 |---|---|
 | `exampleLocalSite` | The smallest configuration. The site hosts all of its media itself. |
 | `exampleSite` | Two shows, two languages, drafts, and audio in S3 next to local files. |
+
+The workflow in `.woodpecker/check.yaml` runs `make setup-main` and
+`make check-main` for pull requests and pushes to `master`. It does not cover
+`publish-s3`; `make check` does. A workflow in a repository runs only if the
+forge has a Woodpecker server with the repository enabled.
 
 `make example` writes each site to `build/podcasts/production/public` in its
 directory, and the inventory and feed copies next to `public`. `make clean`

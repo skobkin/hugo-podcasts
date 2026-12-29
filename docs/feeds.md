@@ -414,6 +414,8 @@ The build makes sure that:
 - the feed path does not conflict with [other output](authoring.md#route-conflicts);
 - the file at the feed path is exactly the prepared feed. Another file there is
   an error and is not overwritten;
+- what the published feed says agrees with the catalog and the inventory, see
+  [below](#published-feeds);
 - no other output file is a feed that this module has written, such as the feed
   of a removed show or a copy at an old address, also if an earlier version of
   this module wrote it. Podcast feeds from your own
@@ -426,9 +428,43 @@ another profile or run, and `copy-media` then publishes nothing. This finds
 mistakes, not a manipulation that also changes `feeds.json`. If these commands
 run as separate jobs, pass on the whole directory `build/podcasts/<profile>`.
 
-`verify` compares with the prepared copy. It does not make the feed again, so
-run `prepare` after [any change](../README.md#commands). Neither command checks
-the rules of directories, or that links, enclosures and hubs answer.
+`verify` compares with the prepared copy and checks what the published feed
+says. It does not make the feed again, so run `prepare` after
+[any change](../README.md#commands).
+
+### Published feeds
+
+A mistake in the writer of the feeds would be in the prepared copy too. So
+`build` and `verify` also check the published XML against the catalog and the
+inventory, with separate code. A file that differs from the prepared feed is
+only reported as such.
+
+| Part | Checked |
+|---|---|
+| Document | Well-formed RSS 2.0 with one channel. Only the elements and attributes that the module writes, each at its place and no more often than allowed. |
+| Channel | Title, link, language, copyright, author, owner, type, explicit flag, artwork, categories, show GUID, medium, the link to the feed itself and the hubs. `itunes:block` in a preview only. A description that is not blank. |
+| Items | One for each episode and no other, newest first. |
+| Item | Title, link, date, GUID and `isPermaLink`, type, season, episode, duration, explicit flag, artwork, chapters and transcripts. `description` and `content:encoded` are both absent, or equal and not blank. |
+| Enclosure | Address, length and type. No two items of a show share an address. |
+
+A report names the show or episode and the field. Positions start at 1, and
+values are never shown:
+
+```
+episode "mixing" of show "example-show": item[1].enclosure.length: differs from the inventory
+```
+
+At most 10 problems are listed for a feed. One more line counts the others.
+
+The check does not compare:
+
+- the values of people and roles, license, locked, trailers, funding, text
+  records, update frequency and the discussion protocol and root URI. Only
+  their place and their attribute names are checked;
+- the text itself, only its two copies with each other;
+- the rules of directories;
+- anything on the network, such as whether links, enclosures and hubs answer;
+- the feed with an earlier one, or with the feed of another platform.
 
 ## Limitations
 

@@ -23,7 +23,8 @@ URLs.
    inventory.
 5. **Publish.** The helper adds the feeds and the local assets of the inventory
    to the output.
-6. **Verify.** The helper checks the complete output.
+6. **Verify.** The helper checks the complete output, including
+   [what each feed says](feeds.md#published-feeds).
 7. **Install.** The helper moves the results into place.
 
 `prepare` ends after step 3.
@@ -41,6 +42,7 @@ does not depend on rendering.
 | `internal/content` | Authoring format, validation, catalog |
 | `internal/inventory` | Asset resolution |
 | `internal/feed` | RSS documents, XML and GUID rules, absolute addresses in text |
+| `internal/feedcheck` | Check of published feeds against catalog and inventory; uses nothing of `internal/feed` |
 | `internal/media` | Path rules, URLs, media types, digests |
 | `internal/tracks` | Parsing and checks of chapters and transcripts; opens no files |
 | `internal/routes` | Output path conflicts |
@@ -155,6 +157,9 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Catalog through a temporary output format | Sites need no configuration, and it is never published. |
 | Templates only look up JSON | URLs and inheritance are computed once. |
 | Feeds written by the helper, not by a Hugo template | A foreign file cannot win silently, the output can be compared exactly, and XML and GUID rules are tested without Hugo. |
+| Published feeds checked by code of their own | Comparing bytes cannot notice a mistake of the writer. |
+| That check reads the catalog and the inventory, not the prepared feed | The prepared feed comes from the writer too. |
+| It allows only the elements that the module writes | A misplaced or misspelled element must not pass. |
 | Feed texts rendered by Hugo | Shortcodes and render hooks work. |
 | Chapters and transcripts published unchanged | One file serves page, feed and players, and its digest stays true. |
 | Own parsers for them | Only structure and times are needed, without new dependencies. |
@@ -248,11 +253,15 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
    fill it in `internal/feed/feed.go`. For the podcast namespace, the rules are
    in `internal/content/namespace.go` and the output in
    `internal/feed/namespace.go`.
-6. Document it in [authoring](authoring.md), and in [feeds](feeds.md) or
+6. If it is in the feed, extend `internal/feedcheck`, or every build of a site
+   that uses the field fails: allow the element in `format.go`, and compare its
+   value in `check.go` or `items.go`. Write names and formats out again; do not
+   take them from `internal/feed`.
+7. Document it in [authoring](authoring.md), and in [feeds](feeds.md) or
    [Podcasting 2.0 tags](podcasting2.md) if it is in the feed, and add tests.
 
 A new XML namespace changes how a feed starts. Add the previous start to
 `prologues` in `internal/feed/feed.go`, or `verify` no longer recognizes old
-feeds.
+feeds. Add the namespace to `internal/feedcheck/parse.go` too.
 
 Increase `CatalogVersion` if the change breaks readers of the catalog.

@@ -109,6 +109,96 @@ The `public` directory holds what belongs below the path of the base URL. With
   checkout. A new checkout gives every file a new one, so compare checksums, as
   above. This reads all files on both sides.
 
+## CI
+
+A command that fails exits with a status other than 0. With `set -eu` the script
+stops there, so nothing is deployed. These scripts work with any CI system. Run
+them in the site directory, with Go and `hugo` on `PATH`, after the
+[setup](../README.md#use-in-your-site) that downloads the modules.
+
+### One job
+
+```sh
+#!/bin/sh
+set -eu
+
+go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts build
+rsync -r --checksum --delete build/podcasts/production/public/ host:/srv/podcast/show/
+```
+
+`build` checks the result itself. If it fails, the previous `public` stays as it
+was.
+
+### Separate jobs
+
+The first job renders:
+
+```sh
+#!/bin/sh
+set -eu
+podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+
+podcasts prepare
+hugo --cleanDestinationDir --destination rendered
+podcasts copy-media --output rendered
+```
+
+The second job checks and deploys:
+
+```sh
+#!/bin/sh
+set -eu
+podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+
+podcasts verify --output rendered
+rsync -r --checksum --delete rendered/ host:/srv/podcast/show/
+```
+
+Pass on to the second job:
+
+- the same checkout, with the same version of the helper;
+- the whole `build/podcasts/production` directory;
+- the rendered directory, here `rendered`;
+- the media root. `verify` reads the media again.
+
+`verify` needs neither Hugo nor a network. `go run` needs the Go modules, so
+download them in the setup of the job, or build the command once with `go build`
+and pass the program on.
+
+Flags must agree. Give every `podcasts` command the same `--preview` and
+`--media-root`. If `prepare` gets `--base-url` or `--clock`, give `hugo` the same
+`--baseURL` or `--clock`. Without a fixed time, `hugo` fails if a scheduled
+episode became due after `prepare`; then run the job again.
+
+For a [preview](feeds.md#preview), `hugo` must be told the profile and which
+pages to include. `build` does this itself:
+
+```sh
+#!/bin/sh
+set -eu
+podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+
+podcasts prepare --preview
+HUGO_PARAMS_PODCASTS_PROFILE=preview hugo --buildDrafts --buildFuture --buildExpired \
+  --cleanDestinationDir --destination rendered-preview
+podcasts copy-media --preview --output rendered-preview
+podcasts verify --preview --output rendered-preview
+```
+
+Its files are in `build/podcasts/preview`. A preview contains drafts, so do not
+deploy it to the public site.
+
+### What else to check
+
+The checks do not cover these:
+
+- At a migration, compare the new feed with the old one: the same items with the
+  same GUIDs. See [move an existing
+  podcast](podcasting2.md#move-an-existing-podcast).
+- Check the feed with the validators of the [directories](feeds.md#rss-and-directories).
+- After the deployment, check that the live host does [what the server must
+  do](#what-the-server-must-do).
+
 ## What the server must do
 
 The build guarantees the files, their bytes and their paths. Everything in this

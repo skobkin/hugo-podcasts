@@ -285,6 +285,8 @@ Conflicts are errors:
 - Every show and episode page exists in the output, in every language.
 - Every [feed](feeds.md#checks) is at its path, with the bytes that `prepare`
   wrote, and no feed of an earlier run is left at another path.
+- What each feed [says](feeds.md#published-feeds) agrees with the catalog and
+  the inventory.
 - No file has a name that differs from a podcast page, feed or local asset only
   by letter case or Unicode form.
 - Every local asset is in the output, with the size and digest in the inventory.
@@ -296,7 +298,8 @@ Conflicts are errors:
 `build` hashes local assets when it publishes them and does not read them again
 here. `verify` reads them all.
 
-It compares bytes, so it does not find resized or converted copies. `build`
+The search for private files compares bytes, so it does not find resized or
+converted copies. `build`
 also fails if Hugo reports duplicate target paths, or if Hugo has written another
 file over a static file.
 
