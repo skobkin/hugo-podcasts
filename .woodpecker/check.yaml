@@ -1,3 +1,6 @@
+# Checks the main module and builds both example sites. publish-s3 is not part of
+# it: its setup also downloads the AWS SDK and a published version of this module.
+# "make check" covers it.
 when:
   - event: pull_request
   - event: push
@@ -30,6 +33,7 @@ steps:
       GOTOOLCHAIN: local
       GOPRIVATE: git.skobk.in
       GOPROXY: "off"
+      HUGO_MODULE_PROXY: "off"
       GOPATH: /woodpecker/src/.ci-cache/go
       HUGO_CACHEDIR: /woodpecker/src/.ci-cache/hugo
     commands:
