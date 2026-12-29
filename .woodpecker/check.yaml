@@ -1,6 +1,8 @@
-# Checks the main module and builds both example sites. publish-s3 is not part of
-# it: its setup also downloads the AWS SDK and a published version of this module.
-# "make check" covers it.
+# Checks the main module and publish-s3, and builds both example sites.
+# publish-s3 is tested with this checkout (go.work) and with the version of the
+# main module that its go.mod requires (GOWORK=off). "setup" needs the network,
+# "check" runs without module downloads. The tests of "make test-s3" and
+# "make test-large" do not run here.
 when:
   - event: pull_request
   - event: push
@@ -25,7 +27,7 @@ steps:
       GOPATH: /woodpecker/src/.ci-cache/go
       HUGO_CACHEDIR: /woodpecker/src/.ci-cache/hugo
     commands:
-      - make setup-main
+      - make setup
 
   - name: check
     image: docker.io/library/golang:1.27.5-trixie
@@ -37,4 +39,4 @@ steps:
       GOPATH: /woodpecker/src/.ci-cache/go
       HUGO_CACHEDIR: /woodpecker/src/.ci-cache/hugo
     commands:
-      - make check-main
+      - make check

@@ -45,8 +45,8 @@ make setup-main   # the same without the S3 publisher
 make serve        # preview the example site
 make serve-local  # preview the site without any S3 settings
 make example      # build both example sites
-make check        # run all checks
-make check-main   # run the checks without the S3 publisher, as CI does
+make check        # run all checks, as CI does
+make check-main   # run the checks without the S3 publisher
 make test-s3      # test uploads against a local S3 service; needs Docker
 ```
 
@@ -55,10 +55,11 @@ make test-s3      # test uploads against a local S3 service; needs Docker
 | `exampleLocalSite` | The smallest configuration. The site hosts all of its media itself. |
 | `exampleSite` | Two shows, two languages, drafts, and audio in S3 next to local files. |
 
-The workflow in `.woodpecker/check.yaml` runs `make setup-main` and
-`make check-main` for pull requests and pushes to `master`. It does not cover
-`publish-s3`; `make check` does. A workflow in a repository runs only if the
-forge has a Woodpecker server with the repository enabled.
+The workflow in `.woodpecker/check.yaml` runs `make setup` and `make check` for
+pull requests and pushes to `master`. This covers `publish-s3`, both with this
+checkout and with the version of this module that its `go.mod` requires. A
+workflow in a repository runs only if the forge has a Woodpecker server with the
+repository enabled.
 
 `make example` writes each site to `build/podcasts/production/public` in its
 directory, and the inventory and feed copies next to `public`. `make clean`
@@ -66,6 +67,7 @@ removes both `build` directories.
 
 Builds and checks need no network after setup. `make test-large` is not part of
 `make check`. It tests files above 4 GiB and needs about 10 GB below `TMPDIR`.
+`make test-s3` is not part of it either.
 
 ## Use in your site
 
