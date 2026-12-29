@@ -98,6 +98,9 @@ func exampleDefects() []feedDefect {
 	at := func(episode, show, rest string) []string {
 		return []string{`episode "` + episode + `" of show "` + show + `": ` + rest}
 	}
+	malformed := func(show, line string) []string {
+		return []string{`show "` + show + `": its feed is not well-formed XML, at line ` + line}
+	}
 	return []feedDefect{
 		{"enclosure length", example, exampleFeed, once(`length="20110"`, `length="20111"`),
 			at("mixing", example, "item[1].enclosure.length: differs from the inventory")},
@@ -114,6 +117,11 @@ func exampleDefects() []feedDefect {
 			at("mixing", example, "item[2]: is out of order")},
 		{"itunes:block", field, fieldFeed, once("<itunes:type>", "<itunes:block>Yes</itunes:block>\n    <itunes:type>"),
 			[]string{`show "field-notes": channel.itunes:block: is not expected`}},
+		// Go's own decoder accepts these.
+		{"attributes without a space", example, exampleFeed, once(`" length="20110"`, `"length="20110"`),
+			malformed(example, "64")},
+		{"space reference after the root", field, fieldFeed, once("</rss>", "</rss>&#32;"), malformed(field, "42")},
+		{"blank CDATA after the root", field, fieldFeed, once("</rss>", "</rss><![CDATA[ ]]>"), malformed(field, "41")},
 	}
 }
 

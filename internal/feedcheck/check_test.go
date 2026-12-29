@@ -818,11 +818,11 @@ func TestMisplaced(t *testing.T) {
 	}
 }
 
-// A comparison of every pair of so many items takes many times the limit, and a
-// search a small part of a second.
+// A comparison of every pair of so many items takes minutes, and a search a part
+// of a second.
 func TestMisplacedLongFeed(t *testing.T) {
 	t.Parallel()
-	const n, limit = 300_000, 10 * time.Second
+	const n, limit = 1_000_000, 10 * time.Second
 	ordered := make([]int, n)
 	for i := range ordered {
 		ordered[i] = i
