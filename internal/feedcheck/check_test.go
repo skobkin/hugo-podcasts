@@ -115,7 +115,28 @@ func TestValid(t *testing.T) {
 		"short declaration": {feed: strings.Replace(valid, ` encoding="UTF-8"`, "", 1)},
 		"full declaration":  {feed: strings.Replace(valid, `encoding="UTF-8"`, `encoding="utf-8" standalone="yes" `, 1)},
 		"no declaration":    {feed: valid[strings.Index(valid, "<rss"):]},
-		"preview":           {feed: previewFeed(), setups: []setup{preview, noGUID("pilot")}},
+		"space between attributes": {feed: strings.Replace(valid,
+			`<atom:link rel="self" href="https://example.org/show/feed.xml" type="application/rss+xml"></atom:link>`,
+			"<atom:link\n\trel = \"self\"\r\nhref\t=\t'https://example.org/show/feed.xml'\r   type=\n\"application/rss+xml\"\t></atom:link >", 1)},
+		"unused prefixes": {feed: strings.Replace(valid, "<channel>", `<channel xmlns:_k="urn:k" xmlns:é.1="urn:l">`, 1)},
+		"self-closing tags": {feed: strings.NewReplacer(
+			`type="audio/mpeg"></enclosure>`, `type="audio/mpeg" />`,
+			`rel="captions"></podcast:transcript>`, `rel="captions"/>`,
+		).Replace(valid)},
+		"delimiters in values": {feed: strings.Replace(valid, `role="Host" group="Cast"`, `role='a>b/c"d="e"f' group="g'h>i/j='k'l"`, 1)},
+		"around the root": {feed: strings.Replace(strings.Replace(valid, "<rss ", "\r\n\t <!-- a --> \n<rss ", 1),
+			"</rss>", "</rss >  \r\n\t<!-- b &#xD800; -->\n <!-- c --> ", 1)},
+		"references and CDATA inside": {feed: strings.NewReplacer(
+			"<channel>", "<channel>&#32;&#x9;<![CDATA[ ]]><![CDATA[]]>",
+			"<title>Example Show</title>", "<title><![CDATA[Example]]>&#32;Show</title>",
+		).Replace(valid)},
+		// Only a reference to a surrogate is wrong, not what reads like one.
+		"surrogates as text": {feed: strings.NewReplacer(
+			"<![CDATA[<p>The end</p>]]>", "<![CDATA[<p>&#xD800;</p>]]>",
+			">Brook Sample<", ">&#xD7FF;&#57344;&#x10000;&amp;#xD800;<",
+			`group="Cast"`, `group="&#xE000;&amp;#55296;"`,
+		).Replace(valid)},
+		"preview": {feed: previewFeed(), setups: []setup{preview, noGUID("pilot")}},
 		"no episodes": {feed: head + tail, setups: []setup{func(c *content.Catalog, _ *inventory.Inventory) {
 			c.Shows[0].Episodes = nil
 		}}},
@@ -206,6 +227,28 @@ func TestMalformed(t *testing.T) {
 		{name: "no character in comment", old: "<channel>", new: "<channel><!-- \uFFFE -->", at: "<!--", want: one(malformed)},
 		{name: "broken UTF-8 in comment", old: "<channel>", new: "<channel><!-- \xff -->", at: "<!--", want: one(malformed)},
 		{name: "other encoding", old: "UTF-8", new: "latin1", want: one(inShow + "its feed is not well-formed XML, at line 1")},
+
+		{name: "attributes joined", old: `" length="1000"`, new: `"length="1000"`, at: `"length="1000"`, want: one(malformed)},
+		{name: "single-quoted attributes joined", old: `length="1000" type=`, new: `length='1000'type=`, at: `'1000'type`, want: one(malformed)},
+		{name: "attribute joined to the root", old: `version="2.0" `, new: `version="2.0"`, at: "<rss", want: one(malformed)},
+		{name: "declarations joined", old: `" xmlns:itunes=`, new: `"xmlns:itunes=`, at: "<rss", want: one(malformed)},
+		{name: "attributes joined in an empty tag", old: "<image>", new: `<atom:link rel="next"href="x"/><image>`, at: `"next"`, want: one(malformed)},
+		{name: "space reference after root", old: "</rss>", new: "</rss>&#32;", want: one(inShow + "its feed is not well-formed XML, at line 86")},
+		{name: "space reference before root", old: "<rss ", new: "&#x9;<rss ", at: "&#x9;", want: one(malformed)},
+		{name: "newline reference before declaration", old: "<?xml", new: "&#10;<?xml", at: "&#10;", want: one(malformed)},
+		{name: "blank CDATA after root", old: "</rss>", new: "</rss><![CDATA[ ]]>", at: "<![CDATA[ ]]>", want: one(malformed)},
+		{name: "empty CDATA after root", old: "</rss>", new: "</rss><![CDATA[]]>", at: "<![CDATA[]]>", want: one(malformed)},
+		{name: "blank CDATA before root", old: "<rss ", new: "<![CDATA[ ]]><rss ", at: "<![CDATA[ ]]>", want: one(malformed)},
+		{name: "empty CDATA before root", old: "<rss ", new: "<![CDATA[]]><rss ", at: "<![CDATA[]]>", want: one(malformed)},
+		{name: "surrogate in text", old: ">Brook Sample<", new: ">&#xD800;<", at: "&#xD800;", want: one(malformed)},
+		{name: "decimal surrogate in text", old: ">Brook Sample<", new: ">a&#0057343;b<", at: "&#0057343;", want: one(malformed)},
+		{name: "surrogate in an attribute", old: `group="Cast"`, new: `group="&#xdfff;"`, at: "&#xdfff;", want: one(malformed)},
+		{name: "decimal surrogate in an attribute", old: `group="Cast"`, new: `group='&#55296;'`, at: "&#55296;", want: one(malformed)},
+		{name: "prefix bound to the namespace of xmlns", old: "<channel>", new: `<channel xmlns:k="http://www.w3.org/2000/xmlns/">`, at: "xmlns:k", want: one(malformed)},
+		{name: "prefix bound to the namespace of xml", old: "<channel>", new: `<channel xmlns:k="http://www.w3.org/XML/1998/namespace">`, at: "xmlns:k", want: one(malformed)},
+		{name: "prefix that is no name", old: "<channel>", new: `<channel xmlns:1="urn:k">`, at: "xmlns:1", want: one(malformed)},
+		{name: "default namespace of xmlns", old: "<channel>", new: `<channel xmlns="http://www.w3.org/2000/xmlns/">`, at: "/2000/xmlns/", want: one(malformed)},
+		{name: "default namespace of xml", old: "<channel>", new: `<channel xmlns="http://www.w3.org/XML/1998/namespace">`, at: "/XML/1998/", want: one(malformed)},
 	})
 }
 
@@ -652,6 +695,22 @@ func TestReportsDoNotQuote(t *testing.T) {
 		"instruction":  strings.Replace(valid, "<channel>", `<channel><?xml SECRET-MARKER?>`, 1),
 		"encoding":     strings.Replace(valid, "UTF-8", "SECRET-MARKER", 1),
 		"declarations": strings.Replace(valid, "<channel>", `<channel xmlns:a="SECRET-MARKER" xmlns:a="SECRET-MARKER">`, 1),
+	}
+	// What the decoder itself accepts, so that only parse can refuse it.
+	for name, feed := range map[string]string{
+		"joined attributes": strings.Replace(valid, "<image>", `<image a="SECRET-MARKER"SECRET-MARKER="SECRET-MARKER">`, 1),
+		"space reference":   valid + "&#32;<!-- SECRET-MARKER -->",
+		"CDATA outside":     valid + "<![CDATA[ ]]><!-- SECRET-MARKER -->",
+		"surrogate in text": strings.Replace(valid, "<channel>", "<channel>SECRET-MARKER&#xD800;", 1),
+		"surrogate in attribute": strings.Replace(valid, "<image>",
+			`<image SECRET-MARKER="SECRET-MARKER&#xD800;">`, 1),
+		"reserved namespace": strings.Replace(valid, "<channel>",
+			`<channel xmlns:SECRET-MARKER="http://www.w3.org/2000/xmlns/">`, 1),
+	} {
+		feeds[name] = feed
+		if got := check(feed); len(got) != 1 || !strings.Contains(got[0], "is not well-formed XML") {
+			t.Errorf("%s gives:\n%s", name, strings.Join(got, "\n"))
+		}
 	}
 	// Each text and attribute value, one at a time.
 	for _, pattern := range []string{">([^<>\n]+)<", `="([^"]*)"`, `CDATA\[([^\]]*)\]`} {
