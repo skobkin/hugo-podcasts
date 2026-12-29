@@ -113,14 +113,21 @@ The `public` directory holds what belongs below the path of the base URL. With
 
 A command that fails exits with a status other than 0. With `set -eu` the script
 stops there, so nothing is deployed. These scripts work with any CI system. Run
-them in the site directory, with Go and `hugo` on `PATH`, after the
-[setup](../README.md#use-in-your-site) that downloads the modules.
+them in the site directory of a site that [uses the
+module](../README.md#use-in-your-site), with Go and `hugo` on `PATH`.
+
+A new runner has no modules, and the helper runs Hugo offline. So a job needs
+network access before its first `podcasts` or `hugo` command, or a restored
+cache: `go mod download` gets the Go modules of the helper, and `hugo config`
+fills Hugo's own module cache.
 
 ### One job
 
 ```sh
 #!/bin/sh
 set -eu
+go mod download
+hugo config >/dev/null
 
 go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts build
 rsync -r --checksum --delete build/podcasts/production/public/ host:/srv/podcast/show/
@@ -137,6 +144,8 @@ The first job renders:
 #!/bin/sh
 set -eu
 podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+go mod download
+hugo config >/dev/null
 
 podcasts prepare
 hugo --cleanDestinationDir --destination rendered
@@ -149,6 +158,7 @@ The second job checks and deploys:
 #!/bin/sh
 set -eu
 podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+go mod download
 
 podcasts verify --output rendered
 rsync -r --checksum --delete rendered/ host:/srv/podcast/show/
@@ -161,14 +171,15 @@ Pass on to the second job:
 - the rendered directory, here `rendered`;
 - the media root. `verify` reads the media again.
 
-`verify` needs neither Hugo nor a network. `go run` needs the Go modules, so
-download them in the setup of the job, or build the command once with `go build`
-and pass the program on.
+`verify` needs neither Hugo nor a network. `go run` needs the Go modules, which
+`go mod download` gets. Or build the command once with `go build` and pass the
+program on.
 
 Flags must agree. Give every `podcasts` command the same `--preview` and
-`--media-root`. If `prepare` gets `--base-url` or `--clock`, give `hugo` the same
-`--baseURL` or `--clock`. Without a fixed time, `hugo` fails if a scheduled
-episode became due after `prepare`; then run the job again.
+`--media-root`. If `prepare` gets `--base-url`, `--clock` or `--environment`, give
+`hugo` the same `--baseURL`, `--clock` or `--environment`. Without a fixed time,
+`hugo` fails if a scheduled episode became due after `prepare`; then run the job
+again.
 
 For a [preview](feeds.md#preview), `hugo` must be told the profile and which
 pages to include. `build` does this itself:
@@ -177,6 +188,8 @@ pages to include. `build` does this itself:
 #!/bin/sh
 set -eu
 podcasts() { go run git.skobk.in/skobkin/hugo-podcasts/cmd/podcasts "$@"; }
+go mod download
+hugo config >/dev/null
 
 podcasts prepare --preview
 HUGO_PARAMS_PODCASTS_PROFILE=preview hugo --buildDrafts --buildFuture --buildExpired \
