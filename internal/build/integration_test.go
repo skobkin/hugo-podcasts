@@ -419,6 +419,12 @@ podcast:
 			func(s *site) { s.page(extra, strings.Replace(episode, "id: extra", "id: dawn", 1)) },
 			[]string{"duplicate episode ID \"dawn\"", "episodes/extra.md", "episodes/dawn.md"},
 		},
+		"duplicate GUID in a show": {
+			func(s *site) {
+				s.page(extra, strings.Replace(episode, "guid: extra", `guid: "http://old.example.net/?p=12"`, 1))
+			},
+			[]string{"podcast.guid", "is already used by episode", "of the same show"},
+		},
 		"duplicate show ID": {
 			func(s *site) {
 				s.page("content/en/other/_index.md", "title: Other\ntype: podcast-show\npodcast:\n  id: field-notes")

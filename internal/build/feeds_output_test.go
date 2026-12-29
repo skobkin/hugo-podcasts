@@ -65,6 +65,8 @@ func TestFeedsOfSeveralShows(t *testing.T) {
 	s.replace("content/en/field-notes/episodes/dusk.md", "id: dusk", "id: pilot")
 	s.page("content/en/side/_index.md", "title: Side\ntype: podcast-show\npodcast:\n  id: side\n  feedPath: rss/all.xml")
 	s.episodePage("content/en/side/one.md", "one", "2024-01-01T00:00:00Z", "", "")
+	// The same GUID as in another show.
+	s.replace("content/en/side/one.md", "guid: guid-one", "guid: urn:example:outtakes")
 	public := s.build()
 
 	example := publishedFeed(t, public, "@example-show/feed.xml")
@@ -79,7 +81,7 @@ func TestFeedsOfSeveralShows(t *testing.T) {
 			"example-show-0002", "urn:example:outtakes", feedBase + "@example-show/episodes/pilot/", "example-show-trailer",
 		}},
 		{field, "feeds/field-notes.xml", []string{feedBase + "legacy/dusk.html", "http://old.example.net/?p=12"}},
-		{side, "side/rss/all.xml", []string{"guid-one"}},
+		{side, "side/rss/all.xml", []string{"urn:example:outtakes"}},
 	} {
 		equal(t, "self link", selfLink(tc.feed), feedBase+tc.name)
 		equal(t, "GUIDs of "+tc.name, guids(tc.feed), tc.guids)

@@ -14,6 +14,7 @@ import (
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/feed"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/feedcheck"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/tracks"
@@ -124,8 +125,10 @@ func (p *publication) publishFeeds(prepared *prepared) error {
 	return nil
 }
 
-// checkFeed compares the published feed with the prepared one.
-func (v *verifier) checkFeed(show content.Show, want []byte) error {
+// checkFeed compares the published feed with the prepared one. If they are equal,
+// it checks what the published file says against the catalog and the inventory,
+// so that a mistake of the writer does not pass with both.
+func (v *verifier) checkFeed(checker *feedcheck.Checker, show content.Show, want []byte) error {
 	owner := fmt.Sprintf("show %q", show.ID)
 	size, ok := v.sizes[show.Feed.Path]
 	if !ok {
@@ -141,7 +144,9 @@ func (v *verifier) checkFeed(show content.Show, want []byte) error {
 	}
 	if !bytes.Equal(got, want) {
 		v.problems.Add(owner, "", "output file %q occupies the path reserved for its feed, but is not the feed that was prepared", show.Feed.Path)
+		return nil
 	}
+	v.problems = append(v.problems, checker.Check(&show, got)...)
 	return nil
 }
 

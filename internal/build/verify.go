@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"git.skobk.in/skobkin/hugo-podcasts/internal/content"
+	"git.skobk.in/skobkin/hugo-podcasts/internal/feedcheck"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/inventory"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/media"
 	"git.skobk.in/skobkin/hugo-podcasts/internal/routes"
@@ -56,7 +57,8 @@ func verifySources(o *Options) error {
 
 // verifyOutput compares a rendered site with the catalog and inventory in dir.
 // It finds problems that are only visible in the output: missing podcast pages,
-// missing or overwritten assets, links and files that should not be public.
+// missing or overwritten assets, links and files that should not be public. It
+// also checks what the published feeds say.
 // digests holds those of output files that are already known; it may be nil.
 func verifyOutput(o *Options, dir, public string, digests map[string]string) error {
 	prepared, err := readPrepared(o, dir)
@@ -69,6 +71,7 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		return fmt.Errorf("cannot read the rendered site: %w", err)
 	}
 	v := newVerifier(public, files)
+	checker := feedcheck.New(catalog, inv)
 	maps.Copy(v.digests, digests)
 	if err := v.checkLinks(); err != nil {
 		return fmt.Errorf("cannot read the rendered site: %w", err)
@@ -79,7 +82,7 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		for _, e := range show.Episodes {
 			v.checkPages(catalog.BaseURL, fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
 		}
-		if err := v.checkFeed(show, prepared.feeds[show.ID]); err != nil {
+		if err := v.checkFeed(checker, show, prepared.feeds[show.ID]); err != nil {
 			return err
 		}
 	}
