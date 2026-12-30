@@ -578,5 +578,7 @@ static file that Hugo also generates, such as `static/404.html` in a site with a
 output path "/my-show/index.html" is claimed by both an alias of content file old.md (en) and content file my-show/_index.md (en)
 ```
 
-Do not put audio or video files in the bundle of a show or episode page. Hugo
-would publish them as they are, so this is an error.
+Do not put audio or video files in the bundle of a show or episode page, or of an
+archive, links or follow page. Hugo would publish them as they are, so this is an
+error. With `episodes/_index.md`, files in `episodes/` and its subdirectories
+belong to the bundle of that page, unless a page bundle of their own holds them.

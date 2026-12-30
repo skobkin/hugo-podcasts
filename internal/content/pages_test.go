@@ -90,6 +90,20 @@ func TestCompanionPages(t *testing.T) {
 	}
 }
 
+// TestBundledAudioOfCompanions: a section for the archive takes over the files
+// beside the episodes, and Hugo would publish them.
+func TestBundledAudioOfCompanions(t *testing.T) {
+	t.Parallel()
+	for _, pageType := range []string{content.ArchivePageType, content.LinksPageType, content.FollowPageType} {
+		s := one(t, fediverse, "")
+		p := s.companion("/s/more", "en", pageType)
+		if err := json.Unmarshal([]byte(`{"resources": [{"name": "raw.mp3", "type": "audio"}]}`), p); err != nil {
+			t.Fatal(err)
+		}
+		s.fails("en/s/more.md", `"raw.mp3"`, "media root")
+	}
+}
+
 func TestCompanionOwnerIsNotTakenFromURL(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)

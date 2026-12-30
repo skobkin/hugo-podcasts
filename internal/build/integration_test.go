@@ -512,6 +512,10 @@ podcast:
 			},
 			[]string{`"raw.mp3"`, "media root"},
 		},
+		"audio beside the episodes of an archive section": {
+			func(s *site) { s.write("content/en/@example-show/episodes/raw.mp3", "x") },
+			[]string{`"raw.mp3"`, "media root", "episodes/_index.md"},
+		},
 		"credentials in the configuration": {
 			func(s *site) {
 				s.replace("hugo.toml", `publicBaseURL = "https://media.example.org/"`, "publicBaseURL = \"https://media.example.org/\"\nsecretAccessKey = \"hunter2\"")

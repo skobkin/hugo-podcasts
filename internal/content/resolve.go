@@ -954,7 +954,7 @@ func (r *resolver) claimPages() {
 			}
 		}
 		for _, res := range p.Resources {
-			if p.isPodcast() && (res.Type == "audio" || res.Type == "video") {
+			if (p.isPodcast() || p.isCompanion()) && (res.Type == "audio" || res.Type == "video") {
 				r.problems.Add(p.name(), "", "bundled file %q would be published by Hugo as is; move it to the media root and refer to it from podcast metadata", res.Name)
 			}
 		}
