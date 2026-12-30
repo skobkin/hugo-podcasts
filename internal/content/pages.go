@@ -16,11 +16,10 @@ func (r *resolver) fediverse(owner string, f *Fediverse) *Fediverse {
 	if f == nil {
 		return nil
 	}
-	switch {
-	case f.Handle == "":
+	if f.Handle == "" {
 		r.problems.Add(owner, "podcast.fediverse.handle", "is required")
-	case !isHandle(f.Handle):
-		r.problems.Add(owner, "podcast.fediverse.handle", "must be a complete handle, as in @show@social.example.net")
+	} else if problem := handleProblem(f.Handle); problem != "" {
+		r.problems.Add(owner, "podcast.fediverse.handle", "%s", problem)
 	}
 	if f.Profile == "" {
 		r.problems.Add(owner, "podcast.fediverse.profile", "is required")
@@ -29,14 +28,24 @@ func (r *resolver) fediverse(owner string, f *Fediverse) *Fediverse {
 	return f
 }
 
-// isHandle reports whether s is "@user@host", where the host has a dot and may
-// have a port.
-func isHandle(s string) bool {
+// handleProblem says what keeps s from being "@user@host", where the host has a
+// dot and may have a port, or returns "". Listeners copy the handle, so its host
+// cannot have joiners, which nobody can see.
+func handleProblem(s string) string {
+	const incomplete = "must be a complete handle, as in @show@social.example.net"
 	rest, at := strings.CutPrefix(s, "@")
 	user, server, separated := strings.Cut(rest, "@")
+	if !at || !separated || user == "" {
+		return incomplete
+	}
+	if !handleUserPattern.MatchString(user) {
+		return `the user name may contain only ASCII letters, digits, "_", "." and "-", and must start and end with a letter, a digit or "_"`
+	}
 	host, port, hasPort := strings.Cut(server, ":")
-	return at && separated && handleUserPattern.MatchString(user) &&
-		strings.Contains(host, ".") && isHostName(host) && (!hasPort || isPort(port))
+	if !strings.Contains(host, ".") || !isHostName(host) || strings.ContainsAny(host, "\u200c\u200d") || hasPort && !isPort(port) {
+		return incomplete
+	}
+	return ""
 }
 
 // pageSet returns where the show keeps its companion pages of a type.
@@ -69,6 +78,8 @@ func (r *resolver) readCompanions() {
 		}
 	}
 	names := map[[3]string]string{} // by show, type and language
+	// The show of the first page of a type and translation key, and its name.
+	first := map[[2]string][2]string{}
 	for _, p := range pages {
 		shows := r.owningShows(p, translated[[2]string{p.Type, p.TranslationKey}])
 		if len(shows) == 0 {
@@ -80,6 +91,12 @@ func (r *resolver) readCompanions() {
 			continue
 		}
 		show := &r.result.Catalog.Shows[slices.IndexFunc(r.result.Catalog.Shows, func(s Show) bool { return s.ID == shows[0] })]
+		translation := [2]string{p.Type, p.TranslationKey}
+		if other, ok := first[translation]; !ok {
+			first[translation] = [2]string{show.ID, p.name()}
+		} else if other[0] != show.ID {
+			r.problems.Add(p.name(), "translationKey", "this page of show %q is a translation of %s, which belongs to show %q; give the pages of different shows different translationKey values", show.ID, other[1], other[0])
+		}
 		key := [3]string{show.ID, p.Type, p.Language}
 		if other, ok := names[key]; ok {
 			r.problems.Add(p.name(), "type", "show %q can have only one page of type %q in a language, and %s already is one", show.ID, p.Type, other)

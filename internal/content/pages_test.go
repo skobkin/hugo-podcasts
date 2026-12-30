@@ -90,6 +90,17 @@ func TestCompanionPages(t *testing.T) {
 	}
 }
 
+func TestCompanionOwnerIsNotTakenFromURL(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.show("/a", "en", `{"id": "a"}`)
+	s.show("/b", "en", `{"id": "b"}`)
+	s.companion("/a/links", "en", content.LinksPageType).Outputs[0].URL = base + "b/links/"
+	shows := s.resolve().Catalog.Shows
+	checkPaths(t, "links of a", shows[0].Links, "en", "en /a/links")
+	checkPaths(t, "links of b", shows[1].Links)
+}
+
 func TestCompanionPageNames(t *testing.T) {
 	t.Parallel()
 	s := one(t, fediverse, "")
@@ -158,6 +169,14 @@ func TestCompanionPageErrors(t *testing.T) {
 		s.companion("/s/x", "de", content.LinksPageType)
 		s.fails("de/s/x.md", "which show this page belongs to", `translate the _index.md of its show into the language "de"`)
 	})
+	t.Run("translations in different shows", func(t *testing.T) {
+		s := newSite(t)
+		s.show("/a", "en", `{"id": "a"}`)
+		s.show("/b", "ru", `{"id": "b", "feedLanguage": "ru"}`)
+		s.companion("/a/links", "en", content.LinksPageType).TranslationKey = "links"
+		s.companion("/b/links", "ru", content.LinksPageType).TranslationKey = "links"
+		s.fails("ru/b/links.md", "en/a/links.md", `"a"`, `"b"`, "different translationKey")
+	})
 	t.Run("follow without fediverse", func(t *testing.T) {
 		s := one(t, "", "")
 		s.companion("/s/follow", "en", content.FollowPageType)
@@ -179,9 +198,10 @@ func TestCompanionPageClaims(t *testing.T) {
 	t.Parallel()
 	s := one(t, "", "")
 	s.companion("/s/links", "en", content.LinksPageType)
-	s.add("/about", "en", "page", "page", "").Aliases = []string{"/radio/s/links/"}
+	// Only for a podcast page does a difference in letter case matter.
+	s.add("/s/Links", "en", "page", "page", "")
 	err := routes.Conflicts(s.resolve().Claims)
-	if len(err) != 1 || !strings.Contains(err[0], "en/s/links.md") || !strings.Contains(err[0], "en/about.md") {
+	if len(err) != 1 || !strings.Contains(err[0], "en/s/links.md") || !strings.Contains(err[0], "en/s/Links.md") {
 		t.Errorf("conflicts = %q", err)
 	}
 }
@@ -204,11 +224,15 @@ func TestFediverse(t *testing.T) {
 	for _, handle := range []string{
 		"show@example.org", "@show", "@@example.org", "@show@", "@show@localhost", "@show@example.org.",
 		"@show@.example.org", "@show@example..org", "@show@example.org:", "@show@example.org:65536",
-		"@show@example.org:x", "@show@example.org/path", "@show@user@example.org", "@.show@example.org",
-		"@show-@example.org", "@sh ow@example.org", "@шоу@example.org", " @show@example.org",
-		"https://example.org/@show",
+		"@show@example.org:x", "@show@example.org/path", "@show@user@example.org", " @show@example.org",
+		"https://example.org/@show", "@show@exam\u200cple.org", "@show@exam\u200dple.org",
 	} {
 		one(t, meta(handle, profile), "").fails("en/s.md", "podcast.fediverse.handle", "complete handle")
+	}
+	for _, handle := range []string{
+		"@.show@example.org", "@show-@example.org", "@sh ow@example.org", "@шоу@example.org",
+	} {
+		one(t, meta(handle, profile), "").failsWithout(handle, "en/s.md", "podcast.fediverse.handle", "user name", "ASCII letters")
 	}
 	one(t, meta("@show@localhost-only", profile), "").failsWithout("localhost-only", "en/s.md", "podcast.fediverse.handle")
 	one(t, `"fediverse": {}`, "").fails("en/s.md", "podcast.fediverse.handle", "is required")
