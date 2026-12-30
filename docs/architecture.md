@@ -52,7 +52,8 @@ does not depend on rendering.
 | `publish-s3/internal/bucket` | S3 requests, object comparison, write check |
 | `publish-s3/internal/publish` | Order of work, cache rule, report |
 | `publish-s3/internal/fakes3` | S3 server with fault injection, for tests |
-| `layouts` | Catalog and feed text templates, lookup partials, templates for shows, episodes and the credits index |
+| `layouts` | Catalog and feed text templates, lookup partials, templates of the [pages](pages.md) |
+| `assets` | Style sheet and script of the pages |
 
 Templates use `podcasts/show.html` and `podcasts/episode.html` (context: page)
 and `podcasts/asset.html` (context: asset reference).
@@ -174,6 +175,12 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
 | Credits index selected by a page type | The site owns the path, title and text, and other pages called `credits` are not affected. |
 | Other pages of a show are selected by page types | As for the credits index. The content tree says which show they belong to, as for episodes. |
+| Archive, links and follow pages are content of the site, selected by type | The module creates no pages; the site decides which exist and where. |
+| No language fallback for them | The show page already has the same content in every language. |
+| A plain `description` when there is no body | Imported text can be published without being trusted. |
+| The browser's audio element, and only one | It works without scripts, and a later player can take it over. |
+| Style and script added by a partial that the site calls | The module does not change the site's `<head>`. |
+| No inline styles or scripts | A strict Content Security Policy works. |
 | No iTunes number for season or episode 0 | Apple asks for a non-zero integer; the podcast namespace takes 0. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
@@ -195,7 +202,8 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 
 ## Limitations
 
-- A player is outside the current code. The site itself is not uploaded.
+- Pages have the browser's audio control, not a player of the module. The site
+  itself is not uploaded.
 - The checks of chapters and transcripts are about structure and times only. HTML
   transcripts are not checked.
 - Feeds have their own [limitations](feeds.md#limitations).

@@ -73,7 +73,7 @@ All of them are optional. A file that you declare must exist. Shared entries of
 
 | Consumer | What it gets |
 |---|---|
-| Episode page | A direct link to each file, without JavaScript, with its type, size and digest. |
+| Episode page | A direct link to each file, without JavaScript. Its type, size and digest are in the technical details. |
 | Feed | `podcast:chapters` once, and one `podcast:transcript` for each transcript, in the written order. Never in the channel. |
 | Apps without chapter support | The [inline list](#inline-chapters), made from the chapters file. |
 | Themes and players | The [same addresses](#themes-and-players). |
@@ -317,17 +317,19 @@ the right address under `hugo server`.
 {{ end }}
 ```
 
-A script can also read what the module's episode page already has:
+A script can also read what the module's episode page already has, besides the
+[other stable attributes](pages.md#markup-for-scripts):
 
 | Element | Attributes |
 |---|---|
 | `section[data-podcast-chapters]` | Holds the link to the chapters file. |
 | `section[data-podcast-transcripts]` | Holds the list of transcripts. |
+| `section[data-podcast-audio] audio` | The audio control. Use this one, not a second one. |
 | `li[data-podcast-transcript]` | The language, and `data-podcast-format` and, for captions, `data-podcast-rel`. |
 | `a[data-podcast-asset]` | The reference. `href` is the address, `type` the media type and, for a transcript, `hreflang` the language. |
 
 ## Not part of the module yet
 
-There is no player, no navigation by timestamp, no interactive chapters and no
-search in transcripts. The page does not show the text of a transcript or the
+There is no player beyond the browser's audio control, no navigation by
+timestamp, no interactive chapters and no search in transcripts. The page does not show the text of a transcript or the
 titles of chapters.

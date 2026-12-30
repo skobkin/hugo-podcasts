@@ -540,6 +540,8 @@ types does not own the episodes below it: they still belong to the show.
 **Languages.** Add a page for each language. A show can have one page of each
 type per language.
 
+For examples and what the pages show, see [pages](pages.md#optional-pages).
+
 ## Routes
 
 Hugo decides page addresses; the module checks them.

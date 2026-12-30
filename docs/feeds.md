@@ -216,6 +216,10 @@ The text of a show or an episode is the first of these that is not empty:
 3. For a channel, its title. An item then has no text, unless it gets a chapter
    list.
 
+Content of only comments and space is empty. Hugo leaves a comment where it omits
+raw HTML from Markdown. The [pages](pages.md#text-and-imported-content) follow the
+same rule.
+
 Text is not truncated. Timestamps that you write stay as they are. With
 `inlineChapters: auto`, a
 [list of the chapters](chapters-transcripts.md#inline-chapters) follows the text

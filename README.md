@@ -13,6 +13,8 @@ helper written in Go.
 - Resolves every media file to a public URL, size, media type and SHA-256
   digest, and writes a JSON inventory.
 - Gives templates the resolved data.
+- Renders [pages](docs/pages.md) for shows and episodes, and optional archive,
+  links and follow pages, which work without scripts.
 - Lists everyone who is credited on an optional [credits
   index](docs/authoring.md#list-all-contributors), with links to their shows and
   episodes.
@@ -28,7 +30,8 @@ helper written in Go.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
-It does **not** provide an audio player, deploy the site or notify WebSub hubs.
+It does **not** provide an audio player beyond the browser's own control, deploy
+the site or notify WebSub hubs.
 
 ## Requirements
 
@@ -98,7 +101,9 @@ Copy the lines for `golang.org/x/text` from this module's `go.sum` to yours. The
 first Hugo command needs network access to download that module.
 
 Your theme or site must provide `layouts/baseof.html` with a `main` block. The
-module's show and episode templates only define that block.
+module's templates only define that block. For their style, call
+`{{ partial "podcasts/head.html" . }}` in `<head>`; see
+[pages](docs/pages.md#minimal-integration).
 
 Build from the site directory, with `hugo` on `PATH` (or pass `--hugo`):
 
@@ -186,6 +191,8 @@ See [publishing to S3](docs/s3.md).
 ## Documentation
 
 - [Authoring](docs/authoring.md): content, fields and identity
+- [Pages](docs/pages.md): integration, optional pages, appearance, imported text,
+  markup for scripts
 - [Assets](docs/assets.md): media paths, URLs and the inventory
 - [Feeds](docs/feeds.md): RSS elements, text, GUIDs, directory requirements
 - [Chapters and transcripts](docs/chapters-transcripts.md): files, checks,
