@@ -369,7 +369,7 @@ other = "The connection failed. Try again, or open the audio file with its link.
 other = "The recording could not be loaded, or this browser cannot play its format. Try again, or open the audio file with its link."
 
 [podcasts_player_unseekable]
-other = "Positions cannot be chosen in this recording."
+other = "Only the loaded part of the recording can be reached now."
 
 [podcasts_player_hours]
 one = "{{ .N }} hour"

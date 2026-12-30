@@ -55,18 +55,20 @@
     #listeners = null; // an AbortController while connected
     #observer = null; // of the place of the full player
     #resizing = null; // an observer of the compact view
-    #timers = [];
+    #loadingTimer = 0;
+    #slowTimer = 0;
 
     #waiting = false; // playback is requested, but there is no data
     #notice = ""; // about waiting: "", "loading" or "slow"
     #blocked = false; // the browser refused to start
+    #refused = false; // the last position could not be reached
     #request = null; // the last promise of play()
     #started = false; // the compact view is of use only after the first start
     #away = false; // the place of the full player is out of view
     #preview = null; // a position that is being chosen
     #pointer = null; // the pointer that is choosing it
     #cancelled = false; // the rest of its gesture has no effect
-    #early = null; // a position the browser did not keep before it knew the file
+    #early = null; // a position to start from that the element does not have
 
     connectedCallback() {
       this.#listeners = new AbortController();
@@ -90,11 +92,26 @@
         return false;
       }
       let position = Math.max(wanted, 0);
-      if (audio.readyState > 0) {
-        const ranges = audio.seekable;
-        position = Math.min(Math.max(position, ranges.start(0)), ranges.end(ranges.length - 1));
-      }
       this.#preview = null;
+      this.#refused = false;
+      if (audio.readyState > 0) {
+        if (Number.isFinite(audio.duration)) {
+          position = Math.min(position, audio.duration);
+        }
+        const ranges = audio.seekable;
+        const possible = Math.min(Math.max(position, ranges.start(0)), ranges.end(ranges.length - 1));
+        // Without byte ranges only what is loaded can be reached. To stay is
+        // better than to land somewhere else.
+        if (Number.isFinite(audio.duration) && Math.abs(possible - position) > 1) {
+          this.#refused = true;
+          if (this.#panel) {
+            this.#update();
+            this.#describe();
+          }
+          return false;
+        }
+        position = possible;
+      }
       audio.currentTime = position;
       // By the standard an element without data keeps the position for later.
       this.#early = audio.readyState > 0 || Math.abs(audio.currentTime - position) < 0.01 ? null : position;
@@ -161,13 +178,12 @@
     // Leaves the markup as the server sent it.
     #restore() {
       this.#listeners.abort();
-      this.#timers.forEach(clearTimeout);
-      this.#timers = [];
+      this.#stopWatch();
       if (this.#observer) {
         this.#observer.disconnect();
       }
       this.#observer = null;
-      this.#waiting = this.#blocked = this.#away = this.#cancelled = false;
+      this.#waiting = this.#blocked = this.#refused = this.#away = this.#cancelled = false;
       this.#notice = "";
       this.#request = this.#preview = this.#pointer = this.#early = null;
       if (this.#panel) {
@@ -183,10 +199,6 @@
       types.split(" ").forEach((type) => target.addEventListener(type, handler, { signal: this.#listeners.signal }));
     }
 
-    #later(delay, action) {
-      this.#timers.push(setTimeout(action, delay));
-    }
-
     #listen() {
       const audio = this.#audio;
       const { play, rate, mute, volume, seek, full } = this.#parts;
@@ -200,12 +212,14 @@
       });
       this.#on(audio, "progress", () => {
         if (this.#waiting && this.#notice !== "slow") {
-          this.#watch();
+          this.#watchForData();
         }
         update();
       });
       this.#on(audio, "error", () => {
-        // The element still counts as playing after a failure.
+        // The element still counts as playing after a failure, and some browsers
+        // then move it to the end.
+        this.#early = this.#position();
         audio.pause();
         update();
       });
@@ -337,14 +351,18 @@
         audio.pause();
         return;
       }
+      if (!audio.error && !audio.ended && this.#atEnd()) {
+        this.seek(0);
+      }
       if (audio.error || this.#notice === "slow") {
         // Loading again forgets the position and the speed.
-        const { currentTime, playbackRate } = audio;
+        const position = this.#position();
+        const { playbackRate } = audio;
         audio.load();
         audio.playbackRate = playbackRate;
-        this.seek(currentTime);
+        this.seek(position);
       }
-      this.#blocked = false;
+      this.#blocked = this.#refused = false;
       this.#notice = "";
       const request = audio.play();
       this.#request = request;
@@ -363,16 +381,30 @@
 
     // The message about waiting comes late, and it changes if nothing arrives.
     #watch() {
-      this.#timers.forEach(clearTimeout);
-      this.#timers = [];
-      const notice = (name) => () => {
-        this.#notice = name;
-        this.#update();
-      };
-      if (this.#notice === "") {
-        this.#later(LOADING_AFTER, notice("loading"));
-      }
-      this.#later(SLOW_AFTER, notice("slow"));
+      this.#loadingTimer = setTimeout(() => this.#notify("loading"), LOADING_AFTER);
+      this.#watchForData();
+    }
+
+    #watchForData() {
+      clearTimeout(this.#slowTimer);
+      this.#slowTimer = setTimeout(() => this.#notify("slow"), SLOW_AFTER);
+    }
+
+    #stopWatch() {
+      clearTimeout(this.#loadingTimer);
+      clearTimeout(this.#slowTimer);
+    }
+
+    #notify(notice) {
+      this.#notice = notice;
+      this.#update();
+    }
+
+    // Not every browser says "ended" after a paused element was moved to its end,
+    // and the known length can be a little off until it was played.
+    #atEnd() {
+      const { ended, paused, duration, currentTime } = this.#audio;
+      return ended || (paused && duration > 0 && currentTime >= duration - Math.min(0.5, duration / 100));
     }
 
     #seekable(audio) {
@@ -408,17 +440,18 @@
       const { play, rate, mute, volume, seek, elapsed, total, status } = this.#parts;
       const active = !audio.paused && !audio.ended && !audio.error;
       const waiting = active && audio.readyState < 3;
-      const state = audio.error ? "error" : waiting ? "loading" : active ? "playing" : audio.ended ? "ended" : "paused";
+      const state = audio.error ? "error" : waiting ? "loading" : active ? "playing" : this.#atEnd() ? "ended" : "paused";
 
       if (waiting !== this.#waiting) {
         this.#waiting = waiting;
-        this.#timers.forEach(clearTimeout);
-        this.#timers = [];
+        this.#stopWatch();
         if (waiting) {
           this.#watch();
-        } else if (this.#notice === "loading" || state !== "paused") {
-          this.#notice = "";
         }
+      }
+      // Only "slow" outlasts a pause, for the next start.
+      if (!waiting && (this.#notice === "loading" || audio.readyState >= 3 || audio.error)) {
+        this.#notice = "";
       }
       if (active) {
         this.#blocked = false;
@@ -473,7 +506,7 @@
         message = texts.blocked;
       } else if (this.#notice) {
         message = texts[this.#notice];
-      } else if (!seekable) {
+      } else if (!seekable || this.#refused) {
         message = texts.unseekable;
       }
       setText(status, message);
@@ -565,8 +598,19 @@
         this.#setCompact(false);
         return;
       }
-      const space = () => root.style.setProperty("--podcast-player-space", this.#panel.offsetHeight + "px");
+      const space = () => {
+        const offset = parseFloat(getComputedStyle(this.#panel).bottom) || 0;
+        root.style.setProperty("--podcast-player-space", this.#panel.offsetHeight + offset + "px");
+      };
       space();
+      // The browser made something visible before it knew about this view.
+      const focused = document.activeElement;
+      if (focused && !this.contains(focused)) {
+        const { top, bottom, height } = focused.getBoundingClientRect();
+        if (top > 0 && top < window.innerHeight && bottom > box.top && height < box.top) {
+          window.scrollBy(0, bottom - box.top + 8);
+        }
+      }
       if (window.ResizeObserver) {
         this.#resizing = new ResizeObserver(space);
         this.#resizing.observe(this.#panel);

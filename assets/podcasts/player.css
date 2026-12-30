@@ -55,8 +55,11 @@ podcast-player {
 }
 
 .podcast-player-main,
-.podcast-player-settings {
+.podcast-player-settings,
+.podcast-player-speed,
+.podcast-player-volume {
   flex-wrap: wrap;
+  min-inline-size: 0;
 }
 
 .podcast-player button,
@@ -114,6 +117,11 @@ podcast-player {
   block-size: 1.5rem;
 }
 
+/* Back is towards the start of the position. */
+.podcast-player [data-podcast-skip] svg:dir(rtl) {
+  transform: scaleX(-1);
+}
+
 .podcast-player-icon-pause,
 [data-podcast-state="playing"] .podcast-player-icon-play,
 [data-podcast-state="loading"] .podcast-player-icon-play,
@@ -133,15 +141,17 @@ podcast-player {
   block-size: 2.75rem;
   margin: 0;
   accent-color: var(--podcast-accent, auto);
+  color: inherit;
   cursor: pointer;
 }
 
 .podcast-player-volume input {
-  inline-size: 6rem;
+  flex: 0 1 6rem;
 }
 
 .podcast-player-timeline {
   flex: 1 0 100%;
+  flex-wrap: wrap;
   min-inline-size: 0;
   white-space: nowrap;
 }
@@ -151,7 +161,7 @@ podcast-player {
 }
 
 .podcast-player-timeline input {
-  flex: 1;
+  flex: 1 1 6rem;
 }
 
 .podcast-player [role="status"] {
@@ -176,6 +186,8 @@ podcast-player[data-podcast-compact] {
   z-index: var(--podcast-player-layer, 10);
   inset-inline: 0;
   inset-block-end: var(--podcast-player-offset, 0px);
+  max-block-size: 50vh;
+  overflow-y: auto;
   justify-content: center;
   gap: 0.25rem 0.5rem;
   padding: 0.25rem max(0.5rem, env(safe-area-inset-right)) calc(0.25rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
@@ -186,6 +198,10 @@ podcast-player[data-podcast-compact] {
 }
 
 /* The accent of a theme may be too close to these colours. */
+[data-podcast-compact] .podcast-player input[type="range"] {
+  accent-color: auto;
+}
+
 .podcast [data-podcast-compact] .podcast-player :focus-visible,
 [data-podcast-compact] .podcast-player .podcast-player-play {
   outline-color: currentColor;
@@ -194,8 +210,8 @@ podcast-player[data-podcast-compact] {
 
 /* Room for the end of the page and for what receives the focus. */
 :root:has(podcast-player[data-podcast-compact]) {
-  padding-block-end: calc(var(--podcast-player-space, 0px) + var(--podcast-player-offset, 0px));
-  scroll-padding-block-end: calc(var(--podcast-player-space, 0px) + var(--podcast-player-offset, 0px) + 0.5rem);
+  padding-block-end: var(--podcast-player-space, 0px);
+  scroll-padding-block-end: calc(var(--podcast-player-space, 0px) + 0.5rem);
 }
 
 /* A control that has the focus stays until it moves on. */
@@ -240,6 +256,13 @@ podcast-player[data-podcast-compact] {
 
   [data-podcast-compact] .podcast-player-timeline:not(:focus-within) {
     flex: none;
+  }
+}
+
+@media (max-height: 24rem) and (max-width: 28rem) {
+  [data-podcast-compact] [data-podcast-skip] span,
+  [data-podcast-compact] .podcast-player-speed:not(:focus-within) {
+    display: none;
   }
 }
 
