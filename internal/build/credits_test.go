@@ -197,7 +197,10 @@ func checkLinks(t *testing.T, public string, assets map[string]inventory.Asset) 
 			if !exists(filepath.Join(public, filepath.FromSlash(file))) {
 				t.Errorf("%s links to %s, which is not there", name, m[1])
 			} else if fragment != "" {
-				fragments++
+				// The skip link of the example theme has a fragment too.
+				if strings.HasPrefix(fragment, "podcast-person-") {
+					fragments++
+				}
 				if ids[file][fragment] != 1 {
 					t.Errorf("%s: %s has %d elements %q", name, file, ids[file][fragment], fragment)
 				}

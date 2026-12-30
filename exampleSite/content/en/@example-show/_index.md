@@ -13,6 +13,11 @@ podcast:
   artwork: images/example-show-cover.png
   banner: images/example-show-banner.png
   author: Example Studio
+  # For the follow instructions of the pages; the feed does not have it. The
+  # handle and the profile are two statements, and their hosts may differ.
+  fediverse:
+    handle: "@example_show@social.example.net"
+    profile: "https://www.example.net/@example_show"
   owner:
     name: Example Studio
     email: studio@example.org

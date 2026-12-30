@@ -3,16 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{- /* Not under "hugo server", whose live reload needs an inline script.
+    Media come from the bucket and, for legacy URLs, from the public address of
+    this site, which a preview under another address must still allow. */}}
+  {{- if not hugo.IsServer }}
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://media.example.org; media-src 'self' https://media.example.org https://site.example.org; object-src 'none'; base-uri 'none'; form-action 'none'">
+  {{- end }}
   <title>{{ .Title }}{{ if not .IsHome }} | {{ site.Title }}{{ end }}</title>
-  <style>
-    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.5; }
-    img { max-width: 100%; }
-    code { overflow-wrap: anywhere; }
-    nav ul { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }
-    dt { font-weight: bold; }
-  </style>
+  {{- with resources.Get "site.css" | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">
+  {{- end }}
+  {{ partial "podcasts/head.html" . }}
 </head>
 <body>
+  <a class="skip-link" href="#main-content">{{ T "example_skip" }}</a>
   <header>
     <nav aria-label="{{ T "example_navigation" }}">
       <ul>
@@ -31,7 +35,7 @@
       </nav>
     {{- end }}
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     {{- block "main" . }}{{ end }}
   </main>
 </body>

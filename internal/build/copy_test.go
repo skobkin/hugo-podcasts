@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -21,8 +22,13 @@ import (
 
 const dawnText = "texts/dawn.srt" // the destination of a transcript of dawnFile
 
+// The fingerprinted styles and script of the module and of the example site,
+// which Hugo publishes beside the pages.
+var pageAsset = regexp.MustCompile(`^(site\.[0-9a-f]{64}\.css|podcasts/podcasts\.[0-9a-f]{64}\.(css|js))$`)
+
 // checkPublishedAssets expects every local asset byte for byte at its
-// destination and no other media. The example site renders only HTML and XML.
+// destination and no other media. Apart from the files of pageAsset, the
+// example site renders only HTML and XML.
 func checkPublishedAssets(t *testing.T, s *site, public string, assets map[string]inventory.Asset) {
 	t.Helper()
 	want := map[string]string{}
@@ -32,7 +38,9 @@ func checkPublishedAssets(t *testing.T, s *site, public string, assets map[strin
 		}
 	}
 	got := tree(t, public)
-	maps.DeleteFunc(got, func(name, _ string) bool { return path.Ext(name) == ".html" || path.Ext(name) == ".xml" })
+	maps.DeleteFunc(got, func(name, _ string) bool {
+		return path.Ext(name) == ".html" || path.Ext(name) == ".xml" || pageAsset.MatchString(name)
+	})
 	sameTree(t, "published media", want, got)
 }
 

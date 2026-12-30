@@ -4,3 +4,6 @@ other = "Site"
 
 [example_translations]
 other = "This page in other languages"
+
+[example_skip]
+other = "Skip to content"

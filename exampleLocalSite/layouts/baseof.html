@@ -3,15 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{- /* Not under "hugo server", whose live reload needs an inline script. */}}
+  {{- if not hugo.IsServer }}
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  {{- end }}
   <title>{{ .Title }}</title>
-  <style>
-    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; }
-    img { max-width: 100%; }
-    code { overflow-wrap: anywhere; }
-  </style>
+  {{- with resources.Get "site.css" | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">
+  {{- end }}
+  {{ partial "podcasts/head.html" . }}
 </head>
 <body>
-  <main>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="{{ site.Home.RelPermalink }}"{{ if .IsHome }} aria-current="page"{{ end }}>{{ site.Title }}</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main id="main-content" tabindex="-1">
     {{- block "main" . }}{{ end }}
   </main>
 </body>

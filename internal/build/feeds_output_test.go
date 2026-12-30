@@ -102,7 +102,9 @@ func TestFeedsOfSeveralShows(t *testing.T) {
 	for _, i := range parseFeed(t, files["@example-show/index.xml"]).Channel.Items {
 		titles = append(titles, i.Title)
 	}
-	equal(t, "items of Hugo's section feed", titles, []string{"Outtakes", "Parts one and two", "Getting started", "Trailer"})
+	// The archive is a section of its own, so Hugo's feed of the show has the
+	// pages beside it and no longer the episodes. The feed of the show has them.
+	equal(t, "items of Hugo's section feed", titles, []string{"Follow from the Fediverse", "Where to listen"})
 }
 
 func TestFeedSurvivesMigration(t *testing.T) {

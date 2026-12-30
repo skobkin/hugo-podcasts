@@ -3,3 +3,6 @@ other = "Сайт"
 
 [example_translations]
 other = "Эта страница на других языках"
+
+[example_skip]
+other = "Перейти к содержимому"
