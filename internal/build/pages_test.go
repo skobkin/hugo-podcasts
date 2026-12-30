@@ -722,10 +722,14 @@ func TestPreviewServerPages(t *testing.T) {
 }
 
 // TestCommentOnlyContent: what the feed treats as no content must not hide the
-// description on the page. A picture alone is content.
+// description on the page. A picture alone is content. A script or style element
+// without text has to stay on the page, too.
 func TestCommentOnlyContent(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
+	const script, style = `<script src="/widget.js"></script>`, `<style>.widget { color: red }</style>`
+	s.write("layouts/_shortcodes/script.html", script)
+	s.write("layouts/_shortcodes/style.html", style)
 	cases := map[string]struct {
 		body  string
 		empty bool
@@ -734,6 +738,8 @@ func TestCommentOnlyContent(t *testing.T) {
 		"rawhtml": {"<div>omitted by Hugo</div>\n\n<!-- and a note -->", true},
 		"blank":   {"   \n\n\t", true},
 		"picture": {"![A dot](https://images.example.org/dot.png)", false},
+		"script":  {"{{< script >}}\n\n{{< style >}}", true},
+		"mixed":   {"{{< script >}}\n\nText.\n\n{{< style >}}", false},
 	}
 	for name, tc := range cases {
 		s.episodePage("content/en/field-notes/episodes/"+name+".md", name, "2024-06-01T00:00:00Z",
@@ -747,6 +753,11 @@ func TestCommentOnlyContent(t *testing.T) {
 		onPage := strings.Contains(body, `<p class="podcast-description" data-podcast-description>Said by `+name+`.</p>`)
 		if onPage != tc.empty || strings.Contains(body, "Said by") != tc.empty || (text == "Said by "+name+".") != tc.empty {
 			t.Errorf("%s: description on the page %t, in the feed %q, want it %t", name, onPage, text, tc.empty)
+		}
+		for shortcode, element := range map[string]string{"{{< script >}}": script, "{{< style >}}": style} {
+			if want := strings.Count(tc.body, shortcode); strings.Count(body, element) != want {
+				t.Errorf("%s: the page has %d of %s, want %d", name, strings.Count(body, element), element, want)
+			}
 		}
 	}
 }

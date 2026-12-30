@@ -1,13 +1,15 @@
 {{- /*
   The text of a page: its content, or else its plain description. The
   description is never treated as Markdown, HTML or a template, so an importer
-  can put text of unknown origin there. As in the feed, content of only comments
-  and space is empty; Hugo leaves a comment where it omits raw HTML.
+  can put text of unknown origin there. As in the feed, content of only comments,
+  scripts, style elements and space is empty; Hugo leaves a comment where it
+  omits raw HTML. Scripts and style elements stay on the page all the same.
   Context: page.
 */ -}}
-{{- if strings.TrimSpace (replaceRE `(?s)<!--(?:-?>|.*?--!?>)` "" .Content) -}}
+{{- if strings.TrimSpace (replaceRE `(?is)<!--(?:-?>|.*?--!?>)|<script\b.*?</script[^>]*>|<style\b.*?</style[^>]*>` "" .Content) -}}
   {{- partial "podcasts/content.html" . -}}
 {{- else -}}
+  {{- if strings.TrimSpace (replaceRE `(?s)<!--(?:-?>|.*?--!?>)` "" .Content) }}{{ .Content }}{{ end -}}
   {{- with strings.TrimSpace .Description -}}
     <p class="podcast-description" data-podcast-description>{{ . }}</p>
   {{- end -}}
