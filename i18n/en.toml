@@ -90,26 +90,11 @@ other = "Inline chapters"
 [podcasts_categories]
 other = "Categories"
 
-[podcasts_back_to_show]
-other = "All episodes of"
-
 [podcasts_published]
 other = "Published"
 
-[podcasts_episode_type]
-other = "Kind of episode"
-
 [podcasts_season]
 other = "Season"
-
-[podcasts_episode_number]
-other = "Episode number"
-
-[podcasts_duration]
-other = "Duration in seconds"
-
-[podcasts_audio]
-other = "Audio"
 
 [podcasts_audio_file]
 other = "Audio file of “{{ .Title }}”"
@@ -209,3 +194,99 @@ other = "Russian"
 
 [podcasts_language_ru-ru]
 other = "Russian (Russia)"
+
+[podcasts_listen]
+other = "Listen"
+
+[podcasts_audio_link]
+other = "Audio file ({{ .Format }}, {{ .Size }})"
+
+[podcasts_latest]
+other = "Latest episode"
+
+[podcasts_rss]
+other = "RSS feed"
+
+[podcasts_feed_address]
+other = "Feed address"
+
+[podcasts_show_navigation]
+other = "Pages of “{{ .Title }}”"
+
+[podcasts_nav_show]
+other = "Show"
+
+[podcasts_nav_links]
+other = "Links"
+
+[podcasts_nav_follow]
+other = "Follow"
+
+[podcasts_all_episodes]
+other = "All episodes ({{ .N }})"
+
+[podcasts_no_episodes]
+other = "There are no episodes yet."
+
+[podcasts_number]
+other = "Episode"
+
+[podcasts_explicit_badge]
+other = "Explicit"
+
+[podcasts_duration_h]
+other = "{{ .N }} h"
+
+[podcasts_duration_min]
+other = "{{ .N }} min"
+
+[podcasts_duration_s]
+other = "{{ .N }} s"
+
+[podcasts_size_b]
+other = "{{ .N }} B"
+
+[podcasts_size_kb]
+other = "{{ .N }} kB"
+
+[podcasts_size_mb]
+other = "{{ .N }} MB"
+
+[podcasts_size_gb]
+other = "{{ .N }} GB"
+
+[podcasts_captions]
+other = "captions"
+
+[podcasts_follow_title]
+other = "Follow in the Fediverse"
+
+[podcasts_follow_profile]
+other = "Public profile"
+
+[podcasts_follow_step_copy]
+other = "Copy the full handle."
+
+[podcasts_follow_step_paste]
+other = "Paste it into the search of your own instance."
+
+[podcasts_follow_step_open]
+other = "Open the account and follow it."
+
+[podcasts_follow_how]
+other = "How to follow"
+
+[podcasts_copy]
+other = "Copy handle"
+
+[podcasts_copy_done]
+other = "The handle is copied."
+
+[podcasts_copy_failed]
+other = "Copying failed. Select the handle and copy it by hand."
+
+[podcasts_about]
+other = "About this show"
+
+[podcasts_technical]
+other = "Technical details"

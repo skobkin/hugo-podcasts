@@ -13,6 +13,12 @@ target = "layouts"
 source = "i18n"
 target = "i18n"
 
+# The style sheet and the script of the pages. A site replaces either with a
+# file of the same path.
+[[module.mounts]]
+source = "assets"
+target = "assets"
+
 # These two are used only by "podcasts prepare", which enables each for a single
 # Hugo run. The content is JSON. It has the media type of HTML pages because Hugo
 # completes aliases with the suffix of the format it is rendering if uglyURLs is

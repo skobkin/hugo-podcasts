@@ -1,0 +1,20 @@
+{{- /*
+  Returns a file size for a reader, in decimal units and with the number written
+  as the language writes it. Context: bytes.
+*/ -}}
+{{- $bytes := int . -}}
+{{- $size := "" -}}
+{{- if lt $bytes 1000 -}}
+  {{- $size = T "podcasts_size_b" (dict "N" $bytes) -}}
+{{- else -}}
+  {{- /* The limits keep a rounded value below 1000. */ -}}
+  {{- $unit := "kb" -}}
+  {{- $divisor := 1000.0 -}}
+  {{- if ge $bytes 999950000 -}}
+    {{- $unit = "gb" }}{{ $divisor = 1000000000.0 -}}
+  {{- else if ge $bytes 999950 -}}
+    {{- $unit = "mb" }}{{ $divisor = 1000000.0 -}}
+  {{- end -}}
+  {{- $size = T (printf "podcasts_size_%s" $unit) (dict "N" (lang.FormatNumber 1 (div (float $bytes) $divisor))) -}}
+{{- end -}}
+{{- return $size -}}

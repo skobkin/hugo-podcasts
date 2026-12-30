@@ -1,0 +1,2 @@
+{{- /* The day of a publication, in the time zone it was written in. Context: RFC 3339 string. */ -}}
+<time datetime="{{ . }}">{{ time.Format ":date_long" (time.AsTime .) }}</time>

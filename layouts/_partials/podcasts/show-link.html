@@ -1,0 +1,3 @@
+{{- /* Links a show by its title. Context: dict with "page" and "show". */ -}}
+{{- $title := partial "podcasts/translation.html" (dict "page" .page "pages" .show.pages "primary" .show.primaryLanguage) -}}
+<a href="{{ $title.url }}" data-podcast-show="{{ .show.id }}"{{ with $title.lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}>{{ $title.title }}</a>

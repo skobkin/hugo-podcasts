@@ -1,0 +1,71 @@
+{{- /*
+  What a listener rarely needs: identifiers, settings and the data of the files.
+  Context: dict with "page", "show", "title" (of the page) and, on an episode
+  page, "episode".
+*/ -}}
+{{- $page := .page -}}
+{{- $show := .show -}}
+{{- $episode := .episode -}}
+{{- $title := .title -}}
+{{- $textLang := partial "podcasts/text-language.html" (dict "page" $page "language" $show.primaryLanguage) -}}
+{{- $subject := $show -}}
+{{- with $episode }}{{ $subject = . }}{{ end -}}
+<details class="podcast-technical" data-podcast-technical>
+  <summary>{{ T "podcasts_technical" }}</summary>
+  <dl>
+    {{- with $episode }}
+      <dt>{{ T "podcasts_published" }}</dt>
+      <dd>{{ partial "podcasts/time.html" .publishedAt }}</dd>
+      {{- with .guid }}
+        {{- $state := partial "podcasts/state.html" .isPermaLink }}
+        <dt>{{ T "podcasts_guid" }}</dt>
+        <dd><code data-podcast-guid>{{ .value }}</code></dd>
+        <dt>{{ T "podcasts_permalink" }}</dt>
+        <dd data-podcast-permalink="{{ $state }}">{{ T (printf "podcasts_state_%s" $state) }}</dd>
+      {{- end }}
+    {{- else }}
+      {{- with $show.guid }}
+        <dt>{{ T "podcasts_guid" }}</dt>
+        <dd><code data-podcast-guid>{{ . }}</code></dd>
+      {{- end }}
+    {{- end }}
+    <dt>{{ T "podcasts_feed_language" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "language" "value" $show.feedLanguage) }}</dd>
+    {{- with $show.owner }}
+      <dt>{{ T "podcasts_owner" }}</dt>
+      <dd{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ .name }}</dd>
+    {{- end }}
+    <dt>{{ T "podcasts_inline_chapters" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "inline_chapters" "value" $subject.inlineChapters) }}</dd>
+    {{- if $episode }}
+      {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit_stated") "hook" "data-podcast-explicit" "value" $episode.explicit) }}
+      {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit_effective") "hook" "data-podcast-effective-explicit" "value" $episode.effectiveExplicit) }}
+    {{- else }}
+      {{ partial "podcasts/explicit.html" (dict "term" (T "podcasts_explicit_stated") "hook" "data-podcast-explicit" "value" $show.explicit) }}
+    {{- end }}
+    {{- with $episode }}
+      {{- with .discussion }}
+        {{- /* The root URI identifies the thread and need not open in a browser. */}}
+        {{- with .rootURI }}
+          <dt>{{ T "podcasts_discussion_root" }}</dt>
+          <dd><code data-podcast-discussion-root>{{ . }}</code></dd>
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  </dl>
+  {{- with $episode }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" .audio "label" (T "podcasts_audio_file" (dict "Title" $title))) }}
+    {{- with .chapters }}
+      {{ partial "podcasts/asset-details.html" (dict "ref" . "label" (T "podcasts_chapters_file" (dict "Title" $title))) }}
+    {{- end }}
+    {{- range .transcripts }}
+      {{ partial "podcasts/asset-details.html" (dict "ref" .asset "label" (partial "podcasts/transcript-label.html" .)) }}
+    {{- end }}
+  {{- end }}
+  {{- with $subject.artwork }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" . "link" true "label" (T "podcasts_artwork_file" (dict "Title" $title))) }}
+  {{- end }}
+  {{- with $subject.banner }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" . "link" true "label" (T "podcasts_banner_file" (dict "Title" $title))) }}
+  {{- end }}
+</details>

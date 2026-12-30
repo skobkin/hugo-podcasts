@@ -1,0 +1,5 @@
+{{- /* The body of a follow page. Context: dict with "page" and "show". */ -}}
+<article class="podcast" data-podcast-page="follow">
+  {{ partial "podcasts/companion-header.html" (dict "page" .page "show" .show "current" "follow") }}
+  {{ partial "podcasts/follow.html" (dict "page" .page "show" .show) }}
+</article>

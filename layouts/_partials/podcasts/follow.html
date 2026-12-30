@@ -1,0 +1,30 @@
+{{- /*
+  How to follow a show from another Fediverse instance. Nothing is shown without
+  an account. The compact form links the follow page; it is used only if this
+  language has one. The copy button stays hidden unless the script can copy.
+  Context: dict with "page", "show" and "compact".
+*/ -}}
+{{- $howTo := false -}}
+{{- if .compact }}{{ $howTo = partial "podcasts/companion.html" (dict "page" .page "set" .show.follow) }}{{ end -}}
+{{- with .show.fediverse -}}
+  <section class="podcast-follow" data-podcast-follow>
+    <h2>{{ T "podcasts_follow_title" }}</h2>
+    <p class="podcast-handle"><code data-podcast-handle>{{ .handle }}</code></p>
+    {{- if not $howTo }}
+      <div class="podcast-copy">
+        <button class="podcast-button" type="button" data-podcast-copy data-podcast-copied="{{ T "podcasts_copy_done" }}" data-podcast-failed="{{ T "podcasts_copy_failed" }}" hidden>{{ T "podcasts_copy" }}</button>
+        <div role="status"></div>
+      </div>
+    {{- end }}
+    <p><a href="{{ .profile }}">{{ T "podcasts_follow_profile" }}</a></p>
+    {{- if $howTo }}
+      <p><a href="{{ $howTo.url }}">{{ T "podcasts_follow_how" }}</a></p>
+    {{- else }}
+      <ol>
+        <li>{{ T "podcasts_follow_step_copy" }}</li>
+        <li>{{ T "podcasts_follow_step_paste" }}</li>
+        <li>{{ T "podcasts_follow_step_open" }}</li>
+      </ol>
+    {{- end }}
+  </section>
+{{- end -}}

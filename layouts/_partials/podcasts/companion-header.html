@@ -1,0 +1,11 @@
+{{- /*
+  The top of an archive, links or follow page: its title, the way back to the
+  show, the other pages of the show and the text of the page.
+  Context: dict with "page", "show" and "current".
+*/ -}}
+<header>
+  <h1>{{ .page.Title }}</h1>
+  <p class="podcast-back">{{ partial "podcasts/show-link.html" . }}</p>
+</header>
+{{ partial "podcasts/nav.html" . }}
+{{ partial "podcasts/text.html" .page }}

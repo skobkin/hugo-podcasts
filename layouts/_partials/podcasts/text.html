@@ -1,0 +1,12 @@
+{{- /*
+  The text of a page: its content, or else its plain description. The
+  description is never treated as Markdown, HTML or a template, so an importer
+  can put text of unknown origin there. Context: page.
+*/ -}}
+{{- with .Content -}}
+  <div class="podcast-text">{{ . }}</div>
+{{- else -}}
+  {{- with strings.TrimSpace .Description -}}
+    <p class="podcast-description" data-podcast-description>{{ . }}</p>
+  {{- end -}}
+{{- end -}}

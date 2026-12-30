@@ -1,0 +1,17 @@
+{{- /*
+  A duration for a reader: seconds below a minute, else whole minutes, rounded.
+  The attribute keeps the exact value. Context: seconds.
+*/ -}}
+{{- $seconds := int . -}}
+<time datetime="PT{{ $seconds }}S" data-podcast-duration>
+  {{- if lt $seconds 60 -}}
+    {{- T "podcasts_duration_s" (dict "N" $seconds) -}}
+  {{- else -}}
+    {{- $minutes := div (add $seconds 30) 60 -}}
+    {{- $hours := div $minutes 60 -}}
+    {{- $rest := mod $minutes 60 -}}
+    {{- if $hours }}{{ T "podcasts_duration_h" (dict "N" $hours) }}{{ end -}}
+    {{- if and $hours $rest }} {{ end -}}
+    {{- if $rest }}{{ T "podcasts_duration_min" (dict "N" $rest) }}{{ end -}}
+  {{- end -}}
+</time>

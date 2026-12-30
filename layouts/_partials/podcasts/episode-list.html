@@ -1,20 +1,20 @@
 {{- /*
-  Lists the episodes of a show in catalog order (newest first).
+  The episodes on a show page, newest first: all of them, or the five newest and
+  a link to the archive if this language has one.
   Context: dict with "page" and "show".
 */ -}}
-{{- $page := .page -}}
-{{- with .show.episodes -}}
-  <section>
-    <h2>{{ T "podcasts_episodes" }}</h2>
-    <ol>
-      {{- range . }}
-        {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" .pages "primary" .primaryLanguage) }}
-        <li data-podcast-episode="{{ .id }}">
-          <a href="{{ $title.url }}"{{ with $title.lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}>{{ $title.title }}</a>
-          {{ partial "podcasts/time.html" .publishedAt }}
-          <span>{{ partial "podcasts/label.html" (dict "kind" "episode_type" "value" .episodeType) }}</span>
-        </li>
-      {{- end }}
-    </ol>
-  </section>
-{{- end -}}
+{{- $archive := partial "podcasts/companion.html" (dict "page" .page "set" .show.archive) -}}
+{{- $episodes := .show.episodes -}}
+<section class="podcast-list">
+  <h2>{{ T "podcasts_episodes" }}</h2>
+  {{- if $episodes }}
+    {{- $shown := $episodes -}}
+    {{- if $archive }}{{ $shown = first 5 $episodes }}{{ end }}
+    {{ partial "podcasts/episode-entries.html" (dict "page" .page "show" .show "episodes" $shown) }}
+  {{- else }}
+    <p>{{ T "podcasts_no_episodes" }}</p>
+  {{- end }}
+  {{- if and $archive $episodes }}
+    <p class="podcast-more"><a href="{{ $archive.url }}">{{ T "podcasts_all_episodes" (dict "N" (len $episodes)) }}</a></p>
+  {{- end }}
+</section>

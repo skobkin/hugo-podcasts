@@ -1,0 +1,5 @@
+{{- /* Links the file of an asset. Context: dict with "ref", "label" and optionally "hreflang". */ -}}
+{{- $context := . -}}
+{{- with partial "podcasts/asset.html" .ref -}}
+  <a href="{{ .effectiveUrl }}" data-podcast-asset="{{ .ref }}" type="{{ .mimeType }}"{{ with $context.hreflang }} hreflang="{{ . }}"{{ end }}>{{ $context.label }}</a>
+{{- end -}}

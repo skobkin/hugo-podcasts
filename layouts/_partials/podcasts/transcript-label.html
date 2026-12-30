@@ -1,0 +1,5 @@
+{{- /* Returns the name of a transcript: language, format and whether it is captions. Context: transcript. */ -}}
+{{- $language := partial "podcasts/label.html" (dict "kind" "language" "value" .language) -}}
+{{- $format := upper .format -}}
+{{- if eq .rel "captions" }}{{ $format = printf "%s, %s" $format (T "podcasts_captions") }}{{ end -}}
+{{- return T "podcasts_transcript_file" (dict "Language" $language "Format" $format) -}}

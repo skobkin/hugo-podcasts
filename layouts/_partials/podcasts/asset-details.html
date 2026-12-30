@@ -1,17 +1,25 @@
 {{- /*
-  Links one asset and lists what a consumer needs to check the download.
-  Context: dict with "ref", "label" and optionally "hreflang".
+  Names one file and lists what a consumer needs to check a download. Only a
+  file that the page does not link elsewhere is linked here.
+  Context: dict with "ref", "label" and optionally "link".
 */ -}}
-{{- $hreflang := .hreflang -}}
-{{- $label := .label -}}
+{{- $context := . -}}
 {{- with partial "podcasts/asset.html" .ref -}}
-  <p><a href="{{ .effectiveUrl }}" data-podcast-asset="{{ .ref }}" type="{{ .mimeType }}"{{ with $hreflang }} hreflang="{{ . }}"{{ end }}>{{ $label }}</a></p>
-  <dl>
-    <dt>{{ T "podcasts_type" }}</dt>
-    <dd data-podcast-mime>{{ .mimeType }}</dd>
-    <dt>{{ T "podcasts_size" }}</dt>
-    <dd data-podcast-size>{{ int .size }}</dd>
-    <dt>{{ T "podcasts_digest" }}</dt>
-    <dd><code data-podcast-digest>{{ .digest }}</code></dd>
-  </dl>
+  <div class="podcast-file">
+    <p>
+      {{- if $context.link -}}
+        {{- partial "podcasts/asset-link.html" (dict "ref" .ref "label" $context.label) -}}
+      {{- else -}}
+        {{- $context.label -}}
+      {{- end -}}
+    </p>
+    <dl>
+      <dt>{{ T "podcasts_type" }}</dt>
+      <dd data-podcast-mime>{{ .mimeType }}</dd>
+      <dt>{{ T "podcasts_size" }}</dt>
+      <dd data-podcast-size>{{ int .size }}</dd>
+      <dt>{{ T "podcasts_digest" }}</dt>
+      <dd><code data-podcast-digest>{{ .digest }}</code></dd>
+    </dl>
+  </div>
 {{- end -}}

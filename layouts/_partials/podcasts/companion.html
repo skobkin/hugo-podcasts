@@ -1,0 +1,11 @@
+{{- /*
+  Returns the archive, links or follow page of a show in the language of a page,
+  or false. These pages have no fallback: the show page has the same content.
+  Context: dict with "page" and "set" (show.archive, show.links or show.follow).
+*/ -}}
+{{- $companion := false -}}
+{{- $language := .page.Language.Name -}}
+{{- with .set -}}
+  {{- with index .pages $language }}{{ $companion = . }}{{ end -}}
+{{- end -}}
+{{- return $companion -}}

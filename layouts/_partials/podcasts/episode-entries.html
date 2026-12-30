@@ -1,0 +1,15 @@
+{{- /*
+  A list of episodes. Nothing of an episode is fetched from here.
+  Context: dict with "page", "show" and "episodes".
+*/ -}}
+{{- $page := .page -}}
+{{- $show := .show -}}
+<ul class="podcast-episodes" role="list">
+  {{- range .episodes }}
+    {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" .pages "primary" .primaryLanguage) }}
+    <li data-podcast-episode="{{ .id }}">
+      <a class="podcast-episode-title" href="{{ $title.url }}"{{ with $title.lang }} lang="{{ . }}" hreflang="{{ . }}"{{ end }}>{{ $title.title }}</a>
+      {{ partial "podcasts/facts.html" (dict "page" $page "show" $show "episode" .) }}
+    </li>
+  {{- end }}
+</ul>

@@ -1,0 +1,31 @@
+{{- /*
+  The body of an archive page: every episode in catalog order, with a heading
+  whenever the year changes. The order always wins, so a year can repeat.
+  Context: dict with "page" and "show".
+*/ -}}
+{{- $page := .page -}}
+{{- $show := .show -}}
+{{- $groups := slice -}}
+{{- $group := slice -}}
+{{- $year := 0 -}}
+{{- range $show.episodes -}}
+  {{- $current := (time.AsTime .publishedAt).Year -}}
+  {{- if and $group (ne $current $year) -}}
+    {{- $groups = $groups | append (dict "year" $year "episodes" $group) -}}
+    {{- $group = slice -}}
+  {{- end -}}
+  {{- $year = $current -}}
+  {{- $group = $group | append . -}}
+{{- end -}}
+{{- with $group }}{{ $groups = $groups | append (dict "year" $year "episodes" .) }}{{ end -}}
+<article class="podcast" data-podcast-page="archive">
+  {{ partial "podcasts/companion-header.html" (dict "page" $page "show" $show "current" "archive") }}
+  {{- range $groups }}
+    <section class="podcast-list">
+      <h2>{{ .year }}</h2>
+      {{ partial "podcasts/episode-entries.html" (dict "page" $page "show" $show "episodes" .episodes) }}
+    </section>
+  {{- else }}
+    <p>{{ T "podcasts_no_episodes" }}</p>
+  {{- end }}
+</article>

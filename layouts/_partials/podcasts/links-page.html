@@ -1,0 +1,11 @@
+{{- /* The body of a links page: where to listen and follow. Context: dict with "page" and "show". */ -}}
+<article class="podcast" data-podcast-page="links">
+  {{ partial "podcasts/companion-header.html" (dict "page" .page "show" .show "current" "links") }}
+  <section>
+    <h2>{{ T "podcasts_feed" }}</h2>
+    <div class="podcast-actions">{{ partial "podcasts/feed-link.html" .show }}</div>
+    {{ partial "podcasts/feed.html" .show }}
+  </section>
+  {{ partial "podcasts/subscriptions.html" .show }}
+  {{ partial "podcasts/follow.html" (dict "page" .page "show" .show "compact" true) }}
+</article>

@@ -90,26 +90,11 @@ other = "Встроенные главы"
 [podcasts_categories]
 other = "Категории"
 
-[podcasts_back_to_show]
-other = "Все выпуски подкаста"
-
 [podcasts_published]
 other = "Опубликовано"
 
-[podcasts_episode_type]
-other = "Вид выпуска"
-
 [podcasts_season]
 other = "Сезон"
-
-[podcasts_episode_number]
-other = "Номер выпуска"
-
-[podcasts_duration]
-other = "Длительность в секундах"
-
-[podcasts_audio]
-other = "Аудио"
 
 [podcasts_audio_file]
 other = "Аудиофайл выпуска «{{ .Title }}»"
@@ -209,3 +194,99 @@ other = "русский"
 
 [podcasts_language_ru-ru]
 other = "русский (Россия)"
+
+[podcasts_listen]
+other = "Слушать"
+
+[podcasts_audio_link]
+other = "Аудиофайл ({{ .Format }}, {{ .Size }})"
+
+[podcasts_latest]
+other = "Новый выпуск"
+
+[podcasts_rss]
+other = "RSS-лента"
+
+[podcasts_feed_address]
+other = "Адрес ленты"
+
+[podcasts_show_navigation]
+other = "Разделы подкаста «{{ .Title }}»"
+
+[podcasts_nav_show]
+other = "О подкасте"
+
+[podcasts_nav_links]
+other = "Ссылки"
+
+[podcasts_nav_follow]
+other = "Подписка"
+
+[podcasts_all_episodes]
+other = "Все выпуски ({{ .N }})"
+
+[podcasts_no_episodes]
+other = "Выпусков пока нет."
+
+[podcasts_number]
+other = "Выпуск"
+
+[podcasts_explicit_badge]
+other = "Откровенный контент"
+
+[podcasts_duration_h]
+other = "{{ .N }} ч"
+
+[podcasts_duration_min]
+other = "{{ .N }} мин"
+
+[podcasts_duration_s]
+other = "{{ .N }} с"
+
+[podcasts_size_b]
+other = "{{ .N }} Б"
+
+[podcasts_size_kb]
+other = "{{ .N }} кБ"
+
+[podcasts_size_mb]
+other = "{{ .N }} МБ"
+
+[podcasts_size_gb]
+other = "{{ .N }} ГБ"
+
+[podcasts_captions]
+other = "субтитры"
+
+[podcasts_follow_title]
+other = "Подписаться в Федиверсе"
+
+[podcasts_follow_profile]
+other = "Открытый профиль"
+
+[podcasts_follow_step_copy]
+other = "Скопируйте адрес аккаунта целиком."
+
+[podcasts_follow_step_paste]
+other = "Вставьте его в поиск на своём сервере."
+
+[podcasts_follow_step_open]
+other = "Откройте аккаунт и подпишитесь."
+
+[podcasts_follow_how]
+other = "Как подписаться"
+
+[podcasts_copy]
+other = "Скопировать адрес"
+
+[podcasts_copy_done]
+other = "Адрес скопирован."
+
+[podcasts_copy_failed]
+other = "Скопировать не получилось. Выделите адрес и скопируйте его вручную."
+
+[podcasts_about]
+other = "Сведения о подкасте"
+
+[podcasts_technical]
+other = "Технические сведения"

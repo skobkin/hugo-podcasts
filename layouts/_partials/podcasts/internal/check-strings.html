@@ -1,17 +1,31 @@
 {{- /*
   Stops the build if a language has no interface strings, which would leave
   headings and links empty. Hugo falls back to the default content language only.
-  A site with its own copy of the strings may lack those of the credits index,
-  which is newer. They matter only if the site has an index.
+  A site with its own copy of the strings may lack newer ones: those of the pages
+  of a show, and those of the credits index, which matter only if the site has an
+  index.
 */ -}}
 {{- if not (T "podcasts_episodes") -}}
   {{- errorf "hugo-podcasts: there are no interface strings for the language %q; copy i18n/en.toml of the module to i18n/%s.toml in the site and translate it" .Language.Name .Language.Name -}}
-{{- else if (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").creditsIndex -}}
+{{- else -}}
+  {{- $required := slice
+    "podcasts_listen" "podcasts_audio_link" "podcasts_latest" "podcasts_rss"
+    "podcasts_feed_address" "podcasts_show_navigation" "podcasts_nav_show" "podcasts_nav_links"
+    "podcasts_nav_follow" "podcasts_all_episodes" "podcasts_no_episodes" "podcasts_number"
+    "podcasts_explicit_badge" "podcasts_duration_h" "podcasts_duration_min" "podcasts_duration_s"
+    "podcasts_size_b" "podcasts_size_kb" "podcasts_size_mb" "podcasts_size_gb"
+    "podcasts_captions" "podcasts_follow_title" "podcasts_follow_profile" "podcasts_follow_step_copy"
+    "podcasts_follow_step_paste" "podcasts_follow_step_open" "podcasts_follow_how" "podcasts_copy"
+    "podcasts_copy_done" "podcasts_copy_failed" "podcasts_about" "podcasts_technical"
+  -}}
+  {{- if (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").creditsIndex -}}
+    {{- $required = $required | append (slice "podcasts_all_contributors" "podcasts_credits_of" "podcasts_appearance_show" "podcasts_appearance_episode") -}}
+  {{- end -}}
   {{- $missing := slice -}}
-  {{- range slice "podcasts_all_contributors" "podcasts_credits_of" "podcasts_appearance_show" "podcasts_appearance_episode" -}}
-    {{- if not (T . (dict "Name" "x")) }}{{ $missing = $missing | append . }}{{ end -}}
+  {{- range $required -}}
+    {{- if not (T . (dict "Name" "x" "Title" "x" "N" 1 "Format" "x" "Size" "x")) }}{{ $missing = $missing | append . }}{{ end -}}
   {{- end -}}
   {{- with $missing -}}
-    {{- errorf "hugo-podcasts: interface strings of the credits index are missing for the language %q: %s; add them from i18n/en.toml of the module to i18n/%s.toml in the site and translate them" $.Language.Name (delimit . ", ") $.Language.Name -}}
+    {{- errorf "hugo-podcasts: interface strings are missing for the language %q: %s; add them from i18n/en.toml of the module to i18n/%s.toml in the site and translate them" $.Language.Name (delimit . ", ") $.Language.Name -}}
   {{- end -}}
 {{- end -}}

@@ -1,9 +1,8 @@
 {{- /*
-  Shows artwork or a banner with the metadata of its file.
-  Context: dict with "ref", "alt" and "label".
+  Shows artwork or a banner. The data of its file is in the technical details.
+  Context: dict with "ref", "alt", "class" and optionally "width".
 */ -}}
-{{- $alt := .alt -}}
+{{- $context := . -}}
 {{- with partial "podcasts/asset.html" .ref -}}
-  <p><img src="{{ .effectiveUrl }}" alt="{{ $alt }}" data-podcast-asset="{{ .ref }}"></p>
+  <img class="{{ $context.class }}" src="{{ .effectiveUrl }}" alt="{{ $context.alt }}"{{ with $context.width }} width="{{ . }}"{{ end }} data-podcast-asset="{{ .ref }}">
 {{- end -}}
-{{- partial "podcasts/asset-details.html" (dict "ref" .ref "label" .label) -}}

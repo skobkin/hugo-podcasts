@@ -1,0 +1,16 @@
+{{- /*
+  The style sheet of a module page, and the script of a page with a copy button.
+  It prints nothing on any other page. A site puts it into its <head>.
+  Context: page.
+*/ -}}
+{{- $types := slice "podcast-show" "podcast-episode" "podcast-archive" "podcast-links" "podcast-follow" "podcast-credits" -}}
+{{- if and (in (slice "page" "section") .Kind) (in $types .Type) -}}
+  {{- with resources.Get "podcasts/podcasts.css" -}}
+    {{- with . | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">{{ end -}}
+  {{- end -}}
+  {{- if partial "podcasts/has-copy-button.html" . -}}
+    {{- with resources.Get "podcasts/podcasts.js" -}}
+      {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

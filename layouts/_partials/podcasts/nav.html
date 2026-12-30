@@ -1,0 +1,32 @@
+{{- /*
+  Navigation between the pages of a show. Nothing is shown if the show has no
+  archive, links or follow page in this language.
+  Context: dict with "page", "show" and "current" ("show", "archive", "links",
+  "follow" or empty).
+*/ -}}
+{{- $page := .page -}}
+{{- $current := .current -}}
+{{- $show := .show -}}
+{{- $items := slice -}}
+{{- range slice
+  (dict "name" "archive" "set" $show.archive "label" "podcasts_episodes")
+  (dict "name" "links" "set" $show.links "label" "podcasts_nav_links")
+  (dict "name" "follow" "set" $show.follow "label" "podcasts_nav_follow")
+-}}
+  {{- $label := .label -}}
+  {{- $name := .name -}}
+  {{- with partial "podcasts/companion.html" (dict "page" $page "set" .set) -}}
+    {{- $items = $items | append (dict "name" $name "label" (T $label) "url" .url) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $items -}}
+  {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) }}
+  <nav class="podcast-nav" aria-label="{{ T "podcasts_show_navigation" (dict "Title" $title.title) }}">
+    <ul>
+      <li><a href="{{ $title.url }}"{{ with $title.lang }} hreflang="{{ . }}"{{ end }}{{ if eq $current "show" }} aria-current="page"{{ end }}>{{ T "podcasts_nav_show" }}</a></li>
+      {{- range $items }}
+        <li><a href="{{ .url }}"{{ if eq $current .name }} aria-current="page"{{ end }}>{{ .label }}</a></li>
+      {{- end }}
+    </ul>
+  </nav>
+{{- end -}}

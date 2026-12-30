@@ -1,0 +1,40 @@
+{{- /* The descriptive metadata of a show. Context: dict with "page" and "show". */ -}}
+{{- $show := .show -}}
+{{- $textLang := partial "podcasts/text-language.html" (dict "page" .page "language" $show.primaryLanguage) -}}
+<section class="podcast-about">
+  <h2>{{ T "podcasts_about" }}</h2>
+  <dl>
+    {{- with $show.copyright }}
+      <dt>{{ T "podcasts_copyright" }}</dt>
+      <dd{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ . }}</dd>
+    {{- end }}
+    <dt>{{ T "podcasts_spoken_languages" }}</dt>
+    <dd>{{ partial "podcasts/languages.html" $show.spokenLanguages }}</dd>
+    {{- $explicit := partial "podcasts/state.html" $show.explicit -}}
+    {{- if ne $explicit "null" }}
+      <dt>{{ T "podcasts_explicit" }}</dt>
+      <dd>{{ T (printf "podcasts_state_%s" $explicit) }}</dd>
+    {{- end }}
+    <dt>{{ T "podcasts_show_type" }}</dt>
+    <dd>{{ partial "podcasts/label.html" (dict "kind" "show_type" "value" $show.showType) }}</dd>
+    {{- with $show.categories }}
+      <dt>{{ T "podcasts_categories" }}</dt>
+      <dd data-podcast-categories>
+        {{- /* Category names come from the English list used by directories. */}}
+        <ul lang="en">
+          {{- range . }}
+            <li>{{ .name }}
+              {{- with .subcategories }}
+                <ul>
+                  {{- range . }}
+                    <li>{{ . }}</li>
+                  {{- end }}
+                </ul>
+              {{- end }}
+            </li>
+          {{- end }}
+        </ul>
+      </dd>
+    {{- end }}
+  </dl>
+</section>

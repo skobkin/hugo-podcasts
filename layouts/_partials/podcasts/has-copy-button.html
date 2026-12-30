@@ -1,0 +1,17 @@
+{{- /*
+  Reports whether a page shows the complete follow section, which has the copy
+  button: a show page, a follow page, and a links page if this language has no
+  follow page. Context: page.
+*/ -}}
+{{- $button := false -}}
+{{- if in (slice "podcast-show" "podcast-links" "podcast-follow") .Type -}}
+  {{- $catalog := partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json" -}}
+  {{- with index ($catalog.pages | default dict) (printf "%s:%s" .Language.Name .Path) -}}
+    {{- with index (partialCached "podcasts/internal/lookup.html" "").shows .show -}}
+      {{- if .fediverse -}}
+        {{- $button = or (ne $.Type "podcast-links") (not (partial "podcasts/companion.html" (dict "page" $ "set" .follow))) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $button -}}

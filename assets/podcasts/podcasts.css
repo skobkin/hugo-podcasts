@@ -1,0 +1,315 @@
+/*
+ * Style of the pages of the hugo-podcasts module. Replace it with a file of the
+ * same path in the site, or set these properties on .podcast or above:
+ * --podcast-accent, --podcast-gap, --podcast-radius and --podcast-width.
+ * Fonts are those of the site, and colours follow its text colour.
+ */
+
+.podcast {
+  max-inline-size: var(--podcast-width, 100%);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.podcast [hidden] {
+  display: none;
+}
+
+.podcast h1,
+.podcast h2,
+.podcast a,
+.podcast code {
+  overflow-wrap: anywhere;
+}
+
+.podcast h1 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  margin-block: 0 0.5rem;
+}
+
+.podcast h2 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  margin-block: calc(var(--podcast-gap, 1.5rem) * 1.5) 0.75rem;
+}
+
+.podcast p,
+.podcast ul,
+.podcast ol,
+.podcast dl {
+  margin-block: 0 0.75rem;
+}
+
+.podcast ul,
+.podcast ol {
+  padding-inline-start: 1.25rem;
+}
+
+.podcast img {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.podcast :focus-visible {
+  outline: 3px solid var(--podcast-accent, currentColor);
+  outline-offset: 2px;
+}
+
+/* Show identity */
+
+.podcast-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--podcast-gap, 1.5rem);
+  margin-block-end: var(--podcast-gap, 1.5rem);
+}
+
+.podcast img.podcast-banner {
+  flex-basis: 100%;
+  inline-size: 100%;
+  block-size: auto;
+  max-block-size: 14rem;
+  object-fit: cover;
+  border-radius: var(--podcast-radius, 0.375rem);
+}
+
+.podcast img.podcast-artwork {
+  inline-size: min(10rem, 28vw);
+  block-size: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--podcast-radius, 0.375rem);
+}
+
+.podcast-heading {
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+}
+
+.podcast-heading > :last-child {
+  margin-block-end: 0;
+}
+
+/* Muted text. The mix keeps enough contrast with the background of the site. */
+
+.podcast-author,
+.podcast-back,
+.podcast-facts,
+.podcast-feed-address,
+.podcast dt,
+.podcast-technical {
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
+
+.podcast-facts,
+.podcast-feed-address,
+.podcast-technical,
+.podcast dt {
+  font-size: 0.9375rem;
+}
+
+.podcast-description {
+  white-space: pre-line;
+}
+
+/* Actions */
+
+.podcast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: var(--podcast-gap, 1.5rem) 0.75rem;
+}
+
+.podcast-button {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.3em;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
+  border-radius: var(--podcast-radius, 0.375rem);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+a.podcast-button:visited {
+  color: inherit;
+}
+
+.podcast-button:hover {
+  text-decoration: underline;
+}
+
+.podcast-button-primary {
+  border: 2px solid var(--podcast-accent, currentColor);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 600;
+}
+
+/* Navigation of a show */
+
+.podcast-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin-block: var(--podcast-gap, 1.5rem);
+  padding: 0;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  list-style: none;
+}
+
+.podcast-nav a {
+  display: inline-block;
+  padding-block: 0.5rem;
+}
+
+.podcast-nav a[aria-current="page"] {
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: inset 0 -3px var(--podcast-accent, currentColor);
+}
+
+/* Episodes */
+
+.podcast ul.podcast-episodes {
+  padding: 0;
+  list-style: none;
+}
+
+.podcast-episodes li {
+  padding-block: 0.75rem;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.podcast-episodes .podcast-facts {
+  margin: 0.25rem 0 0;
+}
+
+.podcast-episode-title {
+  display: inline-block;
+  font-weight: 600;
+}
+
+/* Listening */
+
+.podcast audio {
+  display: block;
+  inline-size: 100%;
+  margin-block-end: 0.5rem;
+}
+
+/* Lists of links, credits and facts */
+
+.podcast [data-podcast-links] ul,
+.podcast [data-podcast-transcripts] ul,
+.podcast [data-podcast-credits] > ul,
+.podcast [data-podcast-appearances] {
+  padding: 0;
+  list-style: none;
+}
+
+.podcast [data-podcast-links] li,
+.podcast [data-podcast-transcripts] li {
+  padding-block: 0.25rem;
+}
+
+.podcast [data-podcast-links] a,
+.podcast [data-podcast-transcripts] a,
+.podcast [data-podcast-credits] a,
+.podcast-back a,
+.podcast-more a,
+.podcast-follow a {
+  display: inline-block;
+  min-block-size: 1.5rem;
+}
+
+.podcast [data-podcast-person],
+.podcast [data-podcast-contributor] {
+  margin-block-end: 1rem;
+}
+
+.podcast [data-podcast-person] > img,
+.podcast [data-podcast-contributor] > img {
+  inline-size: 3rem;
+  block-size: 3rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
+.podcast [data-podcast-person] ul,
+.podcast [data-podcast-appearances] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.podcast dd {
+  margin: 0 0 0.75rem;
+}
+
+.podcast-about dd ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.podcast-about dd ul ul {
+  padding-inline-start: 1rem;
+}
+
+@media (min-width: 36rem) {
+  .podcast-about dl {
+    display: grid;
+    grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+    column-gap: var(--podcast-gap, 1.5rem);
+  }
+}
+
+/* Following */
+
+.podcast-handle code {
+  font-size: 1.0625rem;
+  user-select: all;
+}
+
+.podcast-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.podcast-copy:has(button:not([hidden])) {
+  margin-block-end: 0.75rem;
+}
+
+/* Technical details */
+
+.podcast-technical {
+  margin-block-start: calc(var(--podcast-gap, 1.5rem) * 1.5);
+  border-block-start: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.podcast summary {
+  min-block-size: 1.5rem;
+  padding-block: 0.625rem;
+  cursor: pointer;
+}
+
+.podcast-file {
+  margin-block-start: 1rem;
+}

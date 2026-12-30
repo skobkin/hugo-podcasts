@@ -58,7 +58,7 @@ func newSite(t *testing.T) *site { return copySite(t, "exampleSite") }
 func copySite(t *testing.T, example string) *site {
 	t.Helper()
 	root := t.TempDir()
-	for _, name := range []string{"go.mod", "go.sum", "hugo.toml", "layouts", "i18n", "cmd", "internal", example} {
+	for _, name := range []string{"go.mod", "go.sum", "hugo.toml", "layouts", "assets", "i18n", "cmd", "internal", example} {
 		copyTree(t, filepath.Join(repository, name), filepath.Join(root, name))
 	}
 	return &site{t: t, dir: filepath.Join(root, example)}
