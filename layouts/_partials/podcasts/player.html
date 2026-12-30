@@ -1,0 +1,89 @@
+{{- /*
+  The controls of the player, which do nothing without its script: the script
+  copies them out of the template. The texts that change while it plays are JSON
+  in an attribute, with names in braces where the script fills in a value.
+  Context: dict with "title".
+*/ -}}
+{{- $strings := dict
+  "locale" (partial "podcasts/locale.html" site.Language.Name)
+  "play" (T "podcasts_player_play")
+  "pause" (T "podcasts_player_pause")
+  "replay" (T "podcasts_player_replay")
+  "retry" (T "podcasts_player_retry")
+  "mute" (T "podcasts_player_mute")
+  "unmute" (T "podcasts_player_unmute")
+  "position" (T "podcasts_player_position" (dict "Position" "{position}" "Duration" "{duration}"))
+  "rate" (T "podcasts_player_rate" (dict "N" "{n}"))
+  "loading" (T "podcasts_player_loading")
+  "slow" (T "podcasts_player_slow")
+  "blocked" (T "podcasts_player_blocked")
+  "network" (T "podcasts_player_network")
+  "failed" (T "podcasts_player_failed")
+  "unseekable" (T "podcasts_player_unseekable")
+-}}
+{{- /* One sample for every plural form that a language may have. */ -}}
+{{- range $unit := slice "hours" "minutes" "seconds" -}}
+  {{- $samples := dict -}}
+  {{- range $count := slice 0 1 2 3 5 6 11 20 -}}
+    {{- $text := T (printf "podcasts_player_%s" $unit) (dict "Count" $count "N" "{n}") -}}
+    {{- $samples = merge $samples (dict (string $count) $text) -}}
+  {{- end -}}
+  {{- $strings = merge $strings (dict $unit $samples) -}}
+{{- end -}}
+{{- /* The value is for the script; the label is written as the language writes it. */ -}}
+{{- $rates := slice
+  (dict "value" "0.5" "digits" 1)
+  (dict "value" "0.75" "digits" 2)
+  (dict "value" "1" "digits" 0)
+  (dict "value" "1.25" "digits" 2)
+  (dict "value" "1.5" "digits" 1)
+  (dict "value" "1.75" "digits" 2)
+  (dict "value" "2" "digits" 0)
+-}}
+{{- /* As a string, so that the attribute escapes it like any other text. */ -}}
+<template data-podcast-strings="{{ printf "%s" (jsonify $strings) }}">
+  <div class="podcast-player" role="region" aria-label="{{ T "podcasts_player" (dict "Title" .title) }}">
+    <div class="podcast-player-main">
+      <button type="button" class="podcast-player-play" data-podcast-player="play">
+        <svg class="podcast-player-icon-play" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7 4.5v15L19 12z"/></svg>
+        <svg class="podcast-player-icon-pause" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        <span>{{ T "podcasts_player_play" }}</span>
+      </button>
+      <button type="button" data-podcast-skip="-15" aria-label="{{ T "podcasts_player_back" (dict "N" 15) }}">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 6v12l-9-6zM21 6v12l-9-6z"/></svg>
+        <span>{{ T "podcasts_duration_s" (dict "N" 15) }}</span>
+      </button>
+      <button type="button" data-podcast-skip="30" aria-label="{{ T "podcasts_player_forward" (dict "N" 30) }}">
+        <span>{{ T "podcasts_duration_s" (dict "N" 30) }}</span>
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 6v12l9-6zM12 6v12l9-6z"/></svg>
+      </button>
+    </div>
+    <div class="podcast-player-settings">
+      <label class="podcast-player-speed">
+        <span>{{ T "podcasts_player_speed" }}</span>
+        <select data-podcast-player="rate" autocomplete="off">
+          {{- range $rates }}
+          <option value="{{ .value }}"{{ if eq .value "1" }} selected{{ end }}>{{ T "podcasts_player_rate" (dict "N" (lang.FormatNumber .digits (float .value))) }}</option>
+          {{- end }}
+        </select>
+      </label>
+      <div class="podcast-player-volume">
+        <button type="button" data-podcast-player="mute" aria-label="{{ T "podcasts_player_mute" }}">
+          <svg class="podcast-player-icon-sound" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 9h4l6-5v16l-6-5H3zM15 8h2v8h-2zM19 5h2v14h-2z"/></svg>
+          <svg class="podcast-player-icon-muted" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 9h4l6-5v16l-6-5H3zM15 9.4 16.4 8l2.1 2.1L20.6 8 22 9.4l-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1-1.4-1.4 2.1-2.1z"/></svg>
+        </button>
+        <input type="range" data-podcast-player="volume" aria-label="{{ T "podcasts_player_volume" }}" min="0" max="100" step="5" value="100" autocomplete="off">
+      </div>
+    </div>
+    <div class="podcast-player-timeline">
+      <span data-podcast-player="elapsed">0:00</span>
+      <input type="range" data-podcast-player="seek" aria-label="{{ T "podcasts_player_seek" }}" min="0" max="0" value="0" autocomplete="off">
+      <span data-podcast-player="total">–:––</span>
+    </div>
+    <button type="button" class="podcast-player-full" data-podcast-player="full">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4 4h8v2H7.4l5 5L11 12.4l-5-5V12H4zM13 15h7v5h-7z"/></svg>
+      <span>{{ T "podcasts_player_full" }}</span>
+    </button>
+    <div role="status" data-podcast-player="status"></div>
+  </div>
+</template>

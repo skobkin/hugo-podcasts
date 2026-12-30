@@ -669,13 +669,17 @@ func TestPagesWithOldStrings(t *testing.T) {
 		"all_episodes", "no_episodes", "number", "explicit_badge", "duration_h", "duration_min", "duration_s",
 		"size_b", "size_kb", "size_mb", "size_gb", "captions", "follow_title", "follow_profile", "follow_step_copy",
 		"follow_step_paste", "follow_step_open", "follow_how", "copy", "copy_done", "copy_failed", "about", "technical",
+		"player", "player_play", "player_pause", "player_replay", "player_retry", "player_back", "player_forward",
+		"player_speed", "player_rate", "player_mute", "player_unmute", "player_volume", "player_seek",
+		"player_position", "player_full", "player_loading", "player_slow", "player_blocked", "player_network",
+		"player_failed", "player_unseekable", "player_hours", "player_minutes", "player_seconds",
 	}
 	s := newSite(t)
 	config := strings.Replace(s.read("hugo.toml"), `defaultContentLanguage = "en"`, `defaultContentLanguage = "de"`, 1)
 	s.write("hugo.toml", strings.Replace(config, "[languages.en]", "[languages.de]", 1))
 	old := s.read("../i18n/en.toml")
 	for _, name := range added {
-		block := regexp.MustCompile(`(?m)^\[podcasts_` + name + `\]\nother = .*\n`)
+		block := regexp.MustCompile(`(?m)^\[podcasts_` + name + `\]\n(?:[a-z]+ = .*\n)+`)
 		if !block.MatchString(old) {
 			t.Fatalf("en.toml has no podcasts_%s", name)
 		}

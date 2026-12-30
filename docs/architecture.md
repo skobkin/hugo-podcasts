@@ -178,7 +178,11 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Archive, links and follow pages are content of the site, selected by type | The module creates no pages; the site decides which exist and where. |
 | No language fallback for them | The show page already has the same content in every language. |
 | A plain `description` when there is no body | Imported text can be published without being trusted. |
-| The browser's audio element, and only one | It works without scripts, and a later player can take it over. |
+| The browser's audio element, and only one | It works without scripts, and the player takes it over. |
+| The player reads its state from that element | Other scripts can use the element directly, and nothing gets out of step. |
+| Its controls are in a `<template>` | Without the script the page has no dead buttons, and Hugo translates and escapes them. |
+| The compact view is the same controls in another place | Focus, position and settings stay, and no control exists twice. |
+| Style and script of the player in files of their own | Other pages do not load them, and a site's copy of `podcasts.css` still works. |
 | Style and script added by a partial that the site calls | The module does not change the site's `<head>`. |
 | No inline styles or scripts | A strict Content Security Policy works. |
 | No iTunes number for season or episode 0 | Apple asks for a non-zero integer; the podcast namespace takes 0. |
@@ -202,8 +206,7 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 
 ## Limitations
 
-- Pages have the browser's audio control, not a player of the module. The site
-  itself is not uploaded.
+- The site itself is not uploaded.
 - The checks of chapters and transcripts are about structure and times only. HTML
   transcripts are not checked.
 - Feeds have their own [limitations](feeds.md#limitations).

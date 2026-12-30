@@ -24,7 +24,7 @@ const dawnText = "texts/dawn.srt" // the destination of a transcript of dawnFile
 
 // The fingerprinted styles and script of the module and of the example site,
 // which Hugo publishes beside the pages.
-var pageAsset = regexp.MustCompile(`^(site\.[0-9a-f]{64}\.css|podcasts/podcasts\.[0-9a-f]{64}\.(css|js))$`)
+var pageAsset = regexp.MustCompile(`^(site\.[0-9a-f]{64}\.css|podcasts/(podcasts|player)\.[0-9a-f]{64}\.(css|js))$`)
 
 // checkPublishedAssets expects every local asset byte for byte at its
 // destination and no other media. Apart from the files of pageAsset, the

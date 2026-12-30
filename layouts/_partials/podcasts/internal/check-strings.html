@@ -17,6 +17,12 @@
     "podcasts_captions" "podcasts_follow_title" "podcasts_follow_profile" "podcasts_follow_step_copy"
     "podcasts_follow_step_paste" "podcasts_follow_step_open" "podcasts_follow_how" "podcasts_copy"
     "podcasts_copy_done" "podcasts_copy_failed" "podcasts_about" "podcasts_technical"
+    "podcasts_player" "podcasts_player_play" "podcasts_player_pause" "podcasts_player_replay"
+    "podcasts_player_retry" "podcasts_player_back" "podcasts_player_forward" "podcasts_player_speed"
+    "podcasts_player_rate" "podcasts_player_mute" "podcasts_player_unmute" "podcasts_player_volume"
+    "podcasts_player_seek" "podcasts_player_position" "podcasts_player_full" "podcasts_player_loading"
+    "podcasts_player_slow" "podcasts_player_blocked" "podcasts_player_network" "podcasts_player_failed"
+    "podcasts_player_unseekable" "podcasts_player_hours" "podcasts_player_minutes" "podcasts_player_seconds"
   -}}
   {{- if (partialCached "podcasts/internal/data.html" "catalog.json" "catalog.json").creditsIndex -}}
     {{- $required = $required | append (slice "podcasts_all_contributors" "podcasts_credits_of" "podcasts_appearance_show" "podcasts_appearance_episode") -}}

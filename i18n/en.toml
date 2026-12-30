@@ -307,3 +307,78 @@ other = "About this show"
 
 [podcasts_technical]
 other = "Technical details"
+
+[podcasts_player]
+other = "Player of “{{ .Title }}”"
+
+[podcasts_player_play]
+other = "Play"
+
+[podcasts_player_pause]
+other = "Pause"
+
+[podcasts_player_replay]
+other = "Play again"
+
+[podcasts_player_retry]
+other = "Try again"
+
+[podcasts_player_back]
+other = "Back {{ .N }} seconds"
+
+[podcasts_player_forward]
+other = "Forward {{ .N }} seconds"
+
+[podcasts_player_speed]
+other = "Speed"
+
+[podcasts_player_rate]
+other = "{{ .N }}×"
+
+[podcasts_player_mute]
+other = "Mute"
+
+[podcasts_player_unmute]
+other = "Unmute"
+
+[podcasts_player_volume]
+other = "Volume"
+
+[podcasts_player_seek]
+other = "Position"
+
+[podcasts_player_position]
+other = "{{ .Position }} of {{ .Duration }}"
+
+[podcasts_player_full]
+other = "Show full player"
+
+[podcasts_player_loading]
+other = "Loading…"
+
+[podcasts_player_slow]
+other = "Loading is taking long. To try again, pause and then press Play."
+
+[podcasts_player_blocked]
+other = "The browser did not start playback. Press Play again."
+
+[podcasts_player_network]
+other = "The connection failed. Try again, or open the audio file with its link."
+
+[podcasts_player_failed]
+other = "The recording could not be loaded, or this browser cannot play its format. Try again, or open the audio file with its link."
+
+[podcasts_player_unseekable]
+other = "Positions cannot be chosen in this recording."
+
+[podcasts_player_hours]
+one = "{{ .N }} hour"
+other = "{{ .N }} hours"
+
+[podcasts_player_minutes]
+one = "{{ .N }} minute"
+other = "{{ .N }} minutes"
+
+[podcasts_player_seconds]
+one = "{{ .N }} second"
+other = "{{ .N }} seconds"

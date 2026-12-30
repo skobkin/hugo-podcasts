@@ -15,6 +15,8 @@ helper written in Go.
 - Gives templates the resolved data.
 - Renders [pages](docs/pages.md) for shows and episodes, and optional archive,
   links and follow pages, which work without scripts.
+- Adds a [player](docs/player.md) for long episodes to the browser's audio
+  element, with a compact view while the listener reads.
 - Lists everyone who is credited on an optional [credits
   index](docs/authoring.md#list-all-contributors), with links to their shows and
   episodes.
@@ -30,8 +32,7 @@ helper written in Go.
 - Uploads the S3 files to AWS S3 or a compatible service, with a separate tool.
 - Previews the site together with its local media.
 
-It does **not** provide an audio player beyond the browser's own control, deploy
-the site or notify WebSub hubs.
+It does **not** deploy the site or notify WebSub hubs.
 
 ## Requirements
 
@@ -51,6 +52,7 @@ make example      # build both example sites
 make check        # run all checks, as CI does
 make check-main   # run the checks without the S3 publisher
 make test-s3      # test uploads against a local S3 service; needs Docker
+make test-browser # test the player in Chromium and Firefox; needs Docker
 ```
 
 | Site | Shows |
@@ -70,7 +72,8 @@ removes both `build` directories.
 
 Builds and checks need no network after setup. `make test-large` is not part of
 `make check`. It tests files above 4 GiB and needs about 10 GB below `TMPDIR`.
-`make test-s3` is not part of it either.
+`make test-s3` and [`make test-browser`](docs/player.md#test-it-in-browsers) are
+not part of it either.
 
 ## Use in your site
 
@@ -193,6 +196,7 @@ See [publishing to S3](docs/s3.md).
 - [Authoring](docs/authoring.md): content, fields and identity
 - [Pages](docs/pages.md): integration, optional pages, appearance, imported text,
   markup for scripts
+- [Player](docs/player.md): controls, themes, scripts, browser tests
 - [Assets](docs/assets.md): media paths, URLs and the inventory
 - [Feeds](docs/feeds.md): RSS elements, text, GUIDs, directory requirements
 - [Chapters and transcripts](docs/chapters-transcripts.md): files, checks,

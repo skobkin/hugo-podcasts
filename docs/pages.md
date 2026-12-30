@@ -29,13 +29,15 @@ Pass it the page, and do not call it with `partialCached`. It prints:
 | On | What |
 |---|---|
 | Show, episode, archive, links, follow and [credits index](authoring.md#list-all-contributors) pages | A link to the module's style sheet |
+| Episode pages | Also the style sheet and the script of the [player](player.md), the script with `defer` |
 | Pages with a [copy button](#fediverse) | Also its script, with `defer` |
 | Any other page | Nothing |
 
-Both files are fingerprinted and have an `integrity` attribute.
+All files are fingerprinted and have an `integrity` attribute.
 
-Without the partial the pages work, unstyled. Texts, links, the audio control and
-the technical details need neither file. Only the copy button stays hidden.
+Without the partial the pages work, unstyled. Texts, links, the audio control of
+the browser and the technical details need none of these files. Only the copy
+button stays hidden, and an episode has no [player](player.md) of the module.
 
 ## What each page has
 
@@ -63,7 +65,7 @@ the language has such a page.
 
 **Episode.** A link to the show and to its archive; title; a line with date,
 duration, season, number, "Trailer" or "Bonus", and "Explicit"; the spoken
-languages; the audio control
+languages; the [player](player.md)
 with a link to the file; artwork; text; chapters file and transcripts; credits,
 license, platforms, discussion and technical details. A banner comes before the
 title.
@@ -169,8 +171,9 @@ these custom properties on `.podcast` or above it:
 To change more:
 
 - Add rules in your own style sheet.
-- Replace `assets/podcasts/podcasts.css` or `assets/podcasts/podcasts.js` with a
-  file of the same path in your site.
+- Replace a file in `assets/podcasts/`, such as `podcasts.css`, with a file of the
+  same path in your site. The [player](player.md#fit-it-into-a-theme) has files of
+  its own.
 - Override a template with one of the same path, for example
   `layouts/_partials/podcasts/show-page.html`. You then miss later changes of the
   module's template.
@@ -187,7 +190,7 @@ The pages have no inline styles or scripts, so a strict policy works:
 
 | Directive | Must allow |
 |---|---|
-| `style-src`, `script-src` | Your site, for the two files above. |
+| `style-src`, `script-src` | Your site, for the files above. |
 | `media-src` | Where the audio is: your site, the [media host](hosting.md#local-and-s3-media-together) of S3 files and the addresses of [legacy URLs](assets.md#legacy-urls). |
 | `img-src` | The same places, for artwork, banners and pictures of people. |
 
@@ -283,7 +286,7 @@ Addresses in a Markdown body are not checked.
 
 ## Markup for scripts
 
-Scripts and a future player can rely on these `data-` attributes. They and their
+Scripts, such as the module's own player, can rely on these `data-` attributes. They and their
 meaning are meant to stay. Class names, the order and nesting of elements and the
 visible texts can change with any update.
 
@@ -293,7 +296,7 @@ visible texts can change with any update.
 | `[data-podcast-episode-show]` | On the same element: the show ID. |
 | `[data-podcast-page]` | An `archive`, `links` or `follow` page. |
 | `article[data-podcast-show]` | A show page; the value is the show ID. `a[data-podcast-show]` links to a show. |
-| `section[data-podcast-audio] audio` | The audio control. |
+| `section[data-podcast-audio] audio` | The recording. See [scripts that use the player](player.md#scripts-that-use-the-player). |
 | `[data-podcast-asset]` | The [asset reference](assets.md#inventory) of a link, image or audio control. A link has the media type in `type`. |
 | `section[data-podcast-chapters]`, `section[data-podcast-transcripts]`, `li[data-podcast-transcript]` | [Chapters and transcripts](chapters-transcripts.md#themes-and-players). |
 | `li[data-podcast-episode]` | An episode in a list; the value is its ID. |
@@ -305,7 +308,7 @@ visible texts can change with any update.
 | `details[data-podcast-technical]` | Technical details. Inside: `data-podcast-guid`, `-permalink`, `-explicit`, `-effective-explicit`, `-discussion-root`, `-mime`, `-size`, `-digest`. |
 
 An episode page has exactly one `<audio>` element from the module, with
-`preload="none"`. A player should use it and add no second one.
+`preload="none"`. Use it and add no second one.
 
 ## Changes for existing consumers
 
@@ -322,7 +325,12 @@ For scripts, styles and tests made for earlier pages of the module:
 - The style needs [`podcasts/head.html`](#minimal-integration).
 - `[data-podcast-number]` holds `episodeDisplay` instead of the number if the
   episode has one.
-- Own translations need the [new strings](#interface-strings).
+- Own translations need the [new strings](#interface-strings), also those of the
+  [player](player.md).
+- With `podcasts/head.html`, episode pages have a [player](player.md) in place of
+  the browser's audio control. The audio element is inside `<podcast-player>`, so
+  it is no longer a child of the section, and it has no `controls` attribute while
+  the player works. You can [keep the browser's control](player.md#keep-the-browsers-control).
 - A copy of an older template of the module, such as `show-page.html` or
   `episode-page.html`, keeps its links to the media and its labels. The partials
   it calls are the current ones, so the episode list differs and, with an archive,
@@ -332,7 +340,6 @@ For scripts, styles and tests made for earlier pages of the module:
 
 ## Limitations
 
-- Listening uses the browser's own audio control. There are no chapter marks,
-  timestamp links, speed settings of the module or saved positions.
+- The [player](player.md#limitations) has limits of its own.
 - Lists are not split into pages.
 - The pages have not been tested by hand with a screen reader.

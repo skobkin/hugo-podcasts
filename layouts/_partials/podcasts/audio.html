@@ -1,11 +1,15 @@
 {{- /*
   The player of an episode, the only one of its page, and a link to the same
-  file. Nothing is loaded before the listener starts it.
+  file. Nothing is loaded before the listener starts it. The script of the
+  player adds its controls around the same element; the link stays outside.
   Context: dict with "ref" and "title".
 */ -}}
 {{- $title := .title -}}
 {{- with partial "podcasts/asset.html" .ref -}}
-  <audio controls preload="none" src="{{ .effectiveUrl }}" data-podcast-asset="{{ .ref }}" aria-label="{{ T "podcasts_audio_file" (dict "Title" $title) }}"></audio>
+  <podcast-player>
+    <audio controls preload="none" src="{{ .effectiveUrl }}" data-podcast-asset="{{ .ref }}" aria-label="{{ T "podcasts_audio_file" (dict "Title" $title) }}"></audio>
+    {{ partial "podcasts/player.html" (dict "title" $title) }}
+  </podcast-player>
   {{- $format := strings.TrimPrefix "." (path.Ext .destination) | upper | default .mimeType }}
   <p>{{ partial "podcasts/asset-link.html" (dict "ref" .ref "label" (T "podcasts_audio_link" (dict "Format" $format "Size" (partial "podcasts/size.html" .size)))) }}</p>
 {{- end -}}

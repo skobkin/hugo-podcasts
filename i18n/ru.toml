@@ -307,3 +307,84 @@ other = "Сведения о подкасте"
 
 [podcasts_technical]
 other = "Технические сведения"
+
+[podcasts_player]
+other = "Плеер выпуска «{{ .Title }}»"
+
+[podcasts_player_play]
+other = "Слушать"
+
+[podcasts_player_pause]
+other = "Пауза"
+
+[podcasts_player_replay]
+other = "Слушать снова"
+
+[podcasts_player_retry]
+other = "Повторить"
+
+[podcasts_player_back]
+other = "Назад на {{ .N }} секунд"
+
+[podcasts_player_forward]
+other = "Вперёд на {{ .N }} секунд"
+
+[podcasts_player_speed]
+other = "Скорость"
+
+[podcasts_player_rate]
+other = "{{ .N }}×"
+
+[podcasts_player_mute]
+other = "Выключить звук"
+
+[podcasts_player_unmute]
+other = "Включить звук"
+
+[podcasts_player_volume]
+other = "Громкость"
+
+[podcasts_player_seek]
+other = "Позиция"
+
+[podcasts_player_position]
+other = "{{ .Position }}, всего {{ .Duration }}"
+
+[podcasts_player_full]
+other = "Показать полный плеер"
+
+[podcasts_player_loading]
+other = "Загрузка…"
+
+[podcasts_player_slow]
+other = "Загрузка идёт долго. Чтобы попробовать ещё раз, поставьте на паузу и снова нажмите «Слушать»."
+
+[podcasts_player_blocked]
+other = "Браузер не начал воспроизведение. Нажмите «Слушать» ещё раз."
+
+[podcasts_player_network]
+other = "Сбой соединения. Попробуйте ещё раз или откройте аудиофайл по ссылке."
+
+[podcasts_player_failed]
+other = "Не удалось загрузить запись, или браузер не поддерживает её формат. Попробуйте ещё раз или откройте аудиофайл по ссылке."
+
+[podcasts_player_unseekable]
+other = "В этой записи нельзя выбрать место воспроизведения."
+
+[podcasts_player_hours]
+one = "{{ .N }} час"
+few = "{{ .N }} часа"
+many = "{{ .N }} часов"
+other = "{{ .N }} часа"
+
+[podcasts_player_minutes]
+one = "{{ .N }} минута"
+few = "{{ .N }} минуты"
+many = "{{ .N }} минут"
+other = "{{ .N }} минуты"
+
+[podcasts_player_seconds]
+one = "{{ .N }} секунда"
+few = "{{ .N }} секунды"
+many = "{{ .N }} секунд"
+other = "{{ .N }} секунды"

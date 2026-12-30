@@ -1,0 +1,578 @@
+// The player of an episode page: controls for the audio element that the page
+// already has. The element is never moved or replaced, and it is the only state:
+// what the controls show is read from it, whoever changed it. If this script or
+// the player's style is missing or fails, the browser's own controls stay.
+(function () {
+  "use strict";
+  if (!window.customElements || customElements.get("podcast-player")) {
+    return;
+  }
+
+  // Milliseconds. A short wait is not worth a message.
+  const LOADING_AFTER = 1000;
+  const SLOW_AFTER = 15000;
+  // Seconds per key press on the position, whatever the length of the recording.
+  const KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 };
+
+  function clock(seconds, hours) {
+    const s = Math.floor(seconds);
+    const two = (n) => String(n).padStart(2, "0");
+    const minutes = Math.floor(s / 60) % 60;
+    return hours ? Math.floor(s / 3600) + ":" + two(minutes) + ":" + two(s % 60) : minutes + ":" + two(s % 60);
+  }
+
+  function fill(text, values) {
+    return text.replace(/\{(\w+)\}/g, (whole, name) => (name in values ? values[name] : whole));
+  }
+
+  // Writes only changes, so that nothing is announced or laid out again.
+  function setText(element, text) {
+    if (element && element.textContent !== text) {
+      element.textContent = text;
+    }
+  }
+
+  function setAttribute(element, name, value) {
+    if (element && element.getAttribute(name) !== value) {
+      element.setAttribute(name, value);
+    }
+  }
+
+  // Some systems leave the volume to the hardware and ignore this. Asked of an
+  // element that plays nothing, so that the recording reports no change.
+  function volumeIsFixed() {
+    const probe = document.createElement("video");
+    probe.volume = 0.5;
+    return probe.volume !== 0.5;
+  }
+
+  class PodcastPlayer extends HTMLElement {
+    #audio = null;
+    #texts = null;
+    #plurals = null;
+    #panel = null;
+    #parts = {};
+    #listeners = null; // an AbortController while connected
+    #observer = null; // of the place of the full player
+    #resizing = null; // an observer of the compact view
+    #timers = [];
+
+    #waiting = false; // playback is requested, but there is no data
+    #notice = ""; // about waiting: "", "loading" or "slow"
+    #blocked = false; // the browser refused to start
+    #request = null; // the last promise of play()
+    #started = false; // the compact view is of use only after the first start
+    #away = false; // the place of the full player is out of view
+    #preview = null; // a position that is being chosen
+    #pointer = null; // the pointer that is choosing it
+    #cancelled = false; // the rest of its gesture has no effect
+    #early = null; // a position the browser did not keep before it knew the file
+
+    connectedCallback() {
+      this.#listeners = new AbortController();
+      if (document.readyState === "loading") {
+        this.#on(document, "DOMContentLoaded", () => this.#enhance());
+      } else {
+        this.#enhance();
+      }
+    }
+
+    disconnectedCallback() {
+      this.#restore();
+    }
+
+    // Moves the recording to a position in seconds, also before anything is
+    // loaded. It neither starts nor pauses. Returns whether that was possible.
+    seek(seconds) {
+      const audio = this.querySelector("audio");
+      const wanted = Number(seconds);
+      if (!audio || !Number.isFinite(wanted) || !this.#seekable(audio)) {
+        return false;
+      }
+      let position = Math.max(wanted, 0);
+      if (audio.readyState > 0) {
+        const ranges = audio.seekable;
+        position = Math.min(Math.max(position, ranges.start(0)), ranges.end(ranges.length - 1));
+      }
+      this.#preview = null;
+      audio.currentTime = position;
+      // By the standard an element without data keeps the position for later.
+      this.#early = audio.readyState > 0 || Math.abs(audio.currentTime - position) < 0.01 ? null : position;
+      if (this.#panel) {
+        this.#update();
+        this.#describe();
+      }
+      return true;
+    }
+
+    #enhance() {
+      const audio = this.querySelector("audio");
+      const template = this.querySelector("template[data-podcast-strings]");
+      if (this.#panel || !audio || !template) {
+        return;
+      }
+      const setting = this.#setting();
+      if (setting !== "full" && setting !== "compact") {
+        if (document.readyState !== "complete") { // a late style sheet
+          this.#on(window, "load", () => this.#enhance());
+        }
+        return;
+      }
+      // A page restored from a copy of its markup may have an old panel.
+      this.querySelectorAll(".podcast-player").forEach((old) => old.remove());
+      try {
+        this.#audio = audio;
+        this.#texts = JSON.parse(template.getAttribute("data-podcast-strings"));
+        this.#panel = template.content.firstElementChild.cloneNode(true);
+        this.#panel.querySelectorAll("[data-podcast-player]").forEach((part) => {
+          this.#parts[part.getAttribute("data-podcast-player")] = part;
+        });
+        this.#started = !audio.paused || audio.played.length > 0;
+        this.#listen();
+        if (audio.error) { // see the listener for it
+          audio.pause();
+        }
+        this.#update();
+        this.#describe();
+        audio.before(this.#panel);
+      } catch (error) {
+        this.#restore();
+        throw error;
+      }
+      const focused = document.activeElement === audio;
+      audio.controls = false;
+      if (focused) {
+        this.#parts.play.focus({ preventScroll: true });
+      }
+      if (window.IntersectionObserver) {
+        this.#observer = new IntersectionObserver((entries) => {
+          this.#away = !entries[entries.length - 1].isIntersecting;
+          this.#place();
+        });
+        this.#observer.observe(this);
+      }
+    }
+
+    // What the style sheet or the theme wants, see player.css.
+    #setting() {
+      return getComputedStyle(this).getPropertyValue("--podcast-player").trim();
+    }
+
+    // Leaves the markup as the server sent it.
+    #restore() {
+      this.#listeners.abort();
+      this.#timers.forEach(clearTimeout);
+      this.#timers = [];
+      if (this.#observer) {
+        this.#observer.disconnect();
+      }
+      this.#observer = null;
+      this.#waiting = this.#blocked = this.#away = this.#cancelled = false;
+      this.#notice = "";
+      this.#request = this.#preview = this.#pointer = this.#early = null;
+      if (this.#panel) {
+        this.#setCompact(false);
+        this.#panel.remove();
+        this.#audio.controls = true;
+      }
+      this.#panel = this.#audio = null;
+      this.#parts = {};
+    }
+
+    #on(target, types, handler) {
+      types.split(" ").forEach((type) => target.addEventListener(type, handler, { signal: this.#listeners.signal }));
+    }
+
+    #later(delay, action) {
+      this.#timers.push(setTimeout(action, delay));
+    }
+
+    #listen() {
+      const audio = this.#audio;
+      const { play, rate, mute, volume, seek, full } = this.#parts;
+      const update = () => this.#update();
+      this.#on(audio, "play playing pause waiting canplay seeking seeked timeupdate durationchange ratechange volumechange ended emptied", update);
+      this.#on(audio, "loadedmetadata", () => {
+        if (this.#early !== null) {
+          this.seek(this.#early);
+        }
+        update();
+      });
+      this.#on(audio, "progress", () => {
+        if (this.#waiting && this.#notice !== "slow") {
+          this.#watch();
+        }
+        update();
+      });
+      this.#on(audio, "error", () => {
+        // The element still counts as playing after a failure.
+        audio.pause();
+        update();
+      });
+
+      this.#on(play, "click", () => this.#toggle());
+      this.#panel.querySelectorAll("[data-podcast-skip]").forEach((button) => {
+        this.#on(button, "click", () => {
+          const position = this.#position() + Number(button.getAttribute("data-podcast-skip"));
+          const total = this.#total();
+          this.seek(total === null ? position : Math.min(position, total));
+        });
+      });
+      if (rate) {
+        this.#on(rate, "change", () => {
+          audio.playbackRate = Number(rate.value);
+        });
+      }
+      if (mute) {
+        this.#on(mute, "click", () => {
+          const silent = audio.muted || audio.volume === 0;
+          audio.muted = !silent;
+          if (silent && audio.volume === 0) {
+            audio.volume = 1;
+          }
+        });
+      }
+      if (volume) {
+        volume.hidden = volumeIsFixed();
+        this.#on(volume, "input", () => {
+          audio.volume = Number(volume.value) / 100;
+          audio.muted = false;
+        });
+      }
+      if (full) {
+        this.#on(full, "click", () => {
+          this.#setCompact(false);
+          this.scrollIntoView({ block: "center" });
+        });
+      }
+      this.#listenToSeek(seek);
+    }
+
+    // A gesture only previews the position; its end takes it. So updates of the
+    // playback do not move the handle meanwhile, and a cancelled gesture leaves
+    // the playback alone.
+    #listenToSeek(seek) {
+      const finish = (event) => {
+        if (event.pointerId !== this.#pointer) {
+          return;
+        }
+        this.#pointer = null;
+        // The browser reports the final value only after this event, or not at
+        // all if the handle is back where it was.
+        setTimeout(() => {
+          this.#commit();
+          this.#cancelled = false;
+        });
+      };
+      this.#on(seek, "pointerdown", (event) => {
+        if (this.#pointer === null) {
+          this.#pointer = event.pointerId;
+          this.#cancelled = false;
+        }
+      });
+      this.#on(window, "pointerup", finish);
+      this.#on(window, "pointercancel", (event) => {
+        if (event.pointerId === this.#pointer) {
+          this.#cancel();
+        }
+        finish(event);
+      });
+      this.#on(seek, "input", () => {
+        this.#preview = this.#cancelled || !this.#seekable(this.#audio) ? null : Number(seek.value);
+        this.#update();
+        this.#describe();
+      });
+      this.#on(seek, "change", () => this.#commit());
+      this.#on(seek, "keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+        if (event.key === "Escape" && this.#preview !== null) {
+          event.preventDefault();
+          this.#cancel();
+          return;
+        }
+        let position;
+        if (event.key === "Home") {
+          position = 0;
+        } else if (event.key === "End") {
+          position = this.#total();
+        } else if (event.key in KEYS) {
+          let step = KEYS[event.key];
+          if (event.shiftKey) {
+            step = Math.sign(step);
+          }
+          if (/^Arrow(Left|Right)$/.test(event.key) && getComputedStyle(seek).direction === "rtl") {
+            step = -step;
+          }
+          position = this.#position() + step;
+          const total = this.#total();
+          position = total === null ? position : Math.min(position, total);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        if (this.#pointer === null && position !== null) {
+          this.seek(position);
+        }
+      });
+    }
+
+    #commit() {
+      if (this.#preview !== null) {
+        this.seek(this.#preview);
+      }
+    }
+
+    #cancel() {
+      this.#preview = null;
+      this.#cancelled = this.#pointer !== null;
+      this.#update();
+      this.#describe();
+    }
+
+    #toggle() {
+      const audio = this.#audio;
+      if (!audio.paused && !audio.error) {
+        audio.pause();
+        return;
+      }
+      if (audio.error || this.#notice === "slow") {
+        // Loading again forgets the position and the speed.
+        const { currentTime, playbackRate } = audio;
+        audio.load();
+        audio.playbackRate = playbackRate;
+        this.seek(currentTime);
+      }
+      this.#blocked = false;
+      this.#notice = "";
+      const request = audio.play();
+      this.#request = request;
+      if (request) {
+        request.catch((error) => {
+          // An AbortError is a pause or a reload, and a failure of the file has
+          // its own event.
+          if (request === this.#request && this.#audio && error.name !== "AbortError" && !audio.error) {
+            this.#blocked = true;
+            this.#update();
+          }
+        });
+      }
+      this.#update();
+    }
+
+    // The message about waiting comes late, and it changes if nothing arrives.
+    #watch() {
+      this.#timers.forEach(clearTimeout);
+      this.#timers = [];
+      const notice = (name) => () => {
+        this.#notice = name;
+        this.#update();
+      };
+      if (this.#notice === "") {
+        this.#later(LOADING_AFTER, notice("loading"));
+      }
+      this.#later(SLOW_AFTER, notice("slow"));
+    }
+
+    #seekable(audio) {
+      if (audio.readyState === 0) {
+        return true;
+      }
+      const ranges = audio.seekable;
+      return ranges.length > 0 && ranges.end(ranges.length - 1) > ranges.start(0);
+    }
+
+    #position() {
+      const position = this.#early === null ? this.#audio.currentTime : this.#early;
+      return Number.isFinite(position) ? Math.max(position, 0) : 0;
+    }
+
+    // The length in seconds or null. Until the browser knows it, the stated one
+    // of the page is used, unless the playback has shown that it is too short.
+    #total() {
+      const known = this.#audio.duration;
+      if (Number.isFinite(known) && known > 0) {
+        return known;
+      }
+      const page = this.closest("[data-podcast-episode-page]");
+      const time = page && page.querySelector("[data-podcast-duration]");
+      const match = time && /^PT(\d+(?:\.\d+)?)S$/.exec(time.getAttribute("datetime"));
+      const stated = match ? Number(match[1]) : 0;
+      return stated > 0 && stated >= this.#position() ? stated : null;
+    }
+
+    #update() {
+      const audio = this.#audio;
+      const texts = this.#texts;
+      const { play, rate, mute, volume, seek, elapsed, total, status } = this.#parts;
+      const active = !audio.paused && !audio.ended && !audio.error;
+      const waiting = active && audio.readyState < 3;
+      const state = audio.error ? "error" : waiting ? "loading" : active ? "playing" : audio.ended ? "ended" : "paused";
+
+      if (waiting !== this.#waiting) {
+        this.#waiting = waiting;
+        this.#timers.forEach(clearTimeout);
+        this.#timers = [];
+        if (waiting) {
+          this.#watch();
+        } else if (this.#notice === "loading" || state !== "paused") {
+          this.#notice = "";
+        }
+      }
+      if (active) {
+        this.#blocked = false;
+        if (!this.#started) {
+          this.#started = true;
+          this.#place();
+        }
+      }
+
+      setAttribute(this.#panel, "data-podcast-state", state);
+      setText(play.querySelector("span"), { error: texts.retry, ended: texts.replay, paused: texts.play }[state] || texts.pause);
+
+      const length = this.#total();
+      const position = this.#preview === null ? this.#position() : this.#preview;
+      const hours = Math.max(length || 0, position) >= 3600;
+      const seekable = this.#seekable(audio);
+      setText(elapsed, clock(position, hours));
+      setText(total, length === null ? "–:––" : clock(length, hours));
+      seek.step = length !== null && length < 120 ? "0.1" : "1";
+      seek.max = String(length === null ? 0 : length);
+      if (this.#preview === null) {
+        seek.value = String(position);
+      }
+      // Not "disabled", which would drop the keyboard focus.
+      setAttribute(seek, "aria-disabled", String(!seekable || length === null));
+      this.#panel.querySelectorAll("[data-podcast-skip]").forEach((button) => {
+        setAttribute(button, "aria-disabled", String(!seekable));
+      });
+      // A screen reader would read every change of a focused control aloud.
+      if (document.activeElement !== seek || state !== "playing") {
+        this.#describe();
+      }
+
+      if (rate) {
+        this.#showRate(rate, audio.playbackRate);
+      }
+      const silent = audio.muted || audio.volume === 0;
+      if (mute) {
+        setAttribute(mute, "aria-label", silent ? texts.unmute : texts.mute);
+        setAttribute(mute, "data-podcast-muted", String(silent));
+      }
+      if (volume) {
+        const percent = silent ? 0 : Math.round(audio.volume * 100);
+        volume.value = String(percent);
+        setAttribute(volume, "aria-valuetext", percent + "%");
+      }
+
+      let message = "";
+      if (audio.error) {
+        message = audio.error.code === 2 ? texts.network : texts.failed;
+      } else if (this.#blocked) {
+        message = texts.blocked;
+      } else if (this.#notice) {
+        message = texts[this.#notice];
+      } else if (!seekable) {
+        message = texts.unseekable;
+      }
+      setText(status, message);
+    }
+
+    #showRate(select, rate) {
+      if (Number(select.value) === rate) {
+        return;
+      }
+      let option = [...select.options].find((o) => Number(o.value) === rate);
+      if (!option) { // chosen by something else
+        option = select.querySelector("[data-podcast-other]") || select.appendChild(document.createElement("option"));
+        option.setAttribute("data-podcast-other", "");
+        option.value = String(rate);
+        option.textContent = fill(this.#texts.rate, { n: rate.toLocaleString(this.#locale()) });
+      }
+      option.selected = true;
+    }
+
+    #describe() {
+      const length = this.#total();
+      const position = this.#spoken(this.#preview === null ? this.#position() : this.#preview);
+      setAttribute(this.#parts.seek, "aria-valuetext", length === null ? position :
+        fill(this.#texts.position, { position: position, duration: this.#spoken(length) }));
+    }
+
+    #locale() {
+      try {
+        return Intl.getCanonicalLocales(this.#texts.locale)[0];
+      } catch (error) {
+        return undefined;
+      }
+    }
+
+    // A time in words. The page has the text for some counts; the one of the same
+    // plural form fits.
+    #spoken(seconds) {
+      const s = Math.floor(seconds);
+      if (!this.#plurals) {
+        this.#plurals = new Intl.PluralRules(this.#locale());
+      }
+      const words = (n, samples) => {
+        const counts = Object.keys(samples);
+        const form = this.#plurals.select(n);
+        const count = counts.find((c) => this.#plurals.select(Number(c)) === form);
+        return fill(samples[count || counts[counts.length - 1]], { n: n });
+      };
+      const parts = [];
+      [[Math.floor(s / 3600), "hours"], [Math.floor(s / 60) % 60, "minutes"], [s % 60, "seconds"]].forEach(([n, unit]) => {
+        if (n > 0 || (unit === "seconds" && parts.length === 0)) {
+          parts.push(words(n, this.#texts[unit]));
+        }
+      });
+      return parts.join(" ");
+    }
+
+    #place() {
+      this.#setCompact(this.#away && this.#started && this.#setting() === "compact");
+    }
+
+    // The same controls move to the edge of the window, so the focus and every
+    // choice stay. The full player keeps its space on the page.
+    #setCompact(compact) {
+      if (compact === this.hasAttribute("data-podcast-compact")) {
+        return;
+      }
+      const root = document.documentElement;
+      if (!compact) {
+        const focused = document.activeElement;
+        this.removeAttribute("data-podcast-compact");
+        this.style.removeProperty("--podcast-player-height");
+        root.style.removeProperty("--podcast-player-space");
+        if (this.#resizing) {
+          this.#resizing.disconnect();
+        }
+        this.#resizing = null;
+        // Its button is only in the compact view.
+        if (focused && focused === this.#parts.full) {
+          this.#parts.play.focus({ preventScroll: true });
+        }
+        return;
+      }
+      this.style.setProperty("--podcast-player-height", this.offsetHeight + "px");
+      this.setAttribute("data-podcast-compact", "");
+      const box = this.#panel.getBoundingClientRect();
+      // A theme can switch the view off with another position. Inside a
+      // transformed or contained element the panel cannot leave its place.
+      if (getComputedStyle(this.#panel).position !== "fixed" || box.top < 0 || box.top >= window.innerHeight) {
+        this.#setCompact(false);
+        return;
+      }
+      const space = () => root.style.setProperty("--podcast-player-space", this.#panel.offsetHeight + "px");
+      space();
+      if (window.ResizeObserver) {
+        this.#resizing = new ResizeObserver(space);
+        this.#resizing.observe(this.#panel);
+      }
+    }
+  }
+
+  customElements.define("podcast-player", PodcastPlayer);
+})();

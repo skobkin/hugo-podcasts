@@ -1,0 +1,11 @@
+{{- /*
+  The style sheet and script of the player, which podcasts/head.html calls on
+  episode pages. A site keeps the browser's own control by replacing this file
+  with an empty one. Context: page.
+*/ -}}
+{{- with resources.Get "podcasts/player.css" -}}
+  {{- with . | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">{{ end -}}
+{{- end -}}
+{{- with resources.Get "podcasts/player.js" -}}
+  {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end -}}
+{{- end -}}

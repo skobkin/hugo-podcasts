@@ -1,0 +1,250 @@
+/*
+ * Style of the player of an episode page. Replace it with a file of the same
+ * path in the site, or set these properties on .podcast or above:
+ * --podcast-player: "compact" (as here), "full" for no compact view while
+ *   scrolling, or "none" for the browser's own controls;
+ * --podcast-player-background and --podcast-player-color of the compact view;
+ * --podcast-player-offset, its distance from the bottom, for a bar of the theme;
+ * --podcast-player-layer, its z-index.
+ * An own file without --podcast-player leaves the browser's controls in place.
+ */
+
+:where(:root) {
+  --podcast-player: compact;
+}
+
+podcast-player {
+  display: block;
+  margin-block-end: 0.75rem;
+}
+
+/* The panel has the controls. Some browsers show an empty box otherwise. */
+.podcast podcast-player audio:not([controls]) {
+  display: none;
+}
+
+.podcast-player {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: var(--podcast-radius, 0.375rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.podcast .podcast-player :focus-visible {
+  outline-offset: 1px;
+}
+
+.podcast-player [hidden] {
+  display: none;
+}
+
+.podcast-player-main,
+.podcast-player-settings,
+.podcast-player-volume,
+.podcast-player-speed,
+.podcast-player-timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.podcast-player-main,
+.podcast-player-settings {
+  flex-wrap: wrap;
+}
+
+.podcast-player button,
+.podcast-player select {
+  box-sizing: border-box;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
+  border-radius: var(--podcast-radius, 0.375rem);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: normal;
+  cursor: pointer;
+}
+
+.podcast-player button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.podcast-player button:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.podcast-player select {
+  padding-inline: 0.375rem;
+}
+
+/* The list of a dark theme may be light. */
+.podcast-player option {
+  background-color: Canvas;
+  color: CanvasText;
+}
+
+.podcast-player .podcast-player-play {
+  border: 2px solid var(--podcast-accent, currentColor);
+  padding-inline: 0.75rem;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 600;
+}
+
+.podcast-player [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.podcast-player svg {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+.podcast-player-icon-pause,
+[data-podcast-state="playing"] .podcast-player-icon-play,
+[data-podcast-state="loading"] .podcast-player-icon-play,
+.podcast-player-icon-muted,
+[data-podcast-muted="true"] .podcast-player-icon-sound {
+  display: none;
+}
+
+[data-podcast-state="playing"] .podcast-player-icon-pause,
+[data-podcast-state="loading"] .podcast-player-icon-pause,
+[data-podcast-muted="true"] .podcast-player-icon-muted {
+  display: inline;
+}
+
+.podcast-player input[type="range"] {
+  min-inline-size: 0;
+  block-size: 2.75rem;
+  margin: 0;
+  accent-color: var(--podcast-accent, auto);
+  cursor: pointer;
+}
+
+.podcast-player-volume input {
+  inline-size: 6rem;
+}
+
+.podcast-player-timeline {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.podcast-player [data-podcast-skip] {
+  white-space: nowrap;
+}
+
+.podcast-player-timeline input {
+  flex: 1;
+}
+
+.podcast-player [role="status"] {
+  flex-basis: 100%;
+}
+
+.podcast-player [role="status"]:empty,
+.podcast-player .podcast-player-full {
+  display: none;
+}
+
+/* The compact view: the same controls at the bottom of the window. A theme that
+   sets another position here has none. Colours of the system, which fit each
+   other whatever is below. */
+
+podcast-player[data-podcast-compact] {
+  min-block-size: var(--podcast-player-height);
+}
+
+[data-podcast-compact] > .podcast-player {
+  position: fixed;
+  z-index: var(--podcast-player-layer, 10);
+  inset-inline: 0;
+  inset-block-end: var(--podcast-player-offset, 0px);
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.25rem max(0.5rem, env(safe-area-inset-right)) calc(0.25rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: var(--podcast-player-background, Canvas);
+  color: var(--podcast-player-color, CanvasText);
+}
+
+/* The accent of a theme may be too close to these colours. */
+.podcast [data-podcast-compact] .podcast-player :focus-visible,
+[data-podcast-compact] .podcast-player .podcast-player-play {
+  outline-color: currentColor;
+  border-color: currentColor;
+}
+
+/* Room for the end of the page and for what receives the focus. */
+:root:has(podcast-player[data-podcast-compact]) {
+  padding-block-end: calc(var(--podcast-player-space, 0px) + var(--podcast-player-offset, 0px));
+  scroll-padding-block-end: calc(var(--podcast-player-space, 0px) + var(--podcast-player-offset, 0px) + 0.5rem);
+}
+
+/* A control that has the focus stays until it moves on. */
+[data-podcast-compact] .podcast-player-volume:not(:focus-within) {
+  display: none;
+}
+
+[data-podcast-compact] .podcast-player .podcast-player-full {
+  display: inline-flex;
+}
+
+[data-podcast-compact] .podcast-player-main,
+[data-podcast-compact] .podcast-player-settings {
+  gap: 0.25rem;
+}
+
+[data-podcast-compact] .podcast-player .podcast-player-play {
+  padding-inline: 0.5rem;
+}
+
+[data-podcast-compact] .podcast-player-timeline {
+  flex: 1 1 14rem;
+}
+
+[data-podcast-compact] .podcast-player-play span,
+[data-podcast-compact] .podcast-player-speed span,
+[data-podcast-compact] .podcast-player-full span {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A low window, or one that is zoomed in: one row. */
+@media (max-height: 24rem) {
+  [data-podcast-compact] .podcast-player-timeline:not(:focus-within) input,
+  [data-podcast-compact] .podcast-player-timeline:not(:focus-within) [data-podcast-player="total"] {
+    display: none;
+  }
+
+  [data-podcast-compact] .podcast-player-timeline:not(:focus-within) {
+    flex: none;
+  }
+}
+
+@media print {
+  .podcast-player {
+    display: none;
+  }
+}
