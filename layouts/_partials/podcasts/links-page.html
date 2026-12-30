@@ -3,7 +3,7 @@
   {{ partial "podcasts/companion-header.html" (dict "page" .page "show" .show "current" "links") }}
   <section>
     <h2>{{ T "podcasts_feed" }}</h2>
-    <div class="podcast-actions">{{ partial "podcasts/feed-link.html" .show }}</div>
+    <div class="podcast-actions"><p>{{ partial "podcasts/feed-link.html" .show }}</p></div>
     {{ partial "podcasts/feed.html" .show }}
   </section>
   {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" .show.platforms) }}

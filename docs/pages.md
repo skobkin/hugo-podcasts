@@ -62,7 +62,8 @@ the show and links to each other. A show or episode page shows these links only 
 the language has such a page.
 
 **Episode.** A link to the show and to its archive; title; a line with date,
-duration, season, number, "Trailer" or "Bonus", and "Explicit"; the audio control
+duration, season, number, "Trailer" or "Bonus", and "Explicit"; the spoken
+languages; the audio control
 with a link to the file; artwork; text; chapters file and transcripts; credits,
 license, platforms, discussion and technical details. A banner comes before the
 title.
@@ -122,6 +123,12 @@ url: /listen/
 Each language needs its own page. There is no fallback to a page in another
 language: the module links one only in its own language, and in the other
 languages the show page already has the same content.
+
+**A show that is not translated.** If a top-level show directory has no
+`_index.md` in some language but has other pages below it, such as an archive,
+Hugo makes an ordinary section of it there, and a navigation that looks the show
+up with `GetPage` finds that section. Translate the `_index.md` or leave these
+pages out in that language.
 
 **A section as archive.** Hugo gives a section an RSS file of its own,
 `index.xml`, unless `outputs` says otherwise; `outputs: [html]` prevents that for
@@ -187,12 +194,21 @@ for live reload; the example sites leave the policy out there.
 The module has strings in English and Russian. A string in your site's `i18n`
 replaces that of the module; keep its `{{ ... }}` placeholders. For another
 language, copy the module's `i18n/en.toml` to `i18n/<language>.toml` and
-translate it. Hugo falls back to the strings of the default content language only;
-see [translations](authoring.md#translations).
+translate it. See [translations](authoring.md#translations).
 
-If you have your own copy, compare it with `i18n/en.toml` after an update. The
-build fails and names the missing strings of these pages, and of the credits index
-if you have one. It does not report other missing strings.
+If you have your own copy, compare it with `i18n/en.toml` after an update. For the
+default content language, the build fails and names the missing strings of these
+pages, and of the credits index if you have one. It does not report other missing
+strings.
+
+Another language takes a missing string from the default content language without
+a word. This is Hugo's rule, and useful for a regional variant that changes only a
+few strings. To list such strings, run `podcasts prepare` and then
+`hugo --printI18nWarnings`, which prints a line for each:
+
+```text
+WARN  i18n|MISSING_TRANSLATION|ru|podcasts_listen
+```
 
 These strings are no longer used. A copy that still has them does no harm:
 `podcasts_back_to_show`, `podcasts_episode_type`, `podcasts_episode_number`,
@@ -278,7 +294,7 @@ visible texts can change with any update.
 | `[data-podcast-latest]` | Link to the latest episode; the value is its ID. |
 | `a[data-podcast-feed]` | Link to the feed. |
 | `[data-podcast-duration]` | `<time>`; `datetime` has the exact seconds as `PT<seconds>S`. |
-| `[data-podcast-season]`, `[data-podcast-number]` | Season and episode number. |
+| `[data-podcast-season]`, `[data-podcast-number]` | Season and episode number. The latter holds `episodeDisplay` if the episode has one. |
 | `[data-podcast-handle]` | The Fediverse handle. |
 | `details[data-podcast-technical]` | Technical details. Inside: `data-podcast-guid`, `-permalink`, `-explicit`, `-effective-explicit`, `-discussion-root`, `-mime`, `-size`, `-digest`. |
 
@@ -298,7 +314,12 @@ For scripts, styles and tests made for earlier pages of the module:
 - The episode type is shown only for trailers and bonus episodes.
 - The link to the feed has words as its text. The address is printed beside it.
 - The style needs [`podcasts/head.html`](#minimal-integration).
+- `[data-podcast-number]` holds `episodeDisplay` instead of the number if the
+  episode has one.
 - Own translations need the [new strings](#interface-strings).
+- A copy of an older template of the module, such as `show-page.html` or
+  `episode-page.html`, must be made again from the current one: the partials it
+  calls have changed, and the old copy would lose the links to the media.
 
 ## Limitations
 

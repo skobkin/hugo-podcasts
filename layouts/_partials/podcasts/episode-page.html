@@ -16,6 +16,9 @@
       </p>
       <h1{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h1>
       {{ partial "podcasts/facts.html" . }}
+      {{- with $episode.spokenLanguages }}
+        <p class="podcast-spoken">{{ T "podcasts_spoken_languages" }}: {{ range $i, $code := . }}{{ if $i }}, {{ end }}{{ partial "podcasts/label.html" (dict "kind" "language" "value" $code) }}{{ end }}</p>
+      {{- end }}
     </div>
   </header>
   <section data-podcast-audio>

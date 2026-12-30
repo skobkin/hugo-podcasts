@@ -104,7 +104,7 @@ func TestFeedsOfSeveralShows(t *testing.T) {
 	}
 	// The archive is a section of its own, so Hugo's feed of the show has the
 	// pages beside it and no longer the episodes. The feed of the show has them.
-	equal(t, "items of Hugo's section feed", titles, []string{"Follow from the Fediverse", "Where to listen"})
+	equal(t, "items of Hugo's section feed", titles, []string{"Follow from the Fediverse", "Listen and follow"})
 }
 
 func TestFeedSurvivesMigration(t *testing.T) {

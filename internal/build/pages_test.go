@@ -16,19 +16,20 @@ import (
 // them.
 
 var (
-	listedEpisode = regexp.MustCompile(`<li data-podcast-episode="([^"]+)">\s*<a class="podcast-episode-title" href="([^"]*)"`)
-	audioElement  = regexp.MustCompile(`<audio [^>]*>`)
-	yearHeading   = regexp.MustCompile(`<h2>(\d{4})</h2>|<li data-podcast-episode="([^"]+)">`)
-	linkGroup     = regexp.MustCompile(`(?s)<section data-podcast-links="([^"]*)">(.*?)</section>`)
-	groupEntry    = regexp.MustCompile(`<li(?: data-podcast-platform="([^"]*)")?><a href="([^"]*)">([^<]*)</a></li>`)
-	feedLink      = regexp.MustCompile(`<a [^>]*href="([^"]*)" type="application/rss\+xml" data-podcast-feed>`)
-	navigation    = regexp.MustCompile(`(?s)<nav class="podcast-nav"[^>]*>(.*?)</nav>`)
-	anchor        = regexp.MustCompile(`<a href="([^"]*)"([^>]*)>([^<]*)</a>`)
-	latestLink    = regexp.MustCompile(`href="([^"]*)" data-podcast-latest="([^"]*)"`)
-	moduleStyle   = regexp.MustCompile(`<link rel="stylesheet" href="([^"]*/podcasts/podcasts\.[0-9a-f]+\.css)" integrity="([^"]*)">`)
-	moduleScript  = regexp.MustCompile(`<script src="([^"]*/podcasts/podcasts\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
-	technical     = regexp.MustCompile(`(?s)<details class="podcast-technical" data-podcast-technical>.*?</details>`)
-	emptyHeading  = regexp.MustCompile(`</h[1-6]>\s*(?:<ul[^>]*>\s*</ul>\s*)?</section>`)
+	listedEpisode    = regexp.MustCompile(`<li data-podcast-episode="([^"]+)">\s*<a class="podcast-episode-title" href="([^"]*)"`)
+	audioElement     = regexp.MustCompile(`<audio [^>]*>`)
+	yearHeading      = regexp.MustCompile(`<h2>(\d{4})</h2>|<li data-podcast-episode="([^"]+)">`)
+	linkGroup        = regexp.MustCompile(`(?s)<section data-podcast-links="([^"]*)">(.*?)</section>`)
+	groupEntry       = regexp.MustCompile(`<li(?: data-podcast-platform="([^"]*)")?><a href="([^"]*)">([^<]*)</a></li>`)
+	feedLink         = regexp.MustCompile(`<a [^>]*href="([^"]*)" type="application/rss\+xml" data-podcast-feed>`)
+	navigation       = regexp.MustCompile(`(?s)<nav class="podcast-nav"[^>]*>(.*?)</nav>`)
+	anchor           = regexp.MustCompile(`<a href="([^"]*)"([^>]*)>([^<]*)</a>`)
+	latestLink       = regexp.MustCompile(`href="([^"]*)" data-podcast-latest="([^"]*)"`)
+	moduleStyle      = regexp.MustCompile(`<link rel="stylesheet" href="([^"]*/podcasts/podcasts\.[0-9a-f]+\.css)" integrity="([^"]*)">`)
+	moduleScript     = regexp.MustCompile(`<script src="([^"]*/podcasts/podcasts\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
+	technical        = regexp.MustCompile(`(?s)<details class="podcast-technical" data-podcast-technical>.*?</details>`)
+	hiddenCopyButton = regexp.MustCompile(`<button [^>]*data-podcast-copy [^>]* hidden>`)
+	emptyHeading     = regexp.MustCompile(`</h[1-6]>\s*(?:<ul[^>]*>\s*</ul>\s*)?</section>`)
 )
 
 // listed returns the episodes of a list page in the order of the page.
@@ -215,7 +216,7 @@ func TestPagesOfTwoShows(t *testing.T) {
 		equal(t, "follow", navigationOf(page(t, public, "@example-show/follow")), full("Follow"))
 		// There is no Russian links page, so nothing leads to the English one.
 		equal(t, "Russian show", navigationOf(page(t, public, "ru/@example-show")),
-			[]string{"О подкасте " + ru + " (current)", "Выпуски " + ru + "episodes/", "Подписка " + ru + "follow/"})
+			[]string{"О подкасте " + ru + " (current)", "Выпуски " + ru + "episodes/", "Федиверс " + ru + "follow/"})
 		equal(t, "no optional pages of this kind", navigationOf(page(t, public, "field-notes")),
 			[]string{"Show " + radioBase + "field-notes/ (current)", "Episodes " + radioBase + "field-notes/all/"})
 		for name, body := range htmlPages(t, public) {
@@ -232,6 +233,11 @@ func TestPagesOfTwoShows(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("the Russian episode lacks %s", want)
 			}
+		}
+		// An episode without a translation is marked in the list.
+		want := `href="` + show + `episodes/part-one-and-two/" lang="en-GB" hreflang="en-GB">Parts one and two</a>`
+		if !strings.Contains(page(t, public, "ru/@example-show"), want) {
+			t.Errorf("the Russian show lacks %s", want)
 		}
 		// The recording is the same, and so is the feed.
 		checkPlayer(t, "ru/"+episode, body, assets["episode/example-show/pilot/audio"].EffectiveURL)
@@ -301,6 +307,10 @@ func TestPagesOfTwoShows(t *testing.T) {
 			style, script := moduleStyle.FindStringSubmatch(body), moduleScript.FindStringSubmatch(body)
 			if own := strings.Contains(body, `<article class="podcast"`); (style != nil) != own {
 				t.Errorf("%s: module page %t, has the style %t", name, own, style != nil)
+			}
+			// Hidden until the script has found that it can copy.
+			if hiddenCopyButton.MatchString(body) != withScript[name] {
+				t.Errorf("%s: the copy button is missing, unwanted or shown without the script", name)
 			}
 			if (script != nil) != withScript[name] || strings.Contains(body, "data-podcast-copy ") != withScript[name] {
 				t.Errorf("%s: wrong choice about the script", name)
@@ -819,5 +829,67 @@ func TestAddressSettings(t *testing.T) {
 				t.Errorf("%s was not rendered", target)
 			}
 		})
+	}
+}
+
+// TestSpokenLanguagesAndSizes has an episode in other languages than its show,
+// with audio of more than a megabyte.
+func TestSpokenLanguagesAndSizes(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	const name = "@example-show/episodes/talk"
+	s.episodePage("content/en/"+name+".md", "talk", "2024-06-01T00:00:00Z", "  spokenLanguages: [ru, en]\n", "")
+	s.page("content/ru/"+name+".md", "title: Разговор\ntype: podcast-episode\ndate: 2024-06-01T00:00:00Z\npodcast:\n  id: talk")
+	s.write("media/t/talk.mp3", strings.Repeat("x", 1_500_000))
+	public := s.build()
+
+	for name_, want := range map[string]struct{ spoken, audio string }{
+		name:                                     {"Spoken languages: Russian, English", "Audio file (MP3, 1.5 MB)"},
+		"ru/" + name:                             {"Языки записи: русский, английский", "Аудиофайл (MP3, 1,5 МБ)"},
+		"@example-show/episodes/getting-started": {"Spoken languages: English (United Kingdom)", "Audio file (MP3, 4.1 kB)"},
+		"ru/@example-show/episodes/getting-started": {"Языки записи: английский (Великобритания)", "Аудиофайл (MP3, 4,1 кБ)"},
+	} {
+		body := page(t, public, name_)
+		header, _, _ := strings.Cut(body, "<section data-podcast-audio>")
+		if !strings.Contains(header, `<p class="podcast-spoken">`+want.spoken+"</p>") {
+			t.Errorf("%s does not say %q before the player", name_, want.spoken)
+		}
+		if !strings.Contains(body, ">"+want.audio+"</a>") {
+			t.Errorf("%s has no link %q", name_, want.audio)
+		}
+	}
+	for _, list := range []string{"@example-show", "@example-show/episodes"} {
+		if strings.Contains(page(t, public, list), "podcast-spoken") {
+			t.Errorf("%s repeats the languages for each episode", list)
+		}
+	}
+}
+
+// TestDurationsAndSizes calls the two partials with the values at their limits.
+func TestDurationsAndSizes(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.write("layouts/home.html", `{{ define "main" -}}
+{{- range slice 59 60 89 90 3599 3600 3725 }}<p data-duration="{{ . }}">{{ partial "podcasts/duration.html" . }}</p>{{ end -}}
+{{- range slice 999 1000 999949 999950 12345678 999950000 }}<p data-size="{{ . }}">{{ partial "podcasts/size.html" . }}</p>{{ end -}}
+{{- end }}`)
+	public := s.build()
+	values := regexp.MustCompile(`(?s)<p data-(duration|size)="(\d+)">(.*?)</p>`)
+	tags := regexp.MustCompile(`<[^>]*>`)
+	for home, want := range map[string][]string{
+		"": {
+			"59 s", "1 min", "1 min", "2 min", "1 h", "1 h", "1 h 2 min",
+			"999 B", "1.0 kB", "999.9 kB", "1.0 MB", "12.3 MB", "1.0 GB",
+		},
+		"ru": {
+			"59 с", "1 мин", "1 мин", "2 мин", "1 ч", "1 ч", "1 ч 2 мин",
+			"999 Б", "1,0 кБ", "999,9 кБ", "1,0 МБ", "12,3 МБ", "1,0 ГБ",
+		},
+	} {
+		var got []string
+		for _, m := range values.FindAllStringSubmatch(page(t, public, home), -1) {
+			got = append(got, strings.TrimSpace(html.UnescapeString(tags.ReplaceAllString(m[3], ""))))
+		}
+		equal(t, "values in "+home, got, want)
 	}
 }

@@ -19,9 +19,9 @@
   <div class="podcast-actions">
     {{- range first 1 $show.episodes }}
       {{- $latest := partial "podcasts/translation.html" (dict "page" $page "pages" .pages "primary" .primaryLanguage) }}
-      <a class="podcast-button podcast-button-primary" href="{{ $latest.url }}" data-podcast-latest="{{ .id }}"{{ with $latest.lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_latest" }}: <span{{ with $latest.lang }} lang="{{ . }}"{{ end }}>{{ $latest.title }}</span></a>
+      <p><a class="podcast-button podcast-button-primary" href="{{ $latest.url }}" data-podcast-latest="{{ .id }}"{{ with $latest.lang }} hreflang="{{ . }}"{{ end }}>{{ T "podcasts_latest" }}: <span{{ with $latest.lang }} lang="{{ . }}"{{ end }}>{{ $latest.title }}</span></a></p>
     {{- end }}
-    {{ partial "podcasts/feed-link.html" $show }}
+    <p>{{ partial "podcasts/feed-link.html" $show }}</p>
   </div>
   {{ partial "podcasts/feed.html" $show }}
   {{- /* Before the episodes, of which a show without an archive lists all. */}}
