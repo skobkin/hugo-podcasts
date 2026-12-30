@@ -26,11 +26,11 @@ type Catalog struct {
 	Pages     map[string]PageRef `json:"pages"`     // keyed by "<language>:<page path>"
 
 	Contributors []Contributor `json:"contributors,omitempty"` // ordered by person ID
-	CreditsIndex *CreditsIndex `json:"creditsIndex,omitempty"` // absent if the site has none
+	CreditsIndex *PageSet      `json:"creditsIndex,omitempty"` // absent if the site has none
 }
 
-// PageRef connects a Hugo page to its show and episode. The pages of the credits
-// index have neither.
+// PageRef connects a Hugo page to its show and episode. The other pages of a
+// show have no episode, and the pages of the credits index have neither.
 type PageRef struct {
 	Show    string `json:"show,omitempty"`
 	Episode string `json:"episode,omitempty"`
@@ -66,6 +66,10 @@ type Show struct {
 	License         *License        `json:"license,omitempty"`
 	Platforms       []Link          `json:"platforms,omitempty"`
 	Social          []Link          `json:"social,omitempty"`
+	Fediverse       *Fediverse      `json:"fediverse,omitempty"` // for pages only
+	Archive         *PageSet        `json:"archive,omitempty"`   // all episodes
+	Links           *PageSet        `json:"links,omitempty"`     // where to listen and follow
+	Follow          *PageSet        `json:"follow,omitempty"`    // how to follow in the Fediverse
 	Feed            Feed            `json:"feed"`
 	InlineChapters  string          `json:"inlineChapters"`
 	Medium          string          `json:"medium,omitempty"` // absent if not stated
@@ -194,8 +198,16 @@ type EpisodeAppearance struct {
 	Credits []Credit `json:"credits"`
 }
 
-// CreditsIndex says where the site lists all contributors.
-type CreditsIndex struct {
+// Fediverse is the account of a show on a server such as Mastodon. Neither value
+// is derived from the other.
+type Fediverse struct {
+	Handle  string `json:"handle"` // "@user@host"
+	Profile string `json:"profile"`
+}
+
+// PageSet is a page that the site may have in several languages, such as the one
+// which lists all contributors.
+type PageSet struct {
 	PrimaryLanguage string          `json:"primaryLanguage"` // for languages without a page
 	Pages           map[string]Page `json:"pages"`
 }

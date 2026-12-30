@@ -82,6 +82,9 @@ func verifyOutput(o *Options, dir, public string, digests map[string]string) err
 		for _, e := range show.Episodes {
 			v.checkPages(catalog.BaseURL, fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
 		}
+		for _, c := range companions(show) {
+			v.checkPages(catalog.BaseURL, c.owner, c.pages)
+		}
 		if err := v.checkFeed(checker, show, prepared.feeds[show.ID]); err != nil {
 			return err
 		}
@@ -158,6 +161,29 @@ func (v *verifier) checkPages(base, owner string, pages map[string]content.Page)
 	}
 }
 
+// companion is one of the other pages of a show, in all its languages.
+type companion struct {
+	owner string // in diagnostics
+	pages map[string]content.Page
+}
+
+func companions(show content.Show) []companion {
+	var out []companion
+	for _, c := range []struct {
+		name string
+		set  *content.PageSet
+	}{
+		{"the archive", show.Archive},
+		{"the links", show.Links},
+		{"the follow instructions", show.Follow},
+	} {
+		if c.set != nil {
+			out = append(out, companion{fmt.Sprintf("%s of show %q", c.name, show.ID), c.set.Pages})
+		}
+	}
+	return out
+}
+
 // checkNames compares the paths of all output files with those of podcast pages,
 // feeds and local assets. It finds names that only some file systems and servers
 // keep apart, and files in the way of a directory. Prepare has done the same for
@@ -176,6 +202,9 @@ func (v *verifier) checkNames(catalog *content.Catalog, inv *inventory.Inventory
 		owners[show.Feed.Path] = fmt.Sprintf("the feed of show %q", show.ID)
 		for _, e := range show.Episodes {
 			pages(fmt.Sprintf("episode %q of show %q", e.ID, show.ID), e.Pages)
+		}
+		for _, c := range companions(show) {
+			pages(c.owner, c.pages)
 		}
 	}
 	if catalog.CreditsIndex != nil {

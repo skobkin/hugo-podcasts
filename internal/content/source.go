@@ -17,6 +17,9 @@ const (
 	ShowPageType    = "podcast-show"
 	EpisodePageType = "podcast-episode"
 	CreditsPageType = "podcast-credits"
+	ArchivePageType = "podcast-archive"
+	LinksPageType   = "podcast-links"
+	FollowPageType  = "podcast-follow"
 )
 
 // Source is the document written by layouts/home.podcastcatalog.html.
@@ -83,8 +86,16 @@ func (p *SourcePage) isPodcast() bool {
 	return p.Type == ShowPageType || p.Type == EpisodePageType
 }
 
+// isCompanion reports whether the page is one of those that a show can have
+// besides its own page and those of its episodes.
+func (p *SourcePage) isCompanion() bool {
+	return p.Type == ArchivePageType || p.Type == LinksPageType || p.Type == FollowPageType
+}
+
 // isOwn reports whether a template of this module renders the page.
-func (p *SourcePage) isOwn() bool { return p.isPodcast() || p.Type == CreditsPageType }
+func (p *SourcePage) isOwn() bool {
+	return p.isPodcast() || p.isCompanion() || p.Type == CreditsPageType
+}
 
 // url returns the address of the HTML version, or "" if Hugo renders none.
 func (p *SourcePage) url() string {
@@ -134,6 +145,7 @@ type showFields struct {
 	License         *LicenseChoice `json:"license"`
 	Platforms       []Link         `json:"platforms"`
 	Social          []Link         `json:"social"`
+	Fediverse       *Fediverse     `json:"fediverse"`
 	FeedPath        string         `json:"feedPath"`
 	Hubs            []string       `json:"hubs"`
 	InlineChapters  string         `json:"inlineChapters"`
@@ -171,7 +183,7 @@ type episodeFields struct {
 }
 
 type seasonField struct {
-	Number int    `json:"number"`
+	Number *int   `json:"number"` // required; 0 is a season too
 	Name   string `json:"name"`
 }
 

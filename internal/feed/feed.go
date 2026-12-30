@@ -199,6 +199,15 @@ func owned(show *content.Show, e *content.Episode) string {
 	return fmt.Sprintf("episode %q of show %q", e.ID, show.ID)
 }
 
+// nonZero leaves 0 out of the iTunes numbers, for which Apple asks for a non-zero
+// integer. The podcast namespace takes 0, so its tags keep it.
+func nonZero(n *int) *int {
+	if n == nil || *n == 0 {
+		return nil
+	}
+	return n
+}
+
 func (b *builder) item(show *content.Show, e *content.Episode) item {
 	page := e.Pages[e.PrimaryLanguage]
 	audio := b.assets[e.Audio]
@@ -208,8 +217,8 @@ func (b *builder) item(show *content.Show, e *content.Episode) item {
 		PubDate:     e.PublishedAt.Format(pubDate),
 		Enclosure:   enclosure{URL: b.url(e.Audio), Length: audio.Size, Type: audio.MIMEType},
 		EpisodeType: e.EpisodeType,
-		Season:      e.Season,
-		Episode:     e.Episode,
+		Season:      nonZero(e.Season),
+		Episode:     nonZero(e.Episode),
 		Duration:    e.Duration,
 		Explicit:    e.EffectiveExplicit,
 	}

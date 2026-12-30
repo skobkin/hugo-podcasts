@@ -215,8 +215,9 @@ func TestSeasonNames(t *testing.T) {
 	}
 
 	for name, tc := range map[string]struct{ seasons, field string }{
-		"zero":      {`{"number": 0, "name": "None"}`, "podcast.seasons[0].number"},
+		"negative":  {`{"number": -1, "name": "None"}`, "podcast.seasons[0].number"},
 		"no number": {`{"name": "None"}`, "podcast.seasons[0].number"},
+		"two zeros": {`{"number": 0, "name": "A"}, {"number": 0, "name": "B"}`, "podcast.seasons[1].number"},
 		"duplicate": {`{"number": 1, "name": "A"}, {"number": 1, "name": "B"}`, "podcast.seasons[1].number"},
 		"no name":   {`{"number": 1}`, "podcast.seasons[0].name"},
 	} {
@@ -399,8 +400,8 @@ func TestTrailerErrors(t *testing.T) {
 		"no date":              {`"title": "T", "audio": "t.mp3"`, "podcast.trailers[0].date"},
 		"date without offset":  {`"title": "T", "audio": "t.mp3", "date": "2024-02-01T09:00:00"`, "podcast.trailers[0].date"},
 		"day only":             {`"title": "T", "audio": "t.mp3", "date": "2024-02-01"`, "podcast.trailers[0].date"},
-		"season 0":             {own + `, "season": 0`, "podcast.trailers[0].season"},
-		"season 0, reference":  {`"episode": "a", "season": 0`, "podcast.trailers[0].season"},
+		"negative season":      {own + `, "season": -1`, "podcast.trailers[0].season"},
+		"negative, reference":  {`"episode": "a", "season": -1`, "podcast.trailers[0].season"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			one(t, `"trailers": [{`+tc.trailer+`}]`, "").fails("en/s.md", tc.field)

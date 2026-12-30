@@ -67,12 +67,13 @@ func (r *resolver) checkSeasons(owner string, seasons []seasonField) {
 	for i, s := range seasons {
 		field := listField("podcast.seasons", i)
 		switch {
-		case s.Number < 1:
-			r.problems.Add(owner, field+".number", "is required and must be greater than zero")
-		case seen[s.Number]:
-			r.problems.Add(owner, field+".number", "season %d already has a name", s.Number)
+		case s.Number == nil || *s.Number < 0:
+			r.problems.Add(owner, field+".number", "is required and cannot be negative")
+		case seen[*s.Number]:
+			r.problems.Add(owner, field+".number", "season %d already has a name", *s.Number)
+		default:
+			seen[*s.Number] = true
 		}
-		seen[s.Number] = true
 		r.requiredText(owner, field+".name", s.Name)
 	}
 }
@@ -86,8 +87,8 @@ func (r *resolver) readTrailers() {
 		for n, f := range r.showFields[show.ID].Trailers {
 			owner, field := r.showOwners[show.ID], listField("podcast.trailers", n)
 			r.optionalText(owner, field+".title", f.Title)
-			if f.Season != nil && *f.Season < 1 {
-				r.problems.Add(owner, field+".season", "must be greater than zero; omit the field if it does not apply")
+			if f.Season != nil && *f.Season < 0 {
+				r.problems.Add(owner, field+".season", "cannot be negative; omit the field if it does not apply")
 			}
 			t := Trailer{Title: f.Title, Season: f.Season}
 			if f.Episode != "" {

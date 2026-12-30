@@ -61,6 +61,11 @@ and `podcasts/asset.html` (context: asset reference).
 in one pass, so the credits index does not search the catalog for every person.
 `creditsIndex` has the addresses of the index pages.
 
+A show has `archive`, `links` and `follow` for its other pages, each with
+`primaryLanguage` and `pages` like `creditsIndex`, and `fediverse` with `handle`
+and `profile`. Absent ones are omitted. `pages` has an entry with `show` and
+`digest` for each of these pages.
+
 ## Generated files
 
 In `build/podcasts/<production|preview>/`: `catalog.json`, `inventory.json`,
@@ -168,6 +173,8 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | Strict decoding | A misspelled field must not be ignored silently. |
 | Podcast fields under one `podcast` map | No collision with `type`, `url` or `layout`. |
 | Credits index selected by a page type | The site owns the path, title and text, and other pages called `credits` are not affected. |
+| Other pages of a show are selected by page types | As for the credits index. The content tree says which show they belong to, as for episodes. |
+| No iTunes number for season or episode 0 | Apple asks for a non-zero integer; the podcast namespace takes 0. |
 | IDs and GUIDs are authored | Renaming must not change identity. |
 | Digests of front matter, settings and data in the catalog | Rendering with outdated data fails (`serve` warns). |
 | License tags only where they hold for everything | A channel tag would also cover an episode that has opted out, and no tag can state exceptions. |

@@ -474,3 +474,28 @@ func TestNamespaceSameBytes(t *testing.T) {
 		t.Errorf("two runs differ:\n%s\n%s", first, second)
 	}
 }
+
+// The podcast namespace takes 0 for a season and an episode. Apple asks for a
+// non-zero integer, so the iTunes tags leave it out.
+func TestZeroNumbers(t *testing.T) {
+	t.Parallel()
+	in := minimal()
+	show := &in.Catalog.Shows[0]
+	show.Episodes[0].Season, show.Episodes[0].Episode = number(0), number(0)
+	show.Trailers = []content.Trailer{{Title: "Soon", Audio: "a", Season: number(0)}}
+	channel := channelOf(t, in)
+	item := channel.one(t, "item")
+	for _, name := range []string{"itunes:season", "itunes:episode"} {
+		if found := item.all(name); len(found) != 0 {
+			t.Errorf("%s = %q, want none", name, found[0].Text)
+		}
+	}
+	for _, name := range []string{"podcast:season", "podcast:episode"} {
+		if got := item.one(t, name).Text; got != "0" {
+			t.Errorf("%s = %q, want 0", name, got)
+		}
+	}
+	if got, ok := channel.one(t, "podcast:trailer").attr("season"); !ok || got != "0" {
+		t.Errorf("trailer season = %q, %t", got, ok)
+	}
+}

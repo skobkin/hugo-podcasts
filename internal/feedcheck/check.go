@@ -151,6 +151,15 @@ func number(n *int) *string {
 	return some(strconv.Itoa(*n))
 }
 
+// positive is number for the iTunes tags of seasons and episodes, which a feed
+// does not have for 0.
+func positive(n *int) *string {
+	if n != nil && *n == 0 {
+		return nil
+	}
+	return number(n)
+}
+
 func boolean(b *bool) *string {
 	if b == nil {
 		return nil

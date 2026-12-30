@@ -47,7 +47,7 @@ func contributors(shows []Show) []Contributor {
 // their paths and titles. Each language can have one, so that it is clear where
 // credits link to.
 func (r *resolver) readCreditsIndex() {
-	index := &CreditsIndex{Pages: map[string]Page{}}
+	index := &PageSet{Pages: map[string]Page{}}
 	names := map[string]string{} // by language
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
@@ -69,11 +69,6 @@ func (r *resolver) readCreditsIndex() {
 	if len(index.Pages) == 0 {
 		return
 	}
-	index.PrimaryLanguage = r.defaultLanguage()
-	if _, ok := index.Pages[index.PrimaryLanguage]; !ok {
-		index.PrimaryLanguage = slices.MinFunc(slices.Collect(maps.Keys(index.Pages)), func(a, b string) int {
-			return r.languageIndex(a) - r.languageIndex(b)
-		})
-	}
+	index.PrimaryLanguage = r.primaryLanguage(index.Pages)
 	r.result.Catalog.CreditsIndex = index
 }

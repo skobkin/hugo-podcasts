@@ -229,8 +229,8 @@ func (c *Checker) item(f *findings, show *content.Show, e *content.Episode, owne
 		{"link", &primary.URL},
 		{"pubDate", some(e.PublishedAt.Format(pubDate))},
 		{"itunes:episodeType", &e.EpisodeType},
-		{"itunes:season", number(e.Season)},
-		{"itunes:episode", number(e.Episode)},
+		{"itunes:season", positive(e.Season)},
+		{"itunes:episode", positive(e.Episode)},
 		{"itunes:duration", number(e.Duration)},
 		{"itunes:explicit", boolean(e.EffectiveExplicit)},
 	} {

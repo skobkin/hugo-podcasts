@@ -78,6 +78,7 @@ func Resolve(src *Source, preview bool) (*Result, error) {
 	r.readTrailers()
 	r.result.Catalog.Contributors = contributors(r.result.Catalog.Shows)
 	r.readCreditsIndex()
+	r.readCompanions()
 	r.claimPages()
 	if err := r.problems.Err(); err != nil {
 		return nil, err
@@ -101,6 +102,7 @@ type resolver struct {
 	showPages  map[string]map[string]string // page path to language to show ID
 	showFields map[string]*showFields
 	showOwners map[string]string // name of the primary page, for diagnostics
+	unreadable map[string]bool   // shows whose metadata could not be decoded
 }
 
 // readSite decodes settings and site data.
@@ -289,6 +291,7 @@ func (r *resolver) readShows() {
 	r.showPages = map[string]map[string]string{}
 	r.showFields = map[string]*showFields{}
 	r.showOwners = map[string]string{}
+	r.unreadable = map[string]bool{}
 	var pages []*SourcePage
 	for i := range r.src.Pages {
 		p := &r.src.Pages[i]
@@ -329,6 +332,7 @@ func (r *resolver) readShows() {
 		if err := decode(g.primary.Podcast, f); err != nil {
 			r.problems.Add(g.primary.name(), "podcast", "%v", err)
 			f = &showFields{} // half of the fields would cause false reports
+			r.unreadable[g.id] = true
 		}
 		r.showFields[g.id], r.showOwners[g.id] = f, g.primary.name()
 		r.addShow(g, f)
@@ -366,6 +370,7 @@ func (r *resolver) addShow(g *translations, f *showFields) {
 		License:         r.license(licenseText{f.License, g.primary.Language, owner}),
 		Platforms:       f.Platforms,
 		Social:          f.Social,
+		Fediverse:       r.fediverse(owner, f.Fediverse),
 		InlineChapters:  r.choice(owner, "podcast.inlineChapters", f.InlineChapters, "off", "manual", "auto"),
 		Medium:          f.Medium,
 		Locked:          r.locked(owner, f.Locked),
@@ -598,7 +603,9 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 		Funding:           r.funding(owner, f.Funding),
 	}
 	if e.Season != nil {
-		if i := slices.IndexFunc(inherited.Seasons, func(s seasonField) bool { return s.Number == *e.Season }); i >= 0 {
+		if i := slices.IndexFunc(inherited.Seasons, func(s seasonField) bool {
+			return s.Number != nil && *s.Number == *e.Season
+		}); i >= 0 {
 			e.SeasonName = inherited.Seasons[i].Name
 		}
 	}
@@ -641,10 +648,13 @@ func (r *resolver) episode(show *Show, g *translations) Episode {
 			r.problems.Add(owner, "podcast.guid", "isPermaLink is true, but the value is not an http or https address with a host name; set isPermaLink to false and keep the value")
 		}
 	}
-	for field, n := range map[string]*int{"season": e.Season, "episode": e.Episode, "duration": e.Duration} {
-		if n != nil && *n < 1 {
-			r.problems.Add(owner, "podcast."+field, "must be greater than zero; omit the field if it does not apply")
+	for field, n := range map[string]*int{"season": e.Season, "episode": e.Episode} {
+		if n != nil && *n < 0 {
+			r.problems.Add(owner, "podcast."+field, "cannot be negative; omit the field if it does not apply")
 		}
+	}
+	if e.Duration != nil && *e.Duration < 1 {
+		r.problems.Add(owner, "podcast.duration", "must be greater than zero; omit the field if it does not apply")
 	}
 	e.Transcripts = r.transcripts(owner, user, f.Transcripts, e.SpokenLanguages[0])
 	r.checkLinks(owner, "podcast.platforms", f.Platforms)

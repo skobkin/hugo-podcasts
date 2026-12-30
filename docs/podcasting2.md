@@ -221,6 +221,10 @@ The build does not add a group, so state one for everybody else.
 and `podcast:episode`. An episode without a number has neither. Numbers are whole:
 `1.5` is an error and is not rounded.
 
+0 is a number too, for example for a season of specials. It is written to the
+`podcast` tags, also as the `season` of a trailer. The iTunes tags are left out
+for 0, because Apple asks for a non-zero integer.
+
 Two texts are for the `podcast` tags only:
 
 - `episodeDisplay` of an episode, such as `Ch. 3`. Apps may show it instead of the

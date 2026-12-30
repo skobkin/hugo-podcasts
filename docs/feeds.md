@@ -194,8 +194,8 @@ fields, such as `banner`, `platforms` and `social`, are not in the feed.
 | `content:encoded` | The same text in full | with `description` |
 | `enclosure` | The `audio` file, see [enclosures](#enclosures) | never |
 | `itunes:episodeType` | `episodeType`, by default `full` | never |
-| `itunes:season` | `season` | if not set |
-| `itunes:episode` | `episode` | if not set |
+| `itunes:season` | `season` | if not set or 0 |
+| `itunes:episode` | `episode` | if not set or 0 |
 | `itunes:duration` | `duration`, in seconds | if not set |
 | `itunes:explicit` | `explicit` of the episode, otherwise of the show | if neither states it |
 | `itunes:image` | `artwork` of the episode | if the episode declares none, or uses the same [`ref`](assets.md#forms) as the show |

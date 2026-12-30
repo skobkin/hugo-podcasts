@@ -49,17 +49,26 @@ func (g *GUID) IsWebURL() bool {
 	if err != nil {
 		return false
 	}
-	if port := u.Port(); port != "" {
-		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-			return false
-		}
+	if port := u.Port(); port != "" && !isPort(port) {
+		return false
 	}
 	host := u.Hostname()
 	if strings.HasPrefix(u.Host, "[") {
 		ip, err := netip.ParseAddr(host)
 		return err == nil && ip.Is6()
 	}
-	for label := range strings.SplitSeq(strings.TrimSuffix(host, "."), ".") {
+	return isHostName(strings.TrimSuffix(host, "."))
+}
+
+func isPort(s string) bool {
+	_, err := strconv.ParseUint(s, 10, 16)
+	return err == nil
+}
+
+// isHostName reports whether every label of a name has a letter or a number and
+// only characters of host names.
+func isHostName(name string) bool {
+	for label := range strings.SplitSeq(name, ".") {
 		if !strings.ContainsFunc(label, letterOrNumber) || strings.ContainsFunc(label, notInHostName) {
 			return false
 		}

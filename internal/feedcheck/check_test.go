@@ -852,3 +852,36 @@ func TestMisplacedLongFeed(t *testing.T) {
 		}
 	}
 }
+
+// A feed states 0 in the tags of the podcast namespace only.
+func TestZeroNumbers(t *testing.T) {
+	t.Parallel()
+	const finale = inFinale + "item[1]."
+	zero := []setup{func(c *content.Catalog, _ *inventory.Inventory) {
+		for i := range c.Shows[0].Episodes {
+			if e := &c.Shows[0].Episodes[i]; e.ID == "finale" {
+				e.Season, e.Episode = ref(0), ref(0)
+			}
+		}
+	}}
+	feed := valid
+	for old, new := range map[string]string{
+		"<itunes:season>2</itunes:season>":   "",
+		"<itunes:episode>3</itunes:episode>": "",
+		`>2</podcast:season>`:                `>0</podcast:season>`,
+		`>3</podcast:episode>`:               `>0</podcast:episode>`,
+	} {
+		feed = replace(t, feed, old, new, 1)
+	}
+	run(t, feed, []change{
+		{name: "valid", setups: zero},
+		{name: "iTunes season", old: "<itunes:duration>1800", new: "<itunes:season>0</itunes:season><itunes:duration>1800",
+			setups: zero, want: one(finale + "itunes:season: is not expected")},
+		{name: "iTunes episode", old: "<itunes:duration>1800", new: "<itunes:episode>0</itunes:episode><itunes:duration>1800",
+			setups: zero, want: one(finale + "itunes:episode: is not expected")},
+		{name: "no podcast season", old: `<podcast:season name="Second year">0</podcast:season>`, new: "", setups: zero,
+			want: one(inFinale + "item[1].podcast:season: is missing")},
+		{name: "no podcast episode", old: `<podcast:episode display="Ch. 3">0</podcast:episode>`, new: "", setups: zero,
+			want: one(inFinale + "item[1].podcast:episode: is missing")},
+	})
+}

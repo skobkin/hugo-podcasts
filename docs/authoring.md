@@ -39,6 +39,7 @@ The default media mode is `local`: `build` copies the file into the site. See
 | Site settings | `params.podcasts` in the site configuration |
 | Show | An `_index.md` with `type: podcast-show` |
 | Episode | A regular page with `type: podcast-episode`, anywhere below the show section. An `episodes/` subdirectory is a convention. |
+| [Pages of a show](#pages-of-a-show) | Any regular page or section below the show section with `type: podcast-archive`, `podcast-links` or `podcast-follow` |
 | [Credits index](#list-all-contributors) | Any regular page or section with `type: podcast-credits` |
 | People | `data/podcasts/people.yaml` |
 | Licenses | `data/podcasts/licenses.yaml` |
@@ -110,6 +111,7 @@ prefix = "shows/"
 | `license` | license choice | no | site | License. |
 | `platforms` | list of link | no | none | Listening platforms. |
 | `social` | list of link | no | none | Social profiles. |
+| `fediverse` | [`handle` and `profile`](#fediverse) | no | none | Account of the show in the Fediverse, for pages. |
 | `feedPath` | path | no | `feed.xml` | Where the [feed](feeds.md) is published: relative to the show page, or to the site root with a leading `/`. |
 | `hubs` | list of URL | no | none | WebSub [hubs](feeds.md#hubs) that the feed announces. |
 | `inlineChapters` | `off`, `manual`, `auto` | no | `off` | [Chapter list](chapters-transcripts.md#inline-chapters) in feed items. Write `"off"` in quotes. |
@@ -134,8 +136,8 @@ required, and without them the feed does not have the tag.
 | `id` | ID | yes | | Stable identity, unique in the show. |
 | `guid` | string, or `value` and `isPermaLink` | yes (a preview only warns) | | Public item identifier, unique in the show. |
 | `episodeType` | `full`, `bonus`, `trailer` | no | `full` | Episode type. |
-| `season` | whole number above 0 | no | none | Season number. |
-| `episode` | whole number above 0 | no | none | Episode number. |
+| `season` | whole number, 0 or above | no | none | Season number. |
+| `episode` | whole number, 0 or above | no | none | Episode number. |
 | `episodeDisplay` | string | no | none | Text that apps may show [instead of the number](podcasting2.md#numbers). |
 | `duration` | whole seconds above 0 | no | none | Duration. It is not read from the audio. |
 | `explicit` | true or false | no | show | Explicit content. |
@@ -249,6 +251,27 @@ Names are written to the feed as they are and in this order. Put the most
 relevant category first, because a directory may use only some of them. The
 module does not compare the names with a list; see
 [directory requirements](feeds.md#rss-and-directories).
+
+## Fediverse
+
+The account of a show on a server such as Mastodon. It is for pages only; the
+feed does not change.
+
+```yaml
+fediverse:
+  handle: "@example_show@social.example.net"
+  profile: "https://www.example.net/@example_show"
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `handle` | yes | The complete handle, `@user@host`. |
+| `profile` | yes | URL of the profile. |
+
+`user` has ASCII letters, digits, `_`, `.` and `-`, and begins and ends with a
+letter, digit or `_`. `host` is a host name with at least one dot, and may have a
+port. The module neither completes a handle nor derives one value from the
+other. Their hosts may differ.
 
 # How to
 
@@ -489,6 +512,33 @@ Links to a person use the ID, so changing an ID breaks them. Do not use HTML IDs
 that begin with `podcast-person-` in the text of the page. In themes, override
 `podcasts/credits-page.html` for the page or `podcasts/credits.html` for the list
 on shows and episodes.
+
+## Pages of a show
+
+Besides its own page and its episodes, a show can have pages of three types:
+
+| Type | Page |
+|---|---|
+| `podcast-archive` | All episodes |
+| `podcast-links` | Where to listen and follow |
+| `podcast-follow` | How to follow the show in the Fediverse; needs [`fediverse`](#fediverse) |
+
+```yaml
+---
+title: All episodes
+type: podcast-archive
+---
+```
+
+The site chooses the path, title and text. A regular page or a section works, and
+it takes no `podcast` fields. None of them is required.
+
+**Ownership.** A page belongs to the nearest show above it, exactly as an episode
+does, also in a translation. The address plays no part. A section of one of these
+types does not own the episodes below it: they still belong to the show.
+
+**Languages.** Add a page for each language. A show can have one page of each
+type per language.
 
 ## Routes
 
