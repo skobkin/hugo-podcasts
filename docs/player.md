@@ -40,10 +40,12 @@ file replaces it once the browser knows it.
 
 **Problems.** A message says that the recording is loading, did not load or cannot
 be played. A server without [byte ranges](hosting.md#what-the-server-must-do)
-allows only positions that are loaded, or none. The player then stays where it is
-and says so. Firefox can do the same for a while after the connection broke. The
-player never tries again by itself. "Try again" continues at the same position.
-The link to the file always stays.
+allows only positions that are loaded, or none, and so does a stream without a
+length. The player then stays where it is and says so. If a position chosen before
+loading turns out to be one of the others, playback starts at the beginning with
+the same message. Firefox can allow only loaded positions for a while after the
+connection broke. The player never tries again by itself. "Try again" continues at
+the same position. The link to the file always stays.
 
 ## If something is missing
 
@@ -167,12 +169,17 @@ audio.addEventListener("durationchange", () => console.log(audio.duration));
 | State | `audio.paused`, `audio.ended` and `audio.error` with their events. |
 | Change the position | `player.seek(seconds)` |
 
-`seek()` takes fractions of a second. It never starts or pauses playback. Beyond the
-end it goes to the end. Before anything is loaded, the browser keeps the position
-and starts there; no media event reports this, which is why the player has a
-method for it. The end is not known then, and the stated length may be wrong, so a
-position beyond it is corrected only at the start of playback. It returns `false` if the value is not a number or if the
-recording allows no other position.
+`seek()` takes fractions of a second. It never starts or pauses playback. Beyond a
+known end it goes to the end. It returns `false`, and leaves the position, if the
+value is not a number or if the recording cannot be moved there.
+
+Before the browser knows what can be reached, for example before anything is
+loaded, `true` means that the position is accepted. The player keeps the latest one
+and applies it as soon as it can; a later choice of another script wins. No media
+event reports such a position, which is why the player has a method for it. If it
+turns out to be unreachable, the player shows a message, and playback starts at the
+beginning and does not move there later. The end is not known before loading, so a
+position beyond it is corrected only at the start of playback.
 
 Do not move the audio element out of `<podcast-player>`. The element can be removed
 and added again as a whole; its controls are then made anew. Class names and the
@@ -214,8 +221,7 @@ captures the sound of the element instead.
   control. The position is not saved, and there are no links to a time.
 - There are no chapter marks and no transcript in the player.
 - Speeds other than those of the list can only be set by a script.
-- If a position is chosen before the first start and the server has no byte ranges,
-  Firefox begins at the start without a message.
+- In a stream without a length, Chromium allows only a few seconds forward.
 - Some browsers estimate the length of an MP3 file with a variable bit rate and no
   length in its header, so it can change during playback.
 - The player has been tested in Chromium and Firefox on Linux. It has not been

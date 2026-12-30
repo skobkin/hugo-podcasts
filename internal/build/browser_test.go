@@ -153,7 +153,7 @@ func TestBrowser(t *testing.T) {
 	}
 	slots := make(chan struct{}, workers)
 	for _, engine := range []string{"chromium", "firefox"} {
-		for _, group := range []string{"enhancement", "playback", "compact", "failures", "layout"} {
+		for _, group := range []string{"enhancement", "playback", "compact", "failures", "seeking", "layout"} {
 			t.Run(engine+"/"+group, func(t *testing.T) {
 				t.Parallel()
 				slots <- struct{}{}

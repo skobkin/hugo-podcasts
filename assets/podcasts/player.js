@@ -46,6 +46,47 @@
     return probe.volume !== 0.5;
   }
 
+  function list(ranges) {
+    return Array.from({ length: ranges.length }, (_, i) => [ranges.start(i), ranges.end(i)]);
+  }
+
+  // Chromium says so of a stream without a length, and then waits for data that
+  // may never come.
+  function endless(audio) {
+    return list(audio.seekable).some(([, end]) => end === Infinity);
+  }
+
+  // What can be reached.
+  function ranges(audio) {
+    return list(endless(audio) ? audio.buffered : audio.seekable);
+  }
+
+  // Whether that is not known yet.
+  function undecided(audio) {
+    return !!audio.error || audio.readyState === 0 || (audio.readyState < 3 && ranges(audio).length === 0);
+  }
+
+  // The position to write for a wanted one, or null if it cannot be reached.
+  function reach(audio, wanted) {
+    const { duration } = audio;
+    const known = Number.isFinite(duration);
+    const position = known ? Math.min(wanted, duration) : wanted;
+    for (const [start, end] of ranges(audio)) {
+      // A range may start a little after 0 (MP3) and end a little before the length.
+      const last = known && duration - end <= 1 ? duration : end + 0.1;
+      if (end > start && position >= start - 0.1 && position <= last) {
+        return Math.min(Math.max(position, start), end);
+      }
+    }
+    return null;
+  }
+
+  // Where a browser moves by itself if it cannot go to the wanted position.
+  function nearest(audio, wanted) {
+    const points = ranges(audio).map(([start, end]) => Math.min(Math.max(wanted, start), end));
+    return points.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
+  }
+
   class PodcastPlayer extends HTMLElement {
     #audio = null;
     #texts = null;
@@ -67,13 +108,18 @@
     #away = false; // the place of the full player is out of view
     #preview = null; // a position that is being chosen
     #pointer = null; // the pointer that is choosing it
-    #cancelled = false; // the rest of its gesture has no effect
-    #early = null; // a position to start from that the element does not have
+    #cancelled = null; // a pointer whose remaining gesture has no effect
+    // A requested position that is neither applied nor rejected: { audio,
+    // position, seen, given }. "seen" is the currentTime as last looked at,
+    // "given" what the element got to start from, or null.
+    #pending = null;
+    #settling = false; // the listeners for it are attached
     #reloading = false; // the player itself has called load()
     #audible = null; // the volume before the listener moved it to 0
 
     connectedCallback() {
       this.#listeners = new AbortController();
+      this.#keepPending();
       if (document.readyState === "loading") {
         this.#on(document, "DOMContentLoaded", () => this.#enhance());
       } else {
@@ -86,43 +132,122 @@
     }
 
     // Moves the recording to a position in seconds, also before anything is
-    // loaded. It neither starts nor pauses. Returns whether that was possible.
+    // loaded. It neither starts nor pauses. Returns whether that was possible,
+    // or, while that is not known yet, whether the position was accepted.
     seek(seconds) {
       const audio = this.querySelector("audio");
       // Number() makes 0 of null and "", such as a parameter that is missing.
       const wanted = typeof seconds === "string" && seconds.trim() !== "" ? Number(seconds) : seconds;
-      if (!audio || !Number.isFinite(wanted) || !this.#seekable(audio)) {
+      if (!audio || !Number.isFinite(wanted)) {
         return false;
       }
-      let position = Math.max(wanted, 0);
+      const position = Math.max(wanted, 0);
       this.#preview = null;
       this.#refused = false;
-      if (audio.readyState > 0) {
-        if (Number.isFinite(audio.duration)) {
-          position = Math.min(position, audio.duration);
-        }
-        const ranges = audio.seekable;
-        const possible = Math.min(Math.max(position, ranges.start(0)), ranges.end(ranges.length - 1));
-        // Without byte ranges only what is loaded can be reached. To stay is
-        // better than to land somewhere else.
-        if (Number.isFinite(audio.duration) && Math.abs(possible - position) > 1) {
-          this.#refused = true;
-          if (this.#panel) {
-            this.#update();
-            this.#describe();
-          }
-          return false;
-        }
-        position = possible;
+      // Also without a panel, a pending position has to be settled.
+      if (this.isConnected) {
+        this.#listenToSettle(audio);
       }
-      audio.currentTime = position;
-      // By the standard an element without data keeps the position for later.
-      this.#early = audio.readyState > 0 || Math.abs(audio.currentTime - position) < 0.01 ? null : position;
+      // A newer position may have to wait for the same ranges as an older one.
+      if (undecided(audio) || (this.#pending && audio.readyState < 3 && reach(audio, position) === null)) {
+        let given = this.#pending ? this.#pending.given : null;
+        // By the standard an element without data keeps the position for the start.
+        if (audio.readyState === 0) {
+          audio.currentTime = given = position;
+        }
+        this.#pending = { audio, position, seen: audio.currentTime, given };
+        this.#show();
+        return true;
+      }
+      const possible = reach(audio, position);
+      this.#pending = null;
+      // Without byte ranges only what is loaded can be reached. To stay is
+      // better than to land somewhere else.
+      this.#refused = possible === null;
+      if (possible !== null) {
+        audio.currentTime = possible;
+      }
+      this.#show();
+      return possible !== null;
+    }
+
+    #listenToSettle(audio) {
+      if (this.#settling) {
+        return;
+      }
+      this.#settling = true;
+      this.#on(audio, "emptied", () => {
+        // Another script starts over. The position stays only if the element
+        // holds it for the new start: load() and then seek().
+        const pending = this.#pending;
+        if (!this.#reloading && pending && !(audio.readyState === 0 && audio.currentTime === pending.position)) {
+          this.#pending = null;
+        }
+        this.#reloading = false;
+      });
+      this.#on(audio, "loadstart play loadedmetadata loadeddata durationchange progress canplay playing seeking timeupdate",
+        (event) => this.#settle(audio, event.type));
+    }
+
+    // The element of the player can be removed and added again.
+    #keepPending() {
+      const audio = this.querySelector("audio");
+      if (this.#pending && this.#pending.audio !== audio) {
+        this.#pending = null;
+      }
+      if (this.#pending) {
+        this.#listenToSettle(audio);
+        this.#settle(audio, "seeking"); // which may have happened meanwhile
+      }
+    }
+
+    // Without data, only a script can have moved away from what was seen.
+    #dropStale(audio) {
+      if (this.#pending && !audio.error && audio.readyState === 0 && audio.currentTime !== this.#pending.seen) {
+        this.#pending = null;
+      }
+    }
+
+    // Applies or rejects the pending position, as soon as that can be told.
+    #settle(audio, type) {
+      this.#dropStale(audio);
+      const pending = this.#pending;
+      if (!pending || audio.error || audio.readyState === 0) {
+        return;
+      }
+      const { position, seen, given } = pending;
+      const now = audio.currentTime;
+      // Another script has chosen since; its choice wins.
+      if ((audio.seeking || type === "seeking") &&
+          ![0, seen, position, nearest(audio, position)].some((p) => Math.abs(now - p) <= 1)) {
+        this.#pending = null;
+        return;
+      }
+      const possible = reach(audio, position);
+      if (possible !== null) {
+        this.#pending = null;
+        // The browser may have started there, and have played a little since.
+        if (given !== position || now < possible - 0.1 || now > possible + 1) {
+          audio.currentTime = possible;
+        }
+      } else if (audio.readyState >= 3 || endless(audio)) {
+        this.#pending = null;
+        this.#refused = true;
+        // Firefox starts at the end of what it has loaded, and Chromium waits at
+        // the position in a stream without a length. Nobody wanted that.
+        if (given !== null && now > 1) {
+          audio.currentTime = reach(audio, 0) || 0;
+        }
+      } else {
+        pending.seen = now;
+      }
+    }
+
+    #show() {
       if (this.#panel) {
         this.#update();
         this.#describe();
       }
-      return true;
     }
 
     #enhance() {
@@ -157,6 +282,7 @@
         audio.before(this.#panel);
       } catch (error) {
         this.#restore();
+        this.#keepPending();
         throw error;
       }
       const focused = document.activeElement === audio;
@@ -181,14 +307,15 @@
     // Leaves the markup as the server sent it.
     #restore() {
       this.#listeners.abort();
+      this.#listeners = new AbortController(); // for seek() on a connected element
       this.#stopWatch();
       if (this.#observer) {
         this.#observer.disconnect();
       }
       this.#observer = null;
-      this.#waiting = this.#blocked = this.#refused = this.#away = this.#cancelled = this.#reloading = false;
+      this.#waiting = this.#blocked = this.#refused = this.#away = this.#settling = this.#reloading = false;
       this.#notice = "";
-      this.#request = this.#preview = this.#pointer = this.#early = null;
+      this.#request = this.#preview = this.#pointer = this.#cancelled = null;
       if (this.#panel) {
         this.#setCompact(false);
         this.#panel.remove();
@@ -206,21 +333,8 @@
       const audio = this.#audio;
       const { play, rate, mute, volume, seek, full } = this.#parts;
       const update = () => this.#update();
-      this.#on(audio, "emptied", () => {
-        if (!this.#reloading) { // another script starts over, from where it wants
-          this.#early = null;
-        }
-        this.#reloading = false;
-      });
-      this.#on(audio, "play playing pause waiting canplay seeking seeked timeupdate durationchange ratechange volumechange ended emptied", update);
-      this.#on(audio, "loadedmetadata", () => {
-        const early = this.#early;
-        this.#early = null; // also if it turns out to be impossible
-        if (early !== null) {
-          this.seek(early);
-        }
-        update();
-      });
+      this.#listenToSettle(audio); // first, so that each update shows its result
+      this.#on(audio, "loadedmetadata loadeddata play playing pause waiting canplay seeking seeked timeupdate durationchange ratechange volumechange ended emptied", update);
       this.#on(audio, "progress", () => {
         if (this.#waiting && this.#notice !== "slow") {
           this.#watchForData();
@@ -230,7 +344,7 @@
       this.#on(audio, "error", () => {
         // The element still counts as playing after a failure, and some browsers
         // then move it to the end.
-        this.#early = this.#position();
+        this.#pending = { audio, position: this.#position(), seen: audio.currentTime, given: null };
         audio.pause();
         update();
       });
@@ -238,9 +352,10 @@
       this.#on(play, "click", () => this.#toggle());
       this.#panel.querySelectorAll("[data-podcast-skip]").forEach((button) => {
         this.#on(button, "click", () => {
-          const position = this.#position() + Number(button.getAttribute("data-podcast-skip"));
-          const total = this.#total();
-          this.seek(total === null ? position : Math.min(position, total));
+          if (!this.#seekable(audio)) {
+            return;
+          }
+          this.seek(this.#moved(Number(button.getAttribute("data-podcast-skip"))));
         });
       });
       if (rate) {
@@ -286,7 +401,7 @@
     // the playback alone.
     #listenToSeek(seek) {
       const finish = (event) => {
-        if (event.pointerId !== this.#pointer) {
+        if (event.pointerId !== this.#pointer && event.pointerId !== this.#cancelled) {
           return;
         }
         this.#pointer = null;
@@ -294,14 +409,17 @@
         // all if the handle is back where it was.
         setTimeout(() => {
           this.#commit();
-          this.#cancelled = false;
+          this.#cancelled = null;
         });
       };
+      let touch = false;
       this.#on(seek, "pointerdown", (event) => {
+        touch = event.pointerType === "touch";
         // The end of another button's press may go to a context menu.
         if (this.#pointer === null && event.button === 0) {
-          this.#pointer = event.pointerId;
-          this.#cancelled = false;
+          const disabled = this.#disabled();
+          this.#pointer = disabled ? null : event.pointerId;
+          this.#cancelled = disabled ? event.pointerId : null;
         }
       });
       this.#on(window, "pointerup", finish);
@@ -312,16 +430,37 @@
         finish(event);
       });
       this.#on(seek, "input", () => {
-        this.#preview = this.#cancelled || !this.#seekable(this.#audio) ? null : Number(seek.value);
-        this.#update();
-        this.#describe();
+        // Without a preview the update puts the handle back.
+        this.#preview = this.#cancelled !== null || this.#disabled() ? null : Number(seek.value);
+        this.#show();
       });
-      this.#on(seek, "change", () => this.#commit());
+      this.#on(seek, "change", () => {
+        this.#commit();
+        this.#cancelled = null;
+      });
+      // The end of a gesture may never arrive.
+      this.#on(window, "blur", () => this.#cancel());
+      this.#on(seek, "blur", () => this.#cancel());
+      this.#on(seek, "contextmenu", () => {
+        if (!touch) { // a finger that rests on the handle may go on
+          this.#cancel();
+        }
+      });
+      this.#on(seek, "lostpointercapture", (event) => {
+        if (event.pointerId === this.#pointer) { // a release has cleared it before
+          this.#cancel();
+        }
+      });
+      this.#on(document, "visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          this.#cancel();
+        }
+      });
       this.#on(seek, "keydown", (event) => {
         if (event.altKey || event.ctrlKey || event.metaKey) {
           return;
         }
-        if (event.key === "Escape" && this.#preview !== null) {
+        if (event.key === "Escape" && (this.#preview !== null || this.#pointer !== null)) {
           event.preventDefault();
           this.#cancel();
           return;
@@ -339,14 +478,12 @@
           if (/^Arrow(Left|Right)$/.test(event.key) && getComputedStyle(seek).direction === "rtl") {
             step = -step;
           }
-          position = this.#position() + step;
-          const total = this.#total();
-          position = total === null ? position : Math.min(position, total);
+          position = this.#moved(step);
         } else {
           return;
         }
         event.preventDefault();
-        if (this.#pointer === null && position !== null) {
+        if (this.#pointer === null && position !== null && !this.#disabled()) {
           this.seek(position);
         }
       });
@@ -358,17 +495,21 @@
         return;
       }
       this.#preview = null;
-      if (!this.seek(position)) { // it may have become impossible meanwhile
-        this.#update();
-        this.#describe();
+      if (this.#disabled() || !this.seek(position)) { // it may have become impossible meanwhile
+        this.#show();
       }
     }
 
     #cancel() {
+      if (this.#pointer === null && this.#preview === null) {
+        return;
+      }
       this.#preview = null;
-      this.#cancelled = this.#pointer !== null;
-      this.#update();
-      this.#describe();
+      if (this.#pointer !== null) {
+        this.#cancelled = this.#pointer;
+        this.#pointer = null;
+      }
+      this.#show();
     }
 
     #toggle() {
@@ -427,24 +568,34 @@
       this.#update();
     }
 
-    // Not every browser says "ended" after a paused element was moved to its end,
-    // and the known length can be a little off until it was played.
+    // Not every browser says "ended" after a paused element was moved to its end.
+    // Anything before the end is a position to go on from.
     #atEnd() {
       const { ended, paused, duration, currentTime } = this.#audio;
-      return ended || (paused && duration > 0 && currentTime >= duration - Math.min(0.5, duration / 100));
+      return !this.#pending && (ended || (paused && duration > 0 && currentTime >= duration));
     }
 
     #seekable(audio) {
-      if (audio.readyState === 0) {
-        return true;
-      }
-      const ranges = audio.seekable;
-      return ranges.length > 0 && ranges.end(ranges.length - 1) > ranges.start(0);
+      return undecided(audio) || ranges(audio).some(([start, end]) => end > start);
+    }
+
+    // Whether the timeline takes no input from the listener.
+    #disabled() {
+      return !this.#seekable(this.#audio) || this.#total() === null;
     }
 
     #position() {
-      const position = this.#early === null ? this.#audio.currentTime : this.#early;
+      this.#dropStale(this.#audio);
+      const position = this.#pending ? this.#pending.position : this.#audio.currentTime;
       return Number.isFinite(position) ? Math.max(position, 0) : 0;
+    }
+
+    // The position some seconds away, at most the end. A script may have chosen
+    // one beyond the stated length; forward must not lead back from there.
+    #moved(seconds) {
+      const position = this.#position();
+      const total = this.#total();
+      return total === null ? position + seconds : Math.min(position + seconds, Math.max(total, position));
     }
 
     // The length in seconds or null. Until the browser knows it, the stated one
@@ -458,7 +609,8 @@
       const time = page && page.querySelector("[data-podcast-duration]");
       const match = time && /^PT(\d+(?:\.\d+)?)S$/.exec(time.getAttribute("datetime"));
       const stated = match ? Number(match[1]) : 0;
-      return stated > 0 && stated >= this.#position() ? stated : null;
+      const position = this.#position();
+      return stated > 0 && (this.#pending || stated >= position) ? stated : null;
     }
 
     #update() {
@@ -503,7 +655,7 @@
         seek.value = String(position);
       }
       // Not "disabled", which would drop the keyboard focus.
-      setAttribute(seek, "aria-disabled", String(!seekable || length === null));
+      setAttribute(seek, "aria-disabled", String(this.#disabled()));
       this.#panel.querySelectorAll("[data-podcast-skip]").forEach((button) => {
         setAttribute(button, "aria-disabled", String(!seekable));
       });

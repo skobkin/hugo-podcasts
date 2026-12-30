@@ -8,6 +8,7 @@ decoding, time and events stay the browser's own.
 """
 
 import argparse
+import functools
 import mimetypes
 import os
 import re
@@ -69,7 +70,8 @@ class Server(ThreadingHTTPServer):
     def fault(self, part, mode, value=None, suffix=""):
         """Misbehave for paths that contain part. Modes: noranges, 404, stall
         (until released), trickle (bytes per second), delay (seconds), cut
-        (nothing from this byte on), rewrite (function of a page)."""
+        (nothing from this byte on), stream (no length and no ranges), rewrite
+        (function of a page)."""
         self.faults.append({"part": part, "suffix": suffix, "mode": mode, "value": value, "release": threading.Event()})
         return self.faults[-1]
 
@@ -114,17 +116,18 @@ class Handler(BaseHTTPRequestHandler):
 
         size = os.path.getsize(name)
         start, end = 0, size - 1
-        ranged = None if "noranges" in faults else re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        stream = "stream" in faults
+        ranged = None if stream or "noranges" in faults else re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
         if ranged:
             start, end = int(ranged[1]), min(int(ranged[2] or end), end)
         limit = faults["cut"]["value"] if "cut" in faults else size
         if start >= limit:
             self.close_connection = True
             return
-        headers = {} if "noranges" in faults else {"Accept-Ranges": "bytes"}
+        headers = {} if stream or "noranges" in faults else {"Accept-Ranges": "bytes"}
         if ranged:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-        self.head(206 if ranged else 200, kind, end - start + 1, headers)
+        self.head(206 if ranged else 200, kind, None if stream else end - start + 1, headers)
         rate = faults.get("trickle", {}).get("value")
         with open(name, "rb") as f:
             f.seek(start)
@@ -133,13 +136,16 @@ class Handler(BaseHTTPRequestHandler):
                 if rate:
                     time.sleep(0.1)
                 block = f.read(min(left, rate // 10 if rate and server.faults else 1 << 16))
-                self.wfile.write(block)
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(block), block) if stream else block)
                 left -= len(block)
+        if stream:
+            self.wfile.write(b"0\r\n\r\n")
         self.close_connection = self.close_connection or limit <= end
 
     def head(self, status, kind, length, headers={}):
         self.send_response(status)
-        for key, value in {"Content-Type": kind, "Content-Length": str(length), "Cache-Control": "no-store", **headers}.items():
+        size = {"Transfer-Encoding": "chunked"} if length is None else {"Content-Length": str(length)}
+        for key, value in {"Content-Type": kind, **size, "Cache-Control": "no-store", **headers}.items():
             self.send_header(key, value)
         self.end_headers()
 
@@ -372,8 +378,9 @@ def long_recording(env):
     elapsed, total = "[data-podcast-player=elapsed]", "[data-podcast-player=total]"
     page.wait_for_timeout(1000)
     check("before play: nothing requested, the stated duration is shown", not env.server.media() and shows(page, total, "4:00:00"))
-    seek(page, 600)
+    accepted = [seek(page, 300), seek(page, 600)]
     check("a seek before play is shown and requests nothing", shows(page, elapsed, "0:10:00") and not env.server.media())
+    check("of two seeks before play, the later one is kept", accepted == [True, True] and position(page) == 600)
     check("play starts there, and the real duration replaces the stated one",
           play(page, 600.2) and position(page) < 610 and shows(page, total, "4:01:40"))
 
@@ -696,6 +703,88 @@ def waiting(env):
           not moved and before <= position(page) < before + 5 and shows(page, STATUS, strings(page)["unseekable"]))
 
 
+def early_choices(env):
+    server = env.server
+    from_start = "!audio.paused && audio.readyState > 2 && audio.currentTime > 0.5 && audio.currentTime < 5"
+    server.fault(".mp3", "noranges")
+    server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    accepted = seek(page, 14000)
+    page.locator(PLAY).click()
+    said = shows(page, STATUS, strings(page)["unseekable"], 15)
+    playing = until(page, "!audio.paused && audio.currentTime > 0.5", 15)
+    # Firefox moves by itself to the end of what has arrived; the player goes back.
+    check("no byte ranges: an early position that cannot be reached is reported, and playback starts at the beginning",
+          accepted and said and playing and position(page) < 3)
+    env.close()
+
+    server.fault(".mp3", "stream")
+    server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    seek(page, 1240)
+    page.locator(PLAY).click()
+    started = until(page, from_start, 15)
+    check("a stream without a length: an early position is reported, and playback starts at the beginning",
+          started and shows(page, STATUS, strings(page)["unseekable"]))
+    page.locator(PLAY).click()
+    page.locator(PLAY).click()  # the next start takes the message away
+    until(page, "!audio.paused && audio.readyState > 2")
+    before = position(page)
+    moved = seek(page, 12000)
+    check("a stream without a length: a position that is not loaded is refused while it plays",
+          not moved and shows(page, STATUS, strings(page)["unseekable"]) and until(page, f"audio.currentTime > {before + 0.5}")
+          and position(page) < before + 5)
+    env.close()
+
+    server.fault(".mp3", "noranges")
+    server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    seek(page, 14000)
+    run(page, "const next = player.nextSibling, parent = player.parentNode; player.remove(); parent.insertBefore(player, next)")
+    check("removed and added again, an early position is still reported",
+          (page.locator(PLAY).click(), until(page, from_start, 15))[1] and shows(page, STATUS, strings(page)["unseekable"]))
+    env.close()
+
+    page = env.open(LONG)
+    seek(page, 600)
+    run(page, "window.__place = [player.parentNode, player.nextSibling]; window.__player = player; window.__audio = audio;"
+              " player.remove()")
+    page.wait_for_timeout(100)  # the removal pauses it a little later
+    page.evaluate("() => { __audio.play(); }")
+    end = time.monotonic() + 15
+    while not page.evaluate("__audio.currentTime > 602") and time.monotonic() < end:
+        page.wait_for_timeout(50)
+    run(page, "__place[0].insertBefore(__player, __place[1])")
+    page.wait_for_timeout(300)
+    check("added again after it has played elsewhere, it does not jump back", 602 < position(page) < 620)
+    env.close()
+
+    server.css = ":root { --podcast-player: none }"
+    page = env.open(LONG, wait=False)
+    seek(page, 600)
+    run(page, "audio.currentTime = 0; audio.play()")
+    check("with the native control, a later choice of the start is not overridden",
+          until(page, "audio.currentTime > 0.5", 15) and position(page) < 5)
+    env.close()
+
+    page = env.open(LONG)
+    seek(page, 14450)  # beyond the stated length, not beyond the real one
+    enabled = page.locator(SEEK).get_attribute("aria-disabled") == "false"
+    page.locator("[data-podcast-skip='30']").click()
+    page.locator(SEEK).press("ArrowRight")
+    check("from there, forward does not lead back", position(page) == 14450)
+    page.locator(SEEK).press("Home")
+    check("an early position beyond the stated length can be corrected on the timeline", enabled and position(page) == 0)
+    env.close()
+
+    page = env.open(LONG)
+    seek(page, 600)
+    run(page, "audio.currentTime = 50")
+    check("a later choice of another script before loading is not overridden",
+          play(page, 50.2) and position(page) < 65 and shows(page, "[data-podcast-player=elapsed]", "0:00:50"))
+    env.close()
+
+
 def durations(env):
     page = env.open(LONG)
     run(page, """window.__duration = NaN; window.__time = 0;
@@ -770,8 +859,309 @@ def interrupted(env):
           until(page, f"audio.currentTime > 0.5 && document.querySelector('{elapsed}').textContent.startsWith('0:00:')", 15), "simulated")
 
 
+def simulated_media(env, path=LONG, wait=True):
+    """A page whose audio element reports what window.testMedia says."""
+    page = env.open(path, wait=wait)
+    run(page, """
+        const m = window.testMedia = {
+            time: 10, duration: 100, ready: 4, ranges: [[0, 100]],
+            paused: true, seeking: false, starts: [], writes: [], ignoreEarly: false
+        };
+        Object.defineProperties(audio, {
+            readyState: {get: () => m.ready},
+            duration: {get: () => m.duration},
+            paused: {get: () => m.paused},
+            seeking: {get: () => m.seeking},
+            ended: {get: () => false},
+            seekable: {get() {
+                const r = m.ranges;
+                return {length: r.length, start: i => r[i][0], end: i => r[i][1]};
+            }},
+            buffered: {get() {
+                const r = m.buffered || m.ranges;
+                return {length: r.length, start: i => r[i][0], end: i => r[i][1]};
+            }},
+            currentTime: {
+                get: () => m.time,
+                set(t) {
+                    m.writes.push(t);
+                    if (!m.ready) {
+                        if (!m.ignoreEarly) m.time = t;
+                        return;
+                    }
+                    if (!m.ranges.length) return;
+                    if (m.ranges.some(([lo, hi]) => lo <= t && t <= hi)) m.time = t;
+                    else m.time = m.ranges.flat().sort((a, b) => Math.abs(a-t) - Math.abs(b-t))[0];
+                }
+            }
+        });
+        audio.play = () => { m.starts.push(m.time); return Promise.resolve(); };
+        m.emit = (...events) => events.forEach(name => audio.dispatchEvent(new Event(name)));
+        m.emit("durationchange", "timeupdate");
+    """)
+    return page
+
+
+def seek_regressions(env):
+    """Keep the actual component and DOM. Simulate the timing and ranges of the media."""
+    media = functools.partial(simulated_media, env)
+
+    page = media()
+    run(page, 'testMedia.ranges = [[0, 20], [80, 100]]; testMedia.emit("progress")')
+    result = seek(page, 60)
+    check("seek into a gap fails without moving to 80",
+          result is False and position(page) == 10 and bool(page.locator(STATUS).text_content()), "simulated")
+    check("the second range is usable and clears the refusal",
+          seek(page, 89.125) and position(page) == 89.125 and shows(page, STATUS, ""), "simulated")
+    run(page, """Object.assign(testMedia, {time: 10, duration: Infinity, ranges: [[0, 20]]});
+        testMedia.emit("durationchange", "timeupdate");""")
+    result = seek(page, 1240)
+    check("unknown duration does not turn an unreachable seek into a successful jump to 20",
+          result is False and position(page) == 10 and bool(page.locator(STATUS).text_content()), "simulated")
+    env.close()
+
+    page = media()
+    seek(page, 99.75)
+    page.locator(PLAY).click()
+    check("a paused fractional position before the end is not a replay",
+          evaluate(page, "testMedia.starts") == [99.75], "simulated")
+    env.close()
+
+    # This page has no duration in its front matter.
+    page = media(PILOT)
+    run(page, """Object.assign(testMedia, {time: 0, ready: 0, duration: NaN, ranges: []});
+        testMedia.emit("durationchange", "timeupdate");""")
+    slider = page.locator(SEEK)
+    disabled = slider.get_attribute("aria-disabled") == "true"
+    if disabled and not evaluate(page, "document.querySelector('[data-podcast-player=seek]').disabled"):
+        slider.focus()
+        page.keyboard.press("PageUp")
+    check("a disabled timeline cannot change the initial position with PageUp",
+          not disabled or position(page) == 0, "simulated")
+    env.close()
+
+    page = media()
+    run(page, """Object.assign(testMedia, {time: 0, ready: 0, duration: NaN, ranges: []});
+        testMedia.emit("durationchange", "timeupdate");""")
+    seek(page, 1240.5)
+    run(page, """Object.assign(testMedia, {time: 0, ready: 4, duration: 14500, paused: false, ranges: [[0, 5]]});
+        testMedia.emit("loadedmetadata", "canplay", "playing", "timeupdate");""")
+    check("an initial request that the browser silently discarded has visible feedback",
+          until(page, "document.querySelector('podcast-player [role=status]').textContent.trim().length > 0", 2)
+          and position(page) == 0, "simulated")
+    env.close()
+
+    for ignore in (False, True):
+        page = media()
+        run(page, """Object.assign(testMedia, {time: 0, ready: 0, duration: NaN, ranges: []});
+            testMedia.emit("durationchange", "timeupdate");""")
+        evaluate(page, "testMedia.ignoreEarly = arg", ignore)
+        seek(page, 120)
+        seek(page, 1240.5)
+        # Metadata arrives before the seekable range. The engine starts at zero.
+        run(page, """const m = testMedia;
+            Object.assign(m, {time: 0, ready: 1, duration: 14500});
+            m.emit("durationchange", "loadedmetadata");
+            Object.assign(m, {ready: 4, paused: false, ranges: [[0, 14500]]});
+            m.emit("progress", "canplay", "playing", "timeupdate");""")
+        check(f"latest early seek survives delayed ranges (early setter ignored: {ignore})",
+              until(page, "Math.abs(audio.currentTime - 1240.5) < 0.01", 2), "simulated")
+        env.close()
+
+    page = media()
+    slider = page.locator(SEEK)
+    slider.focus()
+    run(page, """const s = document.querySelector('[data-podcast-player=seek]');
+        s.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 7, button: 0, bubbles: true}));
+        s.value = "70";
+        s.dispatchEvent(new Event("input", {bubbles: true}));
+        window.dispatchEvent(new Event("blur"));
+        s.blur();""")
+    slider.focus()
+    page.keyboard.press("ArrowRight")
+    check("losing the window during a drag does not lock out keyboard seeking",
+          position(page) == 15, "simulated")
+
+
+# A request before anything is loaded, and then metadata without ranges.
+NOTHING = """Object.assign(testMedia, {time: 0, ready: 0, duration: NaN, ranges: []});
+    testMedia.emit("durationchange", "timeupdate");"""
+METADATA = """Object.assign(testMedia, {ready: 1, duration: 14500});
+    testMedia.emit("durationchange", "loadedmetadata");"""
+
+
+def pending_positions(env):
+    media = functools.partial(simulated_media, env)
+    for what, chosen in (
+        ("before metadata", "audio.currentTime = 50; testMedia.seeking = true;" + METADATA),
+        ("before the ranges", METADATA + "testMedia.time = 50; testMedia.seeking = true; testMedia.emit('seeking');"),
+    ):
+        page = media()
+        run(page, NOTHING)
+        seek(page, 1240.5)
+        run(page, chosen + """Object.assign(testMedia, {seeking: false, ready: 4, ranges: [[0, 14500]]});
+            testMedia.emit("seeked", "progress", "canplay", "timeupdate");""")
+        check(f"another script's choice {what} wins, without a message",
+              position(page) == 50 and shows(page, STATUS, ""), "simulated")
+        env.close()
+
+    page = media()
+    run(page, NOTHING)
+    seek(page, 1240.5)
+    # The browser starts at 0.
+    run(page, METADATA + """Object.assign(testMedia, {time: 0, ready: 4, ranges: [[0, 20]]});
+        testMedia.emit("progress", "canplay");""")
+    said = shows(page, STATUS, strings(page)["unseekable"])
+    run(page, 'testMedia.ranges = [[0, 14500]]; testMedia.emit("progress", "canplay", "timeupdate");')
+    check("a rejected early position is reported, and more data makes no late jump",
+          said and position(page) == 0, "simulated")
+    env.close()
+
+    page = media()
+    # Without data for a while, in the middle of the recording.
+    run(page, 'Object.assign(testMedia, {time: 50, ready: 1, ranges: []}); testMedia.emit("waiting", "progress")')
+    accepted = seek(page, 49.25)
+    run(page, 'Object.assign(testMedia, {ready: 4, ranges: [[0, 100]]}); testMedia.emit("progress", "canplay")')
+    check("a short way back is applied once ranges are there", accepted and position(page) == 49.25, "simulated")
+    env.close()
+
+    page = media()
+    run(page, NOTHING)
+    seek(page, 1240.5)
+    run(page, METADATA + 'testMedia.ranges = [[0, 0]]; testMedia.time = 0; testMedia.emit("progress")')
+    newer = seek(page, 0)
+    run(page, 'Object.assign(testMedia, {ready: 4, ranges: [[0, 14500]]}); testMedia.emit("progress", "canplay")')
+    check("a newer request replaces the one that still waits", newer and position(page) == 0, "simulated")
+    env.close()
+
+    env.server.css = ":root { --podcast-player: none }"
+    page = media(wait=False)
+    run(page, NOTHING)
+    accepted = seek(page, 1240.5)
+    run(page, METADATA + """testMedia.time = 0; Object.assign(testMedia, {ready: 4, ranges: [[0, 14500]]});
+        testMedia.emit("progress", "canplay");""")
+    check("with the native control, a position is applied once ranges are there",
+          accepted and position(page) == 1240.5 and not page.query_selector(PANEL), "simulated")
+
+
+def range_edges(env):
+    page = simulated_media(env)
+    run(page, 'testMedia.ranges = [[0.03, 20], [80.05, 90.5]]; testMedia.emit("progress")')
+    wrong = []
+    for wanted, reached in ((0, 0.03), (20.08, 20), (79.96, 80.05), (80.05, 80.05), (85.125, 85.125), (90.5, 90.5),
+                            (90.56, 90.5), (20.2, None), (79.9, None), (90.7, None)):
+        run(page, "testMedia.time = 10")
+        if (seek(page, wanted), position(page)) != (reached is not None, 10 if reached is None else reached):
+            wrong.append(wanted)
+    check(f"edges and fractions of each range, with 0.1 s of slack {wrong}", not wrong, "simulated")
+
+    run(page, 'testMedia.ranges = [[0, 99.2]]; testMedia.emit("progress")')
+    wrong = [w for w in (99.9, 100, 500) if not (seek(page, w) and position(page) == 99.2)]
+    check(f"a range that ends just before the length counts as reaching it {wrong}", not wrong, "simulated")
+
+    run(page, 'Object.assign(testMedia, {time: 10, duration: Infinity, ranges: [[0, 20], [80, 100]]})')
+    check("infinite duration: a position inside a range is taken exactly, one beyond is not",
+          seek(page, 85.5) and position(page) == 85.5 and seek(page, 100.5) is False and position(page) == 85.5, "simulated")
+
+    run(page, 'Object.assign(testMedia, {time: 10, ranges: [[0, Infinity]], buffered: [[0, 20]]})')
+    check("endless range: only what is loaded can be reached",
+          seek(page, 12000) is False and position(page) == 10 and seek(page, 19.5) and position(page) == 19.5, "simulated")
+    run(page, 'testMedia.ranges = []; testMedia.buffered = null; testMedia.time = 10; testMedia.writes = []; testMedia.emit("progress")')
+    run(page, "document.querySelector('[data-podcast-skip=\"30\"]').click()")
+    check("a disabled skip button does nothing", evaluate(page, "testMedia.writes") == []
+          and page.locator("[data-podcast-skip='30']").get_attribute("aria-disabled") == "true", "simulated")
+
+    run(page, 'Object.assign(testMedia, {time: 99.75, duration: 100, ranges: [[0, 100]]}); testMedia.emit("timeupdate")')
+    texts = strings(page)
+    paused = shows(page, PLAY + " span", texts["play"])
+    run(page, 'testMedia.time = 100; testMedia.emit("timeupdate")')
+    check("paused just before the end says Play, at the end Play again",
+          paused and shows(page, PLAY + " span", texts["replay"]), "simulated")
+
+
+# Each of the ways in which a listener can use the timeline.
+USE_TIMELINE = """(() => { const s = document.querySelector('[data-podcast-player=seek]');
+    const pointer = type => s.dispatchEvent(new PointerEvent(type, {pointerId: 3, button: 0, bubbles: true}));
+    s.value = "70"; s.dispatchEvent(new Event("input")); const back = s.value;
+    s.value = "70"; s.dispatchEvent(new Event("change"));
+    pointer("pointerdown"); s.value = "70"; s.dispatchEvent(new Event("input")); pointer("pointerup");
+    s.dispatchEvent(new Event("change"));
+    return [back, s.value]; })()"""
+
+
+def disabled_timeline(env):
+    for what, path, state, held in (
+        ("without a length", PILOT, NOTHING, "0"),
+        ("without ranges", LONG, 'testMedia.ranges = []; testMedia.emit("progress", "timeupdate");', "10"),
+    ):
+        page = simulated_media(env, path)
+        run(page, state)
+        slider = page.locator(SEEK)
+        disabled = slider.get_attribute("aria-disabled") == "true"
+        run(page, "testMedia.writes = []")
+        handle = evaluate(page, USE_TIMELINE)
+        slider.focus()
+        for key in ("Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"):
+            page.keyboard.press(key)
+        page.wait_for_timeout(100)  # a release is taken after a moment
+        check(f"disabled timeline {what}: input, pointer and keys seek nothing, the handle goes back",
+              disabled and handle == [held, held] and slider.input_value() == held
+              and evaluate(page, "testMedia.writes") == [], "simulated")
+        if path == PILOT:
+            check("seek() before loading is not limited by a disabled timeline",
+                  seek(page, 30) and position(page) == 30, "simulated")
+        env.close()
+
+
+INTERRUPTIONS = {
+    "window blur": "window.dispatchEvent(new Event('blur'))",
+    "slider blur": "s.blur()",
+    "pointercancel": "s.dispatchEvent(new PointerEvent('pointercancel', {pointerId: 7, bubbles: true}))",
+    "lost pointer capture": "s.dispatchEvent(new PointerEvent('lostpointercapture', {pointerId: 7, bubbles: true}))",
+    "context menu": "s.dispatchEvent(new MouseEvent('contextmenu', {button: 2, bubbles: true}))",
+    "hidden page": """Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+        document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState""",
+}
+
+
+def interrupted_gestures(env):
+    elapsed = "[data-podcast-player=elapsed]"
+    for what, interrupt in INTERRUPTIONS.items():
+        page = simulated_media(env)
+        page.locator(SEEK).focus()
+        late = """s.value = '80'; s.dispatchEvent(new Event('input'));
+            s.dispatchEvent(new PointerEvent('pointerup', {pointerId: 7, bubbles: true}));
+            s.dispatchEvent(new Event('change'));"""
+        # After pointercancel the gesture is over: only events of the same task belong to it.
+        at_once = late if what == "pointercancel" else ""
+        run(page, f"""const s = window.__slider = document.querySelector('{SEEK}');
+            s.dispatchEvent(new PointerEvent('pointerdown', {{pointerId: 7, button: 0, bubbles: true}}));
+            s.value = '70'; s.dispatchEvent(new Event('input'));
+            {interrupt};
+            {at_once}
+            testMedia.time = 33; testMedia.emit('timeupdate');""")
+        live = shows(page, elapsed, "0:33", 2)
+        run(page, "const s = __slider;" + ("" if at_once else late))
+        page.wait_for_timeout(100)
+        dropped = evaluate(page, "testMedia.writes") == [] and shows(page, elapsed, "0:33", 2)
+        page.locator(SEEK).focus()
+        page.keyboard.press("ArrowRight")
+        keyed = position(page) == 38
+        page.locator(SEEK).click()  # in the middle
+        gesture = until(page, "Math.abs(audio.currentTime - 50) < 3", 3)
+        check(f"{what} during a drag: live time {live}, nothing committed {dropped}, keys {keyed}, next gesture {gesture}",
+              live and dropped and keyed and gesture, "simulated")
+        env.close()
+
+
 def failures(env):
     for scenario in (refused_and_missing, connection_cut, waiting, durations, quiet, interrupted):
+        scenario(env)
+        env.close()
+
+
+def seeking(env):
+    for scenario in (early_choices, seek_regressions, pending_positions, range_edges, disabled_timeline, interrupted_gestures):
         scenario(env)
         env.close()
 
@@ -879,7 +1269,8 @@ def integration(env):
           shows(page, "[data-podcast-follow] [role=status]", button.get_attribute("data-podcast-copied")))
 
 
-GROUPS = {"enhancement": enhancement, "playback": playback, "compact": compact_view, "failures": failures, "layout": layout}
+GROUPS = {"enhancement": enhancement, "playback": playback, "compact": compact_view, "failures": failures, "seeking": seeking,
+          "layout": layout}
 
 
 def main():
