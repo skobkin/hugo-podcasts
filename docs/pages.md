@@ -327,10 +327,11 @@ For scripts, styles and tests made for earlier pages of the module:
   episode has one.
 - Own translations need the [new strings](#interface-strings), also those of the
   [player](player.md).
+- The audio element is inside `<podcast-player>`, so it is no longer a child of the
+  section.
 - With `podcasts/head.html`, episode pages have a [player](player.md) in place of
-  the browser's audio control. The audio element is inside `<podcast-player>`, so
-  it is no longer a child of the section, and it has no `controls` attribute while
-  the player works. You can [keep the browser's control](player.md#keep-the-browsers-control).
+  the browser's audio control. The audio element has no `controls` attribute while
+  it works. You can [keep the browser's control](player.md#keep-the-browsers-control).
 - A copy of an older template of the module, such as `show-page.html` or
   `episode-page.html`, keeps its links to the media and its labels. The partials
   it calls are the current ones, so the episode list differs and, with an archive,

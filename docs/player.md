@@ -214,6 +214,8 @@ captures the sound of the element instead.
   control. The position is not saved, and there are no links to a time.
 - There are no chapter marks and no transcript in the player.
 - Speeds other than those of the list can only be set by a script.
+- If a position is chosen before the first start and the server has no byte ranges,
+  Firefox begins at the start without a message.
 - Some browsers estimate the length of an MP3 file with a variable bit rate and no
   length in its header, so it can change during playback.
 - The player has been tested in Chromium and Firefox on Linux. It has not been

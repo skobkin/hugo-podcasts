@@ -69,6 +69,8 @@
     #pointer = null; // the pointer that is choosing it
     #cancelled = false; // the rest of its gesture has no effect
     #early = null; // a position to start from that the element does not have
+    #reloading = false; // the player itself has called load()
+    #audible = null; // the volume before the listener moved it to 0
 
     connectedCallback() {
       this.#listeners = new AbortController();
@@ -87,7 +89,8 @@
     // loaded. It neither starts nor pauses. Returns whether that was possible.
     seek(seconds) {
       const audio = this.querySelector("audio");
-      const wanted = Number(seconds);
+      // Number() makes 0 of null and "", such as a parameter that is missing.
+      const wanted = typeof seconds === "string" && seconds.trim() !== "" ? Number(seconds) : seconds;
       if (!audio || !Number.isFinite(wanted) || !this.#seekable(audio)) {
         return false;
       }
@@ -183,7 +186,7 @@
         this.#observer.disconnect();
       }
       this.#observer = null;
-      this.#waiting = this.#blocked = this.#refused = this.#away = this.#cancelled = false;
+      this.#waiting = this.#blocked = this.#refused = this.#away = this.#cancelled = this.#reloading = false;
       this.#notice = "";
       this.#request = this.#preview = this.#pointer = this.#early = null;
       if (this.#panel) {
@@ -203,10 +206,18 @@
       const audio = this.#audio;
       const { play, rate, mute, volume, seek, full } = this.#parts;
       const update = () => this.#update();
+      this.#on(audio, "emptied", () => {
+        if (!this.#reloading) { // another script starts over, from where it wants
+          this.#early = null;
+        }
+        this.#reloading = false;
+      });
       this.#on(audio, "play playing pause waiting canplay seeking seeked timeupdate durationchange ratechange volumechange ended emptied", update);
       this.#on(audio, "loadedmetadata", () => {
-        if (this.#early !== null) {
-          this.seek(this.#early);
+        const early = this.#early;
+        this.#early = null; // also if it turns out to be impossible
+        if (early !== null) {
+          this.seek(early);
         }
         update();
       });
@@ -242,15 +253,23 @@
           const silent = audio.muted || audio.volume === 0;
           audio.muted = !silent;
           if (silent && audio.volume === 0) {
-            audio.volume = 1;
+            audio.volume = this.#audible || 1;
           }
         });
       }
       if (volume) {
         volume.hidden = volumeIsFixed();
         this.#on(volume, "input", () => {
+          if (this.#audible === null) { // a drag to 0 passes low values
+            this.#audible = audio.volume;
+          }
           audio.volume = Number(volume.value) / 100;
           audio.muted = false;
+        });
+        this.#on(volume, "change", () => {
+          if (audio.volume > 0) {
+            this.#audible = null;
+          }
         });
       }
       if (full) {
@@ -279,7 +298,8 @@
         });
       };
       this.#on(seek, "pointerdown", (event) => {
-        if (this.#pointer === null) {
+        // The end of another button's press may go to a context menu.
+        if (this.#pointer === null && event.button === 0) {
           this.#pointer = event.pointerId;
           this.#cancelled = false;
         }
@@ -333,8 +353,14 @@
     }
 
     #commit() {
-      if (this.#preview !== null) {
-        this.seek(this.#preview);
+      const position = this.#preview;
+      if (position === null) {
+        return;
+      }
+      this.#preview = null;
+      if (!this.seek(position)) { // it may have become impossible meanwhile
+        this.#update();
+        this.#describe();
       }
     }
 
@@ -358,6 +384,7 @@
         // Loading again forgets the position and the speed.
         const position = this.#position();
         const { playbackRate } = audio;
+        this.#reloading = true;
         audio.load();
         audio.playbackRate = playbackRate;
         this.seek(position);
@@ -593,8 +620,11 @@
       this.setAttribute("data-podcast-compact", "");
       const box = this.#panel.getBoundingClientRect();
       // A theme can switch the view off with another position. Inside a
-      // transformed or contained element the panel cannot leave its place.
-      if (getComputedStyle(this.#panel).position !== "fixed" || box.top < 0 || box.top >= window.innerHeight) {
+      // transformed or contained element the panel cannot leave its place: its
+      // "top" is then not the distance from the window.
+      const style = getComputedStyle(this.#panel);
+      const top = parseFloat(style.top) + (parseFloat(style.marginTop) || 0);
+      if (style.position !== "fixed" || box.top < 0 || box.top >= window.innerHeight || Math.abs(box.top - top) > 1) {
         this.#setCompact(false);
         return;
       }

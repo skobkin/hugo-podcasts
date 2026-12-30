@@ -23,6 +23,10 @@ ORIGIN = "http://localhost:8907"
 LONG = "/radio/@example-show/episodes/long/"
 RUSSIAN = "/radio/ru/@example-show/episodes/long/"
 PILOT = "/show/show/pilot/"
+REMOTE = {  # episodes with audio on another host
+    "S3": ("/radio/@example-show/episodes/outtakes/", "https://media.example.org/"),
+    "a legacy address": ("/radio/@example-show/episodes/getting-started/", "https://site.example.org/"),
+}
 PLAY, SEEK, FULL, RATE, VOLUME = (f"[data-podcast-player={n}]" for n in ("play", "seek", "full", "rate", "volume"))
 STATUS = "podcast-player [role=status]"
 PANEL = "podcast-player .podcast-player"
@@ -150,13 +154,14 @@ class Env:
     def __init__(self, browser, engine, server, shots):
         self.browser, self.engine, self.server, self.shots = browser, engine, server, shots
         self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
+        self.stand_ins = []  # foreign addresses that a scenario answers itself
 
     def open(self, path, width=1280, height=800, wait=True, goto="load", clock=False, **options):
         context = self.browser.new_context(viewport={"width": width, "height": height}, **options)
         context.set_default_timeout(15000)
         self.contexts.append(context)
         context.add_init_script(INIT + (CAPTURE if self.engine == "firefox" else ""))
-        context.on("request", lambda r: r.url.startswith((ORIGIN, "data:")) or self.external.append(r.url))
+        context.on("request", lambda r: r.url.startswith((ORIGIN, "data:", *self.stand_ins)) or self.external.append(r.url))
         page = context.new_page()
         pages.append(page)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -176,6 +181,7 @@ class Env:
         if csp or self.external or (self.errors and not self.expect_errors):
             check(f"no policy violation, foreign request or script error: {csp} {self.external} {self.errors}", False)
         self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
+        self.stand_ins = []
         self.server.reset()
 
 
@@ -265,6 +271,13 @@ def fallback(env):
     server = env.server
     native(env.open(LONG, java_script_enabled=False, wait=False), "without JavaScript")
     env.close()
+    page = env.open(PILOT, java_script_enabled=False, wait=False)
+    native(page, "short recording without JavaScript")
+    if env.engine == "chromium":  # Firefox needs a script here, see CAPTURE
+        page.locator("audio").focus()
+        page.keyboard.press("Space")
+        check("without JavaScript the native control plays to the end", until(page, "audio.ended"))
+    env.close()
 
     def rewrite(old, new):
         return lambda: server.fault(LONG, "rewrite", lambda body: re.sub(old, new, body))
@@ -281,6 +294,18 @@ def fallback(env):
         page.wait_for_timeout(300)
         native(page, what)
         env.close()
+
+    server.css = ":root { --podcast-player: none }"
+    page = env.open(LONG, wait=False)
+    page.wait_for_timeout(300)
+    native(page, "a theme that wants the native control")
+    check("seek() works with the native control too", seek(page, 1234.5) and near(page, 1234.5, 0.01))
+    env.close()
+
+    server.fault("/podcasts/player.", "delay", 2, suffix=".css")
+    page = env.open(LONG)
+    check("a late style sheet only delays the player", evaluate(page, "!audio.controls && document.querySelectorAll('.podcast-player').length === 1"))
+    env.close()
 
     server.fault("/podcasts/player.", "delay", 3, suffix=".js")
     page = env.open(LONG, wait=False, goto="commit")
@@ -359,6 +384,12 @@ def long_recording(env):
         page.locator(f"[data-podcast-skip='{skip}']").click()
         # The end is read anew: Firefox corrects its estimate and may end a little after it.
         check(f"skip {skip} from {start:.0f}, clamped to the recording", near(page, wanted, 2) and evaluate(page, "audio.paused"))
+    seek(page, 1234.567)
+    check("a fractional position is exact and stays paused", near(page, 1234.567, 0.01) and evaluate(page, "audio.paused"))
+    seek(page, 3598.5)
+    page.locator(PLAY).click()
+    check("playback passes the first hour", until(page, "audio.currentTime > 3600.1") and shows(page, elapsed, "1:00:00"))
+    page.locator(PLAY).click()
     seek(page, 100)
     page.locator(SEEK).focus()
     for key, wanted in (("ArrowRight", 105), ("Shift+ArrowLeft", 104), ("PageUp", 164), ("PageDown", 104), ("Home", 0),
@@ -395,6 +426,36 @@ def long_recording(env):
     check("Escape during a drag leaves playback alone", undisturbed())
 
 
+def touch(env):
+    page = env.open(LONG, width=375, height=700, has_touch=True, reduced_motion="reduce")
+    page.locator(PLAY).tap()
+    started = until(page, "!audio.paused && audio.currentTime > 0.2")
+    page.locator(SEEK).tap()  # in the middle
+    check("tapping plays and chooses a position", started and until(page, "Math.abs(audio.currentTime / audio.duration - 0.5) < 0.05", 3))
+    reach_end(page)
+    page.locator(FULL).tap()
+    check("tapping the button of the compact view returns to the player at once", compact(page, False) and evaluate(page, "!audio.paused"))
+
+
+def remote_host(env):
+    for what, (path, host) in REMOTE.items():
+        env.stand_ins.append(host)
+        page = env.open(path)
+        asked = []
+
+        def answer(route):  # without any CORS header
+            asked.append(route.request.url)
+            route.fulfill(path=os.path.join(env.server.roots["show"], "audio/pilot.mp3"), content_type="audio/mpeg")
+
+        page.route(host + "**", answer)
+        link = page.locator("section[data-podcast-audio] a").get_attribute("href")
+        page.wait_for_timeout(300)
+        quiet_before = not asked
+        check(f"a recording with {what} plays from the address of its link",
+              quiet_before and play(page) and set(asked) == {link} and link.startswith(host))
+        env.close()
+
+
 def one_recording(env):
     page = env.open(LONG, width=800, height=600)
     run(page, "window.__audio = audio; window.__lost = [];"
@@ -419,8 +480,17 @@ def one_recording(env):
     check("one recording: same element, speed and volume, never reloaded", state == [True, False, 1.25, 0.4, 0])
 
 
+def no_compact_view(env):
+    env.server.css = ":root { --podcast-player: full }"
+    page = env.open(LONG)
+    play(page)
+    scroll(page)
+    page.wait_for_timeout(500)
+    check("a theme can switch the compact view off", not evaluate(page, COMPACT) and evaluate(page, "!audio.paused"))
+
+
 def playback(env):
-    for scenario in (short, long_recording, one_recording):
+    for scenario in (short, long_recording, touch, remote_host, one_recording, no_compact_view):
         scenario(env)
         env.close()
 
@@ -507,6 +577,13 @@ def compact_view(env):
         page.wait_for_timeout(250)
         misplaced += [y] if evaluate(page, COMPACT) and abs(box(page, PANEL)["bottom"] - 600) > 1 else []
     check(f"inside a transformed element there is no misplaced bar {misplaced}", not misplaced)
+    # One jump to where the end of that element is in the window.
+    scroll(page, 0)
+    compact(page, False)
+    page.wait_for_timeout(250)
+    scroll(page)
+    page.wait_for_timeout(250)
+    check("nor after a jump to its end", not evaluate(page, COMPACT) or abs(box(page, PANEL)["bottom"] - 600) <= 1)
 
 
 # --- Failures and simulated states ----------------------------------------
@@ -542,6 +619,17 @@ def refused_and_missing(env):
     server.faults.clear()
     page.locator(PLAY).click()
     check("repaired: Try again plays at the same position and speed", resumes(page, 600))
+    env.close()
+
+    server.fault(".mp3", "404")
+    page = env.open(LONG)
+    seek(page, 900)
+    page.locator(PLAY).click()
+    shows(page, PLAY + " span", texts["retry"], 10)
+    server.faults.clear()
+    run(page, "audio.load(); audio.currentTime = 50; audio.play()")
+    check("after a failure, another script loads again and chooses the position",
+          until(page, "!audio.paused && audio.currentTime > 50.2", 15) and position(page) < 65)
 
 
 def connection_cut(env):
@@ -641,8 +729,49 @@ def quiet(env):
           evaluate(page, "__changes") == 0 and position(page) > before + 2)
 
 
+def interrupted(env):
+    elapsed = "[data-podcast-player=elapsed]"
+    page = env.open(LONG)
+    empty = evaluate(page, f"getComputedStyle(document.querySelector('{STATUS}')).display")
+    check("the empty live region is there before its first message", empty != "none")
+
+    page.locator(VOLUME).fill("40")
+    page.locator(VOLUME).fill("0")
+    page.locator("[data-podcast-player=mute]").click()
+    check("unmuting after the volume was moved to 0 returns to the one before", until(page, "!audio.muted && audio.volume === 0.4", 3))
+
+    seek(page, 100)
+    check("seek() refuses what is not a number, and takes one in a string",
+          evaluate(page, "[null, '', ' ', true, [], 'x', undefined].every(v => player.seek(v) === false) && audio.currentTime === 100")
+          and evaluate(page, "player.seek('100.5')") and near(page, 100.5) and seek(page, 100))
+    page.locator(SEEK).focus()
+    # A context menu takes the end of the press.
+    run(page, f"document.querySelector('{SEEK}').dispatchEvent(new PointerEvent('pointerdown', {{pointerId: 1, button: 2, bubbles: true}}))")
+    page.keyboard.press("ArrowRight")
+    check("the keyboard works after a press of another mouse button", near(page, 105), "simulated")
+
+    play(page, 105.3)
+    run(page, f"""const slider = document.querySelector('{SEEK}'); slider.value = 5000; slider.dispatchEvent(new Event('input'));
+        Object.defineProperty(audio, 'seekable', {{configurable: true, get: () => ({{length: 0}})}});
+        slider.dispatchEvent(new Event('change')); delete audio.seekable;""")
+    check("a choice that became impossible is dropped, and the time goes on",
+          until(page, f"document.querySelector('{elapsed}').textContent.startsWith('0:01:')", 3), "simulated")
+    env.close()
+
+    env.server.fault(".mp3", "noranges")
+    env.server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    run(page, """const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+        Object.defineProperty(audio, 'currentTime', {get() { return own.get.call(this); },
+            set(v) { if (this.readyState > 0) own.set.call(this, v); }});""")
+    seek(page, 14000)
+    page.locator(PLAY).click()
+    check("a start position that turns out to be impossible is dropped",
+          until(page, f"audio.currentTime > 0.5 && document.querySelector('{elapsed}').textContent.startsWith('0:00:')", 15), "simulated")
+
+
 def failures(env):
-    for scenario in (refused_and_missing, connection_cut, waiting, durations, quiet):
+    for scenario in (refused_and_missing, connection_cut, waiting, durations, quiet, interrupted):
         scenario(env)
         env.close()
 

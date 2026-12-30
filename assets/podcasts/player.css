@@ -168,7 +168,12 @@ podcast-player {
   flex-basis: 100%;
 }
 
-.podcast-player [role="status"]:empty,
+/* Takes no space but stays, because a screen reader may not announce the first
+   message of a live region that appears together with it. */
+.podcast-player [role="status"]:empty {
+  position: absolute;
+}
+
 .podcast-player .podcast-player-full {
   display: none;
 }
