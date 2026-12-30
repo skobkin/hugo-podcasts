@@ -24,20 +24,24 @@ Keys on the position:
 | Page Up, Page Down | 60 seconds |
 | Home, End | To the start or the end |
 
-There are no shortcuts for the whole page.
+There are no shortcuts for the whole page. While the position has the focus and
+the recording plays, a screen reader is not told each new time. It reads the time
+when the control gets the focus and after each key.
 
 **Compact view.** Once playback has started, the controls move to the bottom of
 the window while the full player is out of view, and back when it returns. They are
 the same controls, so the focus, the position and the speed stay. The volume is
-only in the full player. "Show full player" scrolls back to it.
+only in the full player. A low window, such as one that is zoomed in, has a
+shorter view. "Show full player" scrolls back to it.
 
 **Time.** Nothing is loaded before the listener starts playback, so the length is
 first the `duration` of the front matter, if there is one. The length of the
 file replaces it once the browser knows it.
 
 **Problems.** A message says that the recording is loading, did not load or cannot
-be played, and that a server without
-[byte ranges](hosting.md#what-the-server-must-do) allows no other position. The
+be played. A server without [byte ranges](hosting.md#what-the-server-must-do)
+allows only positions that are loaded, or none. The player then stays where it is
+and says so. Firefox can do the same for a while after the connection broke. The
 player never tries again by itself. "Try again" continues at the same position.
 The link to the file always stays.
 
@@ -75,16 +79,15 @@ both colours.
 While the compact view is shown:
 
 - `<podcast-player>` has the attribute `data-podcast-compact`.
-- `--podcast-player-space` on the root element is the height of the view. The
-  style sheet adds this space, and the offset, to the end of the page and to
+- `--podcast-player-space` on the root element is the height of the view with the
+  offset. The style sheet adds this space to the end of the page and to
   `scroll-padding-block-end`, so that the view covers neither the last lines nor
   a link that receives the focus. Use it to move a floating button of your own.
 
-A bar of the theme at the bottom of the window needs an offset. Set it on the root
-element, because the space at the end of the page counts it too:
+A bar of the theme at the bottom of the window needs an offset:
 
 ```css
-:root {
+.podcast {
   --podcast-player-offset: 3.5rem;
 }
 ```
@@ -177,12 +180,33 @@ structure of the controls can change with any update.
 
 ## Test it in browsers
 
+The browser test is optional. The build, `make check` and CI do not need it. It
+uses [Playwright](https://playwright.dev/python/) in a container with Chromium and
+Firefox. The image has the browsers but not the Python package, so install that
+into a directory once. Both downloads need the network and about 4 GB:
+
 ```sh
 make setup
-make test-browser
+mkdir /tmp/playwright
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/playwright:/out \
+  mcr.microsoft.com/playwright/python:v1.66.1-noble \
+  pip install --target /out 'playwright==1.66.*'
+PODCASTS_BROWSER_PYLIB=/tmp/playwright make test-browser
 ```
 
-BROWSER_TEST_DETAILS
+The test builds copies of the example sites with a silent recording of four hours,
+serves them inside the container and has no network there. It reports each check as
+`real`, with an actual playback, or `simulated`, where the script sets the
+properties of the audio element.
+
+| Variable | Meaning |
+|---|---|
+| `PODCASTS_BROWSER_PYLIB` | Directory with the Python package. |
+| `PODCASTS_BROWSER_SHOTS` | Directory for screenshots of both views. |
+| `PODCASTS_BROWSER_PYTHON` | A Python with Playwright and its browsers, to use in place of Docker. |
+
+The container has no sound device. Firefox needs one for playback, so there the test
+captures the sound of the element instead.
 
 ## Limitations
 

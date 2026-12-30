@@ -12,7 +12,7 @@ export GOPRIVATE := git.skobk.in
 gofmt-check = @files=$$(gofmt -l $(1)) || exit 1; test -z "$$files" || { echo "gofmt needed:"; echo "$$files"; exit 1; }
 
 .PHONY: setup setup-main check check-main fmt fmt-main fmt-publish vet vet-main \
-	vet-publish test test-publish test-large test-s3 example serve serve-local fixtures clean
+	vet-publish test test-publish test-large test-s3 test-browser example serve serve-local fixtures clean
 
 setup: setup-main ## Install the pinned Hugo and fetch dependencies (needs network access)
 	cd publish-s3 && GOWORK=off go mod download
@@ -55,6 +55,9 @@ test-s3: $(HUGO) ## Test uploads to a real S3 server in a local container; needs
 
 test-large: $(HUGO) ## Test files above 4 GiB; needs about 10 GB below TMPDIR
 	PODCASTS_LARGE_TEST=1 go test -count=1 -timeout 30m -run '^TestHuge' -v ./internal/build
+
+test-browser: $(HUGO) ## Test the player in browsers in a local container; needs Docker
+	PODCASTS_BROWSER_TEST=1 go test -count=1 -timeout 30m -run '^TestBrowser$$' -v ./internal/build
 
 example: $(HUGO) ## Build and verify the example sites
 	$(PODCASTS) build --site exampleSite --hugo $(HUGO)

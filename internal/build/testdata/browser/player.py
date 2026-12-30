@@ -1,0 +1,785 @@
+"""Browser smoke test of the episode player; TestBrowser runs this script.
+
+It serves the two built example sites itself, with byte ranges and switchable
+faults. A check is "real" when the browser itself plays, lays out or fails, and
+"simulated" when media properties or functions are overridden. In Firefox the
+audio goes into a captured stream, because a container has no audio device;
+decoding, time and events stay the browser's own.
+"""
+
+import argparse
+import mimetypes
+import os
+import re
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from playwright.sync_api import sync_playwright
+
+ORIGIN = "http://localhost:8907"
+LONG = "/radio/@example-show/episodes/long/"
+RUSSIAN = "/radio/ru/@example-show/episodes/long/"
+PILOT = "/show/show/pilot/"
+PLAY, SEEK, FULL, RATE, VOLUME = (f"[data-podcast-player={n}]" for n in ("play", "seek", "full", "rate", "volume"))
+STATUS = "podcast-player [role=status]"
+PANEL = "podcast-player .podcast-player"
+COMPACT = "!!document.querySelector('podcast-player[data-podcast-compact]')"
+
+# Runs before the scripts of every page.
+INIT = """window.__csp = [];
+addEventListener('securitypolicyviolation', e => __csp.push(e.violatedDirective + ' ' + e.blockedURI));"""
+CAPTURE = """addEventListener('play', e => { const a = e.target;
+  if (a.mozCaptureStream && !a.__captured) a.__captured = a.mozCaptureStream(); }, true);"""
+
+results = {"ok": 0, "FAIL": 0}
+pages = []  # of the running scenario; a failed check describes the last one
+
+
+def check(name, condition, kind="real"):
+    state, detail = "ok" if condition else "FAIL", ""
+    if not condition and pages:
+        detail = ": " + str(evaluate(pages[-1], """[audio && audio.paused, audio && audio.currentTime, audio && audio.playbackRate,
+            scrollY, document.activeElement.outerHTML.slice(0, 60), player && player.textContent.replace(/\\s+/g, ' ').slice(-90)]"""))
+    results[state] += 1
+    print(f"{state} [{kind}] {name}{detail}", flush=True)
+
+
+# --- Server ---------------------------------------------------------------
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, roots):
+        super().__init__(("127.0.0.1", 8907), Handler)
+        self.roots, self.faults = roots, []
+        self.reset()
+
+    def reset(self):
+        for fault in self.faults:
+            fault["release"].set()
+        self.faults, self.log, self.css = [], [], ""
+
+    def fault(self, part, mode, value=None, suffix=""):
+        """Misbehave for paths that contain part. Modes: noranges, 404, stall
+        (until released), trickle (bytes per second), delay (seconds), cut
+        (nothing from this byte on), rewrite (function of a page)."""
+        self.faults.append({"part": part, "suffix": suffix, "mode": mode, "value": value, "release": threading.Event()})
+        return self.faults[-1]
+
+    def media(self):
+        return [path for path in self.log if path.endswith(".mp3")]
+
+    def handle_error(self, request, client_address):
+        pass  # browsers drop media connections all the time
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        server, path = self.server, self.path.split("?")[0]
+        server.log.append(path)
+        faults = {f["mode"]: f for f in server.faults if f["part"] in path and path.endswith(f["suffix"])}
+        if "delay" in faults:
+            time.sleep(faults["delay"]["value"])
+        if "stall" in faults:
+            faults["stall"]["release"].wait(120)
+        prefix, _, rest = path[1:].partition("/")
+        root = server.roots.get(prefix, "/nowhere")
+        name = os.path.normpath(os.path.join(root, rest))
+        name = os.path.join(name, "index.html") if os.path.isdir(name) else name
+        if path == "/__test.css":
+            return self.reply(200, "text/css", server.css.encode())
+        if "404" in faults or not name.startswith(root) or not os.path.isfile(name):
+            return self.reply(404, "text/plain", b"not found")
+        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if kind == "text/html":
+            with open(name, "rb") as f:
+                body = f.read()
+            if "rewrite" in faults:
+                body = faults["rewrite"]["value"](body)
+            if server.css:  # the policy of the pages forbids inline styles
+                body = body.replace(b"</head>", b'<link rel="stylesheet" href="/__test.css"></head>')
+            return self.reply(200, "text/html; charset=utf-8", body)
+
+        size = os.path.getsize(name)
+        start, end = 0, size - 1
+        ranged = None if "noranges" in faults else re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if ranged:
+            start, end = int(ranged[1]), min(int(ranged[2] or end), end)
+        limit = faults["cut"]["value"] if "cut" in faults else size
+        if start >= limit:
+            self.close_connection = True
+            return
+        headers = {} if "noranges" in faults else {"Accept-Ranges": "bytes"}
+        if ranged:
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        self.head(206 if ranged else 200, kind, end - start + 1, headers)
+        rate = faults.get("trickle", {}).get("value")
+        with open(name, "rb") as f:
+            f.seek(start)
+            left = min(end + 1, limit) - start
+            while left > 0:
+                if rate:
+                    time.sleep(0.1)
+                block = f.read(min(left, rate // 10 if rate and server.faults else 1 << 16))
+                self.wfile.write(block)
+                left -= len(block)
+        self.close_connection = self.close_connection or limit <= end
+
+    def head(self, status, kind, length, headers={}):
+        self.send_response(status)
+        for key, value in {"Content-Type": kind, "Content-Length": str(length), "Cache-Control": "no-store", **headers}.items():
+            self.send_header(key, value)
+        self.end_headers()
+
+    def reply(self, status, kind, body):
+        self.head(status, kind, len(body))
+        self.wfile.write(body)
+
+
+# --- Pages ----------------------------------------------------------------
+
+class Env:
+    def __init__(self, browser, engine, server, shots):
+        self.browser, self.engine, self.server, self.shots = browser, engine, server, shots
+        self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
+
+    def open(self, path, width=1280, height=800, wait=True, goto="load", clock=False, **options):
+        context = self.browser.new_context(viewport={"width": width, "height": height}, **options)
+        context.set_default_timeout(15000)
+        self.contexts.append(context)
+        context.add_init_script(INIT + (CAPTURE if self.engine == "firefox" else ""))
+        context.on("request", lambda r: r.url.startswith((ORIGIN, "data:")) or self.external.append(r.url))
+        page = context.new_page()
+        pages.append(page)
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        if clock:
+            page.clock.install()
+        page.goto(ORIGIN + path, wait_until=goto)
+        if wait:
+            page.wait_for_selector(PANEL, state="attached")
+        return page
+
+    def close(self):
+        """End a scenario; what no page may ever do is checked here."""
+        csp = [v for page in pages for v in evaluate(page, "window.__csp || []")]
+        pages.clear()
+        for context in self.contexts:
+            context.close()
+        if csp or self.external or (self.errors and not self.expect_errors):
+            check(f"no policy violation, foreign request or script error: {csp} {self.external} {self.errors}", False)
+        self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
+        self.server.reset()
+
+
+def evaluate(page, expression, arg=None):
+    """Evaluate with "audio" and "player" in scope."""
+    return page.evaluate("arg => { const audio = document.querySelector('audio'), player = document.querySelector('podcast-player');"
+                         f" return ({expression}); }}", arg)
+
+
+def run(page, statements):
+    evaluate(page, f"(() => {{ {statements} }})()")
+
+
+def until(page, expression, timeout=10):
+    """Poll, because wait_for_function needs eval, which the policy forbids."""
+    end = time.monotonic() + timeout
+    while not evaluate(page, expression):
+        if time.monotonic() > end:
+            return False
+        page.wait_for_timeout(50)
+    return True
+
+
+def shows(page, selector, wanted, timeout=5):
+    return until(page, f"document.querySelector({selector!r}).textContent.trim() === {wanted!r}", timeout)
+
+
+def near(page, seconds, above=0.3, timeout=3):
+    """The position, or up to some seconds after it."""
+    return until(page, f"audio.currentTime > {seconds} - 0.3 && audio.currentTime < {seconds} + {above}", timeout)
+
+
+def strings(page):
+    """The texts that the page gives to the script, in its language."""
+    return evaluate(page, "JSON.parse(document.querySelector('template[data-podcast-strings]').dataset.podcastStrings)")
+
+
+def position(page):
+    return evaluate(page, "audio.currentTime")
+
+
+def seek(page, seconds):
+    return evaluate(page, "player.seek(arg)", seconds)
+
+
+def play(page, past=0.2):
+    page.locator(PLAY).click()
+    return until(page, f"!audio.paused && audio.currentTime > {past}", 15)
+
+
+def focused(page, selector):
+    return evaluate(page, f"document.activeElement === document.querySelector({selector!r})")
+
+
+def box(page, selector):
+    return evaluate(page, f"document.querySelector({selector!r}).getBoundingClientRect().toJSON()")
+
+
+def scroll(page, to="document.documentElement.scrollHeight"):
+    run(page, f"scrollTo(0, {to})")
+
+
+def compact(page, wanted=True):
+    return until(page, COMPACT if wanted else "!" + COMPACT, 5)
+
+
+def reach_end(page):
+    """Scroll to the end, and again once the bar has added room there."""
+    for _ in range(2):
+        scroll(page)
+        compact(page)
+        page.wait_for_timeout(200)
+
+
+# --- Fallback and lifecycle -----------------------------------------------
+
+def native(page, what):
+    state = evaluate(page, """[document.querySelectorAll('audio').length, audio.controls,
+        document.querySelectorAll('.podcast-player').length, audio.getBoundingClientRect().height > 0, audio.src,
+        document.querySelector('[data-podcast-audio] a[href$=".mp3"]')?.href]""")
+    served = page.request.get(state[5], headers={"Range": "bytes=0-2"}).body()
+    check(f"{what}: the native control and the direct link to the file",
+          state[:4] == [1, True, 0, True] and state[5] == state[4] and served == b"ID3")
+
+
+def fallback(env):
+    server = env.server
+    native(env.open(LONG, java_script_enabled=False, wait=False), "without JavaScript")
+    env.close()
+
+    def rewrite(old, new):
+        return lambda: server.fault(LONG, "rewrite", lambda body: re.sub(old, new, body))
+
+    for what, break_it in (
+        ("player.js blocked", lambda: server.fault("/podcasts/player.", "404", suffix=".js")),
+        ("player.css missing", lambda: server.fault("/podcasts/player.", "404", suffix=".css")),
+        ("broken strings", rewrite(rb'data-podcast-strings="\{', b'data-podcast-strings="x{')),
+        ("theme without the head partial", rewrite(rb"<(link|script)[^>]*/podcasts/[^>]*>(</script>)?", b"")),
+    ):
+        break_it()
+        env.expect_errors = True
+        page = env.open(LONG, wait=False)
+        page.wait_for_timeout(300)
+        native(page, what)
+        env.close()
+
+    server.fault("/podcasts/player.", "delay", 3, suffix=".js")
+    page = env.open(LONG, wait=False, goto="commit")
+    page.wait_for_selector("audio")
+    run(page, "window.__audio = audio; audio.focus()")
+    page.keyboard.press("Space")
+    check("late script: the native control plays before it",
+          until(page, "!audio.paused && audio.currentTime > 0.3", 2) and not page.query_selector(PANEL))
+    run(page, "window.__pauses = 0; audio.addEventListener('pause', () => __pauses++)")
+    page.wait_for_selector(PANEL, state="attached")
+    check("late script: playback goes on in the same element, and focus moves to Play",
+          until(page, f"audio.currentTime > {position(page) + 0.3}") and evaluate(page, "audio === __audio && __pauses === 0")
+          and focused(page, PLAY) and shows(page, PLAY + " span", strings(page)["pause"]))
+
+
+def one_of_each(page, what):
+    """One panel, one listener for each control, no native controls."""
+    single = evaluate(page, "document.querySelectorAll('audio, .podcast-player').length === 2 && !audio.controls")
+    run(page, "audio.pause(); audio.currentTime = 100")
+    page.wait_for_timeout(100)
+    page.locator("[data-podcast-skip='30']").click()
+    skipped = near(page, 130)
+    run(page, "window.__events = []; audio.onplay = () => __events.push('play'); audio.onpause = () => __events.push('pause')")
+    page.locator(PLAY).click()
+    page.wait_for_timeout(500)
+    check(f"{what}: one panel, a skip moves once, a click toggles once",
+          single and skipped and evaluate(page, "__events") == ["play"])
+    run(page, "audio.pause()")
+
+
+def lifecycle(env):
+    page = env.open(LONG)
+    page.add_script_tag(url=evaluate(page, "document.querySelector('script[src*=\"/player.\"]').src"))
+    one_of_each(page, "script run again")
+    play(page, position(page) + 0.3)
+    run(page, "const next = player.nextSibling, parent = player.parentNode; player.remove(); parent.insertBefore(player, next)")
+    check("removed and appended while playing: playback goes on", until(page, f"audio.currentTime > {position(page) + 0.5}"))
+    one_of_each(page, "removed and appended")
+    run(page, "player.replaceWith(player.cloneNode(true))")
+    one_of_each(page, "replaced by a clone")
+    run(page, "window.__player = player; player.remove()")
+    check("removal restores the native control", page.evaluate("__player.querySelector('audio').controls"))
+
+
+def enhancement(env):
+    fallback(env)
+    env.close()
+    lifecycle(env)
+
+
+# --- Playback -------------------------------------------------------------
+
+def short(env):
+    page = env.open(PILOT)
+    texts = strings(page)
+    check("short recording: plays to the end and offers to play again",
+          play(page, 0.1) and until(page, "audio.ended") and shows(page, PLAY + " span", texts["replay"]))
+    page.locator(PLAY).click()
+    check("play again starts from the beginning", until(page, "!audio.paused && audio.currentTime < 0.6", 3))
+
+
+def long_recording(env):
+    page = env.open(LONG)
+    elapsed, total = "[data-podcast-player=elapsed]", "[data-podcast-player=total]"
+    page.wait_for_timeout(1000)
+    check("before play: nothing requested, the stated duration is shown", not env.server.media() and shows(page, total, "4:00:00"))
+    seek(page, 600)
+    check("a seek before play is shown and requests nothing", shows(page, elapsed, "0:10:00") and not env.server.media())
+    check("play starts there, and the real duration replaces the stated one",
+          play(page, 600.2) and position(page) < 610 and shows(page, total, "4:01:40"))
+
+    page.locator(PLAY).click()
+    duration = evaluate(page, "audio.duration")
+    for start, skip, wanted in ((100, "30", 130), (5, "-15", 0), (duration - 10, "30", "audio.duration")):
+        seek(page, start)
+        page.locator(f"[data-podcast-skip='{skip}']").click()
+        # The end is read anew: Firefox corrects its estimate and may end a little after it.
+        check(f"skip {skip} from {start:.0f}, clamped to the recording", near(page, wanted, 2) and evaluate(page, "audio.paused"))
+    seek(page, 100)
+    page.locator(SEEK).focus()
+    for key, wanted in (("ArrowRight", 105), ("Shift+ArrowLeft", 104), ("PageUp", 164), ("PageDown", 104), ("Home", 0),
+                        ("End", "audio.duration")):
+        page.keyboard.press(key)
+        check(f"key {key} on the position", near(page, wanted, 2 if key == "End" else 0.3))
+    replay = shows(page, PLAY + " span", strings(page)["replay"])
+    page.locator(PLAY).click()
+    check("paused at the end, one press of Play again plays from the start",
+          replay and until(page, "!audio.paused && audio.currentTime > 0.2 && audio.currentTime < 5", 5))
+
+    r = box(page, SEEK)
+    y = r["y"] + r["height"] / 2
+
+    def drag():
+        run(page, "audio.currentTime = 1450")  # the handle is at a tenth
+        until(page, "!audio.seeking")
+        page.mouse.move(r["x"] + r["width"] * 0.1, y)
+        page.mouse.down()
+        page.mouse.move(r["x"] + r["width"] * 0.5, y, steps=5)
+
+    def undisturbed():
+        return 1450 <= position(page) < 1470 and not evaluate(page, "audio.paused")
+
+    drag()
+    page.wait_for_timeout(700)
+    check("a drag previews while playback goes on", undisturbed() and page.locator(elapsed).text_content() > "1:50")
+    page.mouse.up()
+    check("release takes the position", until(page, "Math.abs(audio.currentTime / audio.duration - 0.5) < 0.05", 3))
+    drag()
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    check("Escape during a drag leaves playback alone", undisturbed())
+
+
+def one_recording(env):
+    page = env.open(LONG, width=800, height=600)
+    run(page, "window.__audio = audio; window.__lost = [];"
+              " ['emptied', 'error'].forEach(t => audio.addEventListener(t, () => __lost.push(t)))")
+    page.locator(RATE).select_option(value="1.25")
+    page.locator(VOLUME).fill("40")
+    play(page, 1)
+    scroll(page)
+    in_bar = compact(page)
+    page.locator(PLAY).click()
+    paused = position(page)
+    page.wait_for_timeout(300)
+    page.locator(PLAY).click()
+    check("one recording: compact after scrolling, paused and resumed there",
+          in_bar and until(page, f"audio.currentTime > {paused + 0.3}") and position(page) < paused + 3)
+    page.locator(FULL).click()
+    full = compact(page, False)
+    r = box(page, PANEL)
+    check("Show full player: the full view in the window, focus on Play",
+          full and r["top"] >= 0 and r["bottom"] <= 600 and focused(page, PLAY))
+    state = evaluate(page, "[audio === __audio, audio.paused, audio.playbackRate, audio.volume, __lost.length]")
+    check("one recording: same element, speed and volume, never reloaded", state == [True, False, 1.25, 0.4, 0])
+
+
+def playback(env):
+    for scenario in (short, long_recording, one_recording):
+        scenario(env)
+        env.close()
+
+
+# --- Compact view ---------------------------------------------------------
+
+def above_bar(page):
+    """Whether the end of the page is above the bar."""
+    bottom = evaluate(page, "Math.max(...[...document.querySelectorAll('main :is(a, p, li, dt, dd, pre, table, h2, summary)')]"
+                            ".filter(e => !e.closest('.podcast-player') && e.checkVisibility())"
+                            ".map(e => e.getBoundingClientRect().bottom))")
+    return bottom <= box(page, PANEL)["top"] + 1
+
+
+def start_compact(env, css="", width=800, height=600):
+    env.server.css = css
+    page = env.open(LONG, width=width, height=height)
+    play(page)
+    reach_end(page)
+    return page
+
+
+def compact_view(env):
+    page = env.open(LONG, width=800, height=600)
+    play(page)
+    reach_end(page)
+    check("compact view at the bottom when the player is above the window, the end of the page above it",
+          compact(page) and abs(box(page, PANEL)["bottom"] - 600) < 1 and above_bar(page))
+    scroll(page, 0)
+    page.set_viewport_size({"width": 800, "height": 300})
+    check("compact view when the player is below the window", compact(page) and box(page, "podcast-player")["top"] >= 300)
+    page.set_viewport_size({"width": 800, "height": 600})
+
+    page.locator(SEEK).focus()
+    covered = []
+    for _ in range(45):
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(100)  # until the bar has followed the scroll
+        # A box taller than the space above the bar cannot be fully visible.
+        covered += evaluate(page, """(() => { const e = document.activeElement, r = e.getBoundingClientRect();
+            const bar = document.querySelector('.podcast-player').getBoundingClientRect();
+            const bad = e !== document.body && !e.closest('podcast-player') && player.hasAttribute('data-podcast-compact')
+                && r.bottom > bar.top + 1 && r.top < bar.bottom && (r.height < bar.top || r.top >= bar.top - 1);
+            return bad ? [e.textContent.trim().slice(0, 30)] : []; })()""")
+    check(f"Tab never leaves focus covered by the bar {covered[:4]}", not covered)
+
+    # One jump from the full view: the bar appears after the browser has scrolled.
+    scroll(page, 0)
+    compact(page, False)
+    page.locator(PLAY).focus()
+    run(page, "document.querySelector('main summary').focus()")
+    compact(page)
+    page.wait_for_timeout(300)
+    check("focus that jumps to the end is not left under the bar",
+          box(page, "main summary")["bottom"] <= box(page, PANEL)["top"] + 1)
+
+    scroll(page, 0)
+    compact(page, False)
+    page.locator(PLAY).focus()
+    for _ in range(4):
+        page.keyboard.press("PageDown")
+        page.wait_for_timeout(150)
+    kept = compact(page) and focused(page, PLAY)
+    page.keyboard.press("Space")
+    check("focus stays on Play through PageDown, and Space pauses", kept and until(page, "audio.paused", 3) and focused(page, PLAY))
+    env.close()
+
+    page = start_compact(env, width=320, height=256)
+    check("320x256: one row, less than a quarter of the height", box(page, PANEL)["height"] < 64 and above_bar(page))
+    env.close()
+    page = start_compact(env, "body::after { content: ''; position: fixed; inset: auto 0 0; block-size: 60px }"
+                              ".podcast { --podcast-player-offset: 60px }")
+    check("offset on .podcast: the bar is above a bar of the theme, the end of the page above both",
+          abs(box(page, PANEL)["bottom"] - 540) < 1 and above_bar(page))
+    env.close()
+
+    env.server.css = "main { transform: translateZ(0) }"
+    page = env.open(LONG, width=800, height=600)
+    play(page)
+    misplaced = []
+    height = evaluate(page, "document.documentElement.scrollHeight")
+    for y in (700, height // 2, height - 900, height - 600):
+        scroll(page, y)
+        page.wait_for_timeout(250)
+        misplaced += [y] if evaluate(page, COMPACT) and abs(box(page, PANEL)["bottom"] - 600) > 1 else []
+    check(f"inside a transformed element there is no misplaced bar {misplaced}", not misplaced)
+
+
+# --- Failures and simulated states ----------------------------------------
+
+def resumes(page, seconds):
+    """Whether it plays again from there, at the speed chosen before."""
+    return (until(page, f"!audio.paused && audio.currentTime > {seconds + 0.2} && audio.currentTime < {seconds + 15}", 15)
+            and evaluate(page, "audio.playbackRate") == 1.5)
+
+
+def refused_and_missing(env):
+    server = env.server
+    page = env.open(LONG)
+    texts = strings(page)
+    run(page, """const original = audio.play.bind(audio);
+        audio.play = () => { audio.play = original; return Promise.reject(new DOMException('no', 'NotAllowedError')); }""")
+    page.locator(PLAY).click()
+    check("refused play(): a message, the button says Play",
+          shows(page, STATUS, texts["blocked"]) and shows(page, PLAY + " span", texts["play"]), "simulated")
+    check("refused play(): the next press works", play(page) and shows(page, STATUS, ""), "simulated")
+    env.close()
+
+    server.fault(".mp3", "404")
+    page = env.open(LONG)
+    page.locator(RATE).select_option(value="1.5")
+    seek(page, 600)
+    page.locator(PLAY).click()
+    offered = shows(page, PLAY + " span", texts["retry"], 10) and shows(page, STATUS, texts["failed"])
+    count = len(server.media())
+    page.wait_for_timeout(2000)
+    check("missing file: Try again, a message, the link, and no automatic retry",
+          offered and len(server.media()) == count and page.locator("[data-podcast-audio] a[href$='.mp3']").is_visible())
+    server.faults.clear()
+    page.locator(PLAY).click()
+    check("repaired: Try again plays at the same position and speed", resumes(page, 600))
+
+
+def connection_cut(env):
+    env.server.fault(".mp3", "cut", 2_000_000)  # the first 500 seconds
+    # Slow, so that the cut is not reached before the seek: a browser may then
+    # take what has arrived for all that can be chosen.
+    env.server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    texts = strings(page)
+    page.locator(RATE).select_option(value="1.5")
+    play(page)
+    seek(page, 3000)
+    # Either the browser reports a failure, or it keeps waiting and retries by
+    # itself; then the player offers to load again after a while.
+    if shows(page, PLAY + " span", texts["retry"]):
+        check("connection cut: a message", shows(page, STATUS, texts["network"]))
+        page.wait_for_timeout(2000)
+        presses = 1
+    else:
+        check("connection cut: a message that it takes long", shows(page, STATUS, texts["slow"], 20))
+        presses = 2  # pause, then play
+    env.server.faults.clear()
+    for _ in range(presses):
+        page.locator(PLAY).click()
+    check("connection cut, repaired: playback resumes at the same position and speed", resumes(page, 3000))
+
+
+def waiting(env):
+    server = env.server
+    server.fault(".mp3", "trickle", 2000)
+    page = env.open(LONG)
+    texts = strings(page)
+    page.locator(PLAY).click()
+    check("data that trickles in: Loading soon after the press", shows(page, STATUS, texts["loading"], 2.5) and server.media())
+    env.close()
+
+    stall = server.fault(".mp3", "stall")
+    page = env.open(LONG, clock=True)
+    page.locator(PLAY).click()
+    page.clock.run_for(500)
+    early = page.locator(STATUS).text_content()
+    page.clock.run_for(1000)
+    check("stall: Loading after a second, not at once", early == "" and shows(page, STATUS, texts["loading"]))
+    page.clock.run_for(15000)
+    check("stall: a message that it takes long", shows(page, STATUS, texts["slow"]))
+    page.locator(PLAY).click()
+    run(page, "window.__loads = 0; audio.addEventListener('loadstart', () => __loads++)")
+    stall["release"].set()
+    server.faults.remove(stall)
+    gone = shows(page, STATUS, "", 15)
+    page.locator(PLAY).click()
+    check("paused, then data: the message goes, and Play goes on without loading again",
+          gone and until(page, "!audio.paused && audio.currentTime > 0.3", 15) and evaluate(page, "__loads") == 0)
+    env.close()
+
+    server.fault(".mp3", "noranges")
+    server.fault(".mp3", "trickle", 40_000)  # so that not all of it is there
+    page = env.open(LONG)
+    play(page, 1)
+    before = position(page)
+    moved = seek(page, 14000)
+    page.wait_for_timeout(500)
+    check("no byte ranges: a position is refused with a message, without a jump",
+          not moved and before <= position(page) < before + 5 and shows(page, STATUS, strings(page)["unseekable"]))
+
+
+def durations(env):
+    page = env.open(LONG)
+    run(page, """window.__duration = NaN; window.__time = 0;
+        Object.defineProperty(audio, 'duration', {get: () => __duration});
+        Object.defineProperty(audio, 'currentTime', {get: () => __time, set: v => __time = v});""")
+    for what, duration, at, wanted in (
+        ("unknown: the stated one", "NaN", "0", "4:00:00"), ("infinite, negative time", "Infinity", "-5", "4:00:00"),
+        ("corrected shorter", "100", "0", "1:40"), ("corrected longer", "20000", "NaN", "5:33:20"),
+        ("stated one too short", "NaN", "15000", "–:––"), ("over 100 hours", "400000", "399999", "111:06:40"),
+    ):
+        run(page, f"__duration = {duration}; __time = {at}; audio.dispatchEvent(new Event('durationchange'))")
+        shown = evaluate(page, f"""player.querySelector('.podcast-player').textContent
+            + document.querySelector('{SEEK}').getAttribute('aria-valuetext')""")
+        check(f"duration {what}: {wanted}", shows(page, "[data-podcast-player=total]", wanted)
+              and not re.search(r"NaN|Infinity|undefined|(?<![\w–])-\d", shown), "simulated")
+
+
+def quiet(env):
+    page = env.open(LONG)
+    play(page, 1)
+    page.locator(SEEK).focus()
+    page.wait_for_timeout(300)
+    run(page, f"""window.__changes = 0;
+        new MutationObserver(() => __changes++).observe(document.querySelector('{STATUS}'),
+            {{childList: true, characterData: true, subtree: true}});
+        new MutationObserver(() => __changes++).observe(document.querySelector('{SEEK}'),
+            {{attributeFilter: ['aria-valuetext', 'aria-label']}});""")
+    before = position(page)
+    page.wait_for_timeout(3000)
+    check("while playing, no change of the live region or of the focused slider's text",
+          evaluate(page, "__changes") == 0 and position(page) > before + 2)
+
+
+def failures(env):
+    for scenario in (refused_and_missing, connection_cut, waiting, durations, quiet):
+        scenario(env)
+        env.close()
+
+
+# --- Layout and integration -----------------------------------------------
+
+# The contrast of each text against the backgrounds painted below it.
+CONTRAST = """(() => {
+    const c = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+    const paint = value => { c.fillStyle = value; c.fillRect(0, 0, 1, 1); };
+    const light = () => { const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => { v /= 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    return [...document.querySelectorAll('.podcast-player :is(span, select)')]
+        .filter(e => e.textContent.trim() && e.getBoundingClientRect().width > 2).map(e => {
+            const chain = []; for (let n = e; n; n = n.parentElement) chain.unshift(n);
+            paint('white'); chain.forEach(n => paint(getComputedStyle(n).backgroundColor));
+            const back = light(); paint(getComputedStyle(e).color); const front = light();
+            return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05); });
+})()"""
+
+
+def fits(page, what, width):
+    """No horizontal overflow; the controls are inside and at least 24 px."""
+    wrong = evaluate(page, """[...document.querySelectorAll('.podcast-player :is(button, select, input)')]
+        .filter(e => e.getClientRects().length).filter(e => { const r = e.getBoundingClientRect();
+            return r.left < 0 || r.right > arg || Math.min(r.width, r.height) < 24; })
+        .map(e => e.dataset.podcastPlayer || e.dataset.podcastSkip)""", width)
+    overflow = evaluate(page, "document.documentElement.scrollWidth - document.documentElement.clientWidth")
+    check(f"{what}: no overflow ({overflow} px), targets inside and at least 24 px {wrong}", overflow <= 0 and not wrong)
+
+
+def accessible(page, what):
+    """Names of the controls, and a tab order that follows their places."""
+    snapshot = page.locator(PANEL).aria_snapshot()
+    unnamed = re.findall(r"- (?:button|slider|combobox|region)\b(?! \").*", snapshot)
+    check(f"{what}: every control has a name {unnamed}", not unnamed and "- slider" in snapshot)
+    page.locator(PLAY).focus()
+    stops = []
+    while len(stops) < 12 and (stop := evaluate(page, """(() => { const e = document.activeElement;
+            if (!e.closest('.podcast-player')) return null;
+            const r = e.getBoundingClientRect(), y = e.closest('[data-podcast-compact]') ? 0 : scrollY;
+            return [e.dataset.podcastPlayer || e.dataset.podcastSkip, r.top + r.height / 2 + y, r.left]; })()""")):
+        stops.append(stop)
+        page.keyboard.press("Tab")
+    wrong = [(a[0], b[0]) for a, b in zip(stops, stops[1:])
+             if not (b[1] > a[1] + 16 or (abs(b[1] - a[1]) <= 16 and b[2] > a[2]))]
+    check(f"{what}: tab order is the visual order {wrong}", len(stops) > 3 and not wrong)
+
+
+def both_views(env, path, look, **options):
+    page = env.open(path, **options)
+    look(page, "full")
+    play(page)
+    reach_end(page)
+    look(page, "compact")
+    env.close()
+
+
+def layout(env):
+    for path, language in ((LONG, "en"), (RUSSIAN, "ru")):
+        for width in (320, 1280):
+            def look(page, view):
+                fits(page, f"{language} {width} {view}", width)
+                accessible(page, f"{language} {width} {view}")
+                run(page, "document.activeElement.blur()")
+
+            both_views(env, path, look, width=width, height=700)
+        env.server.css = "html { font-size: 200% }"
+        both_views(env, path, lambda page, view: fits(page, f"200% text, {language} 320 {view}", 320), width=320)
+
+    def contrast(page, view):
+        weak = [round(ratio, 2) for ratio in evaluate(page, CONTRAST) if ratio < 4.5]
+        check(f"dark, {view}: text contrast is at least 4.5 {weak}", not weak)
+
+    both_views(env, LONG, contrast, width=320, color_scheme="dark")
+    if env.shots:
+        screenshots(env)
+    integration(env)
+
+
+def screenshots(env):
+    for path, language, width, scheme in ((path, language, width, scheme) for path, language in ((LONG, "en"), (RUSSIAN, "ru"))
+                                          for width in (375, 1280) for scheme in ("light", "dark")):
+        def shoot(page, view):
+            if view == "full":
+                page.locator("podcast-player").scroll_into_view_if_needed()
+            run(page, "document.activeElement.blur()")
+            page.screenshot(path=f"{env.shots}/{env.engine}-{language}-{width}-{scheme}-{view}.png")
+
+        both_views(env, path, shoot, width=width, height=700, color_scheme=scheme)
+
+
+def integration(env):
+    for what, path in (("archive", "/radio/@example-show/episodes/"), ("show page", "/radio/@example-show/")):
+        env.open(path, wait=False).wait_for_timeout(500)
+        check(f"{what}: neither player file nor recording is requested",
+              not env.server.media() and not any("/podcasts/player." in p for p in env.server.log))
+        env.close()
+    page = env.open("/radio/@example-show/follow/", wait=False)
+    if env.engine == "chromium":
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=ORIGIN)
+    button = page.locator("[data-podcast-copy]").first
+    button.click()
+    check("the copy button still works",
+          shows(page, "[data-podcast-follow] [role=status]", button.get_attribute("data-podcast-copied")))
+
+
+GROUPS = {"enhancement": enhancement, "playback": playback, "compact": compact_view, "failures": failures, "layout": layout}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--radio", required=True)
+    parser.add_argument("--show", required=True)
+    parser.add_argument("--engine", choices=["chromium", "firefox"], required=True)
+    parser.add_argument("--group", choices=GROUPS, required=True)
+    parser.add_argument("--shots")
+    args = parser.parse_args()
+    server = Server({"radio": os.path.abspath(args.radio), "show": os.path.abspath(args.show)})
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    started = time.monotonic()
+    with sync_playwright() as p:
+        # Nothing but this server is reachable, also outside a container.
+        browser = getattr(p, args.engine).launch(proxy={"server": "http://127.0.0.1:9", "bypass": "localhost"})
+        env = Env(browser, args.engine, server, args.shots)
+        try:
+            GROUPS[args.group](env)
+            env.close()
+        except Exception:
+            traceback.print_exc(file=sys.stdout)
+            pages.clear()
+            check("the group ran to its end, see the traceback above", False)
+        browser.close()
+    server.shutdown()
+    print(f"{args.engine} {args.group}: {results['ok']} ok, {results['FAIL']} failed, {time.monotonic() - started:.0f} s")
+    sys.exit(1 if results["FAIL"] else 0)
+
+
+if __name__ == "__main__":
+    main()
