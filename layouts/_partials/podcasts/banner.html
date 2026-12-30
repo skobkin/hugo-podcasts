@@ -1,4 +1,4 @@
 {{- /* The banner of a show or episode. Context: dict with "ref" and "title". */ -}}
 {{- with .ref -}}
-  {{- partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_banner_alt" (dict "Title" $.title)) "class" "podcast-banner") -}}
+  {{- partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_banner_alt" (dict "Title" $.title)) "class" "podcast-banner" "label" (T "podcasts_banner_file" (dict "Title" $.title)) "details" false) -}}
 {{- end -}}

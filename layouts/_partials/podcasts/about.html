@@ -21,11 +21,11 @@
       <dt>{{ T "podcasts_categories" }}</dt>
       <dd data-podcast-categories>
         {{- /* Category names come from the English list used by directories. */}}
-        <ul lang="en">
+        <ul lang="en" role="list">
           {{- range . }}
             <li>{{ .name }}
               {{- with .subcategories }}
-                <ul>
+                <ul role="list">
                   {{- range . }}
                     <li>{{ . }}</li>
                   {{- end }}

@@ -6,7 +6,7 @@
   Context: page.
 */ -}}
 {{- if strings.TrimSpace (replaceRE `(?s)<!--(?:-?>|.*?--!?>)` "" .Content) -}}
-  <div class="podcast-text">{{ .Content }}</div>
+  {{- partial "podcasts/content.html" . -}}
 {{- else -}}
   {{- with strings.TrimSpace .Description -}}
     <p class="podcast-description" data-podcast-description>{{ . }}</p>

@@ -11,7 +11,7 @@
   {{- range $credits }}{{ $ids = $ids | append .person }}{{ end -}}
   <section data-podcast-credits>
     <h2>{{ T "podcasts_credits" }}</h2>
-    <ul>
+    <ul role="list">
       {{- range $id := uniq $ids }}
         {{- with index $catalog.people $id }}
           {{- $name := partial "podcasts/person-name.html" (dict "page" $page "person" .) }}

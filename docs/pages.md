@@ -175,6 +175,12 @@ To change more:
   `layouts/_partials/podcasts/show-page.html`. You then miss later changes of the
   module's template.
 
+Wide code and tables in a text do not widen the page. A long line of fenced code
+scrolls within its block, and one of indented code wraps. A text with a table
+scrolls sideways as a whole, also by keyboard. Without a script the module cannot
+tell whether the table fits, so such a text is always a keyboard stop. All this
+needs the module's style, so call [`podcasts/head.html`](#minimal-integration).
+
 ### Content Security Policy
 
 The pages have no inline styles or scripts, so a strict policy works:
@@ -210,9 +216,9 @@ few strings. To list such strings, run `podcasts prepare` and then
 WARN  i18n|MISSING_TRANSLATION|ru|podcasts_listen
 ```
 
-These strings are no longer used. A copy that still has them does no harm:
-`podcasts_back_to_show`, `podcasts_episode_type`, `podcasts_episode_number`,
-`podcasts_duration` and `podcasts_audio`.
+The module keeps these strings only for copies of earlier templates; its own
+pages do not use them: `podcasts_back_to_show`, `podcasts_episode_type`,
+`podcasts_episode_number`, `podcasts_duration` and `podcasts_audio`.
 
 ## Text and imported content
 
@@ -318,8 +324,11 @@ For scripts, styles and tests made for earlier pages of the module:
   episode has one.
 - Own translations need the [new strings](#interface-strings).
 - A copy of an older template of the module, such as `show-page.html` or
-  `episode-page.html`, must be made again from the current one: the partials it
-  calls have changed, and the old copy would lose the links to the media.
+  `episode-page.html`, keeps its links to the media and its labels. The partials
+  it calls are the current ones, so the episode list differs and, with an archive,
+  has only the five newest. It lacks the new parts, so making the copy again from
+  the current template is recommended. Under the current pages, an older copy of
+  `image.html` or `asset-details.html` works too, but links some files twice.
 
 ## Limitations
 

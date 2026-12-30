@@ -22,7 +22,7 @@
 {{- if $items -}}
   {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) }}
   <nav class="podcast-nav" aria-label="{{ T "podcasts_show_navigation" (dict "Title" $title.title) }}">
-    <ul>
+    <ul role="list">
       <li><a href="{{ $title.url }}"{{ with $title.lang }} hreflang="{{ . }}"{{ end }}{{ if eq $current "show" }} aria-current="page"{{ end }}>{{ T "podcasts_nav_show" }}</a></li>
       {{- range $items }}
         <li><a href="{{ .url }}"{{ if eq $current .name }} aria-current="page"{{ end }}>{{ .label }}</a></li>

@@ -90,11 +90,28 @@ other = "Inline chapters"
 [podcasts_categories]
 other = "Categories"
 
+# Kept for copies of earlier templates, as are podcasts_episode_type,
+# podcasts_episode_number, podcasts_duration and podcasts_audio.
+[podcasts_back_to_show]
+other = "All episodes of"
+
 [podcasts_published]
 other = "Published"
 
+[podcasts_episode_type]
+other = "Kind of episode"
+
 [podcasts_season]
 other = "Season"
+
+[podcasts_episode_number]
+other = "Episode number"
+
+[podcasts_duration]
+other = "Duration in seconds"
+
+[podcasts_audio]
+other = "Audio"
 
 [podcasts_audio_file]
 other = "Audio file of “{{ .Title }}”"

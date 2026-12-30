@@ -1,16 +1,17 @@
 {{- /*
-  Names one file and lists what a consumer needs to check a download. Only a
-  file that the page does not link elsewhere is linked here.
-  Context: dict with "ref", "label" and optionally "link".
+  Links one file and lists what a consumer needs to check a download. A page
+  that links the file elsewhere passes "link" false to print only the name.
+  Copies of earlier templates pass no "link" and expect the link.
+  Context: dict with "ref", "label" and optionally "hreflang" and "link".
 */ -}}
 {{- $context := . -}}
 {{- with partial "podcasts/asset.html" .ref -}}
   <div class="podcast-file">
     <p>
-      {{- if $context.link -}}
-        {{- partial "podcasts/asset-link.html" (dict "ref" .ref "label" $context.label) -}}
-      {{- else -}}
+      {{- if eq $context.link false -}}
         {{- $context.label -}}
+      {{- else -}}
+        {{- partial "podcasts/asset-link.html" (dict "ref" .ref "label" $context.label "hreflang" $context.hreflang) -}}
       {{- end -}}
     </p>
     <dl>

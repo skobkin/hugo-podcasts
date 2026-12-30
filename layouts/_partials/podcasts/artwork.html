@@ -1,4 +1,4 @@
 {{- /* The artwork of a show or episode. Context: dict with "ref" and "title". */ -}}
 {{- with .ref -}}
-  {{- partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_artwork_alt" (dict "Title" $.title)) "class" "podcast-artwork" "width" 160) -}}
+  {{- partial "podcasts/image.html" (dict "ref" . "alt" (T "podcasts_artwork_alt" (dict "Title" $.title)) "class" "podcast-artwork" "width" 160 "label" (T "podcasts_artwork_file" (dict "Title" $.title)) "details" false) -}}
 {{- end -}}

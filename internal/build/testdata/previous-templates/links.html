@@ -1,0 +1,16 @@
+{{- /*
+  A titled list of listening platforms or social profiles.
+  Context: dict with "links", "heading" and "kind" ("platforms" or "social").
+*/ -}}
+{{- $kind := .kind -}}
+{{- $heading := .heading -}}
+{{- with .links -}}
+  <section data-podcast-links="{{ $kind }}">
+    <h2>{{ $heading }}</h2>
+    <ul>
+      {{- range . }}
+        <li{{ with .platform }} data-podcast-platform="{{ . }}"{{ end }}><a href="{{ .url }}">{{ .name }}</a></li>
+      {{- end }}
+    </ul>
+  </section>
+{{- end -}}

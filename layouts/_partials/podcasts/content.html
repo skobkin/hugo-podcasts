@@ -1,0 +1,11 @@
+{{- /*
+  The Markdown text of a page. Code scrolls or wraps by the style sheet alone. A
+  table would widen the page, so a text with one scrolls sideways as a whole, by
+  keyboard too; the table itself stays as it is and keeps its semantics.
+  Context: page.
+*/ -}}
+{{- if strings.Contains .Content "<table" -}}
+  <div class="podcast-text"><div class="podcast-scroll" tabindex="0" role="group" aria-label="{{ .Title }}">{{ .Content }}</div></div>
+{{- else -}}
+  <div class="podcast-text"><div>{{ .Content }}</div></div>
+{{- end -}}

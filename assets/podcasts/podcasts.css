@@ -8,7 +8,7 @@
 .podcast {
   max-inline-size: var(--podcast-width, 100%);
   line-height: 1.5;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .podcast [hidden] {
@@ -44,6 +44,20 @@
 .podcast ul,
 .podcast ol {
   padding-inline-start: 1.25rem;
+}
+
+/* The only rule that removes markers. Safari drops the semantics of a list
+   without them unless it has role="list", so only such lists lose theirs; a copy
+   of an earlier template without the role keeps its markers. */
+.podcast ul[role="list"] {
+  padding: 0;
+  list-style: none;
+}
+
+/* The profiles of a person in the credits index. */
+.podcast [data-podcast-contributor] > ul:not([data-podcast-appearances]) {
+  padding-inline-start: 1.25rem;
+  list-style: disc;
 }
 
 .podcast img {
@@ -184,9 +198,7 @@ a.podcast-button:visited {
   flex-wrap: wrap;
   gap: 0 1.25rem;
   margin-block: var(--podcast-gap, 1.5rem);
-  padding: 0;
   border-block-end: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  list-style: none;
 }
 
 .podcast-nav a {
@@ -201,11 +213,6 @@ a.podcast-button:visited {
 }
 
 /* Episodes */
-
-.podcast ul.podcast-episodes {
-  padding: 0;
-  list-style: none;
-}
 
 .podcast-episodes li {
   padding-block: 0.75rem;
@@ -229,17 +236,63 @@ a.podcast-button:visited {
   margin-block-end: 0.5rem;
 }
 
-/* Lists of links, credits and facts */
+/* Wide content of a text. Code and tables scroll by themselves, not the page.
+   The text is a grid so that its smallest width is 0 in any layout of a theme,
+   also where the content is a grid or flex item; its preferred width stays. */
 
-.podcast [data-podcast-links] ul,
-.podcast [data-podcast-transcripts] ul,
-.podcast [data-podcast-credits] > ul,
-.podcast [data-podcast-appearances] {
-  padding: 0;
-  list-style: none;
+.podcast-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-end: 0.75rem;
 }
 
-.podcast [data-podcast-links] ul {
+/* Margins inside a grid do not collapse with those outside. These keep the usual
+   distance to what is above and below the text. */
+.podcast-text > div > :first-child {
+  margin-block-start: 0;
+}
+
+.podcast-text > div > :last-child {
+  margin-block-end: 0;
+}
+
+.podcast-text:has(> div > h2:first-child) {
+  margin-block-start: calc(var(--podcast-gap, 1.5rem) * 1.5);
+}
+
+.podcast pre {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+/* Not every browser scrolls a block without tabindex by keyboard, so it wraps. */
+.podcast pre:not([tabindex]) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The padding keeps focus outlines inside from being cut, and the margins keep
+   the text where it would be without it. */
+.podcast-scroll {
+  overflow-x: auto;
+  margin-block: -5px;
+  margin-inline-start: -5px;
+  padding: 5px;
+}
+
+/* "anywhere" would let a column shrink to one letter. */
+.podcast td,
+.podcast th,
+.podcast td a,
+.podcast th a,
+.podcast td code,
+.podcast th code {
+  overflow-wrap: break-word;
+}
+
+/* Lists of links, credits and facts */
+
+.podcast [data-podcast-links] ul[role="list"] {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
@@ -275,14 +328,12 @@ a.podcast-button:visited {
   vertical-align: middle;
 }
 
-.podcast [data-podcast-person] ul,
-.podcast [data-podcast-appearances] ul {
+.podcast [data-podcast-person] ul[role="list"],
+.podcast [data-podcast-appearances] ul[role="list"] {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1rem;
   margin: 0.25rem 0 0;
-  padding: 0;
-  list-style: none;
 }
 
 .podcast dd {
@@ -291,11 +342,9 @@ a.podcast-button:visited {
 
 .podcast-about dd ul {
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.podcast-about dd ul ul {
+.podcast-about dd ul ul[role="list"] {
   padding-inline-start: 1rem;
 }
 

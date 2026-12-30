@@ -18,7 +18,9 @@
 {{- end -}}
 <article class="podcast" data-podcast-credits-index>
   <h1>{{ $page.Title }}</h1>
-  {{ $page.Content }}
+  {{- if strings.TrimSpace (replaceRE `(?s)<!--(?:-?>|.*?--!?>)` "" $page.Content) }}
+    {{ partial "podcasts/content.html" $page }}
+  {{- end }}
   {{- /* The catalog lists people by ID, and the sort is stable. */}}
   {{- range sort $contributors "name" }}
     {{- $name := .name }}
@@ -31,7 +33,7 @@
         {{- $title := partial "podcasts/translation.html" (dict "page" $page "pages" $show.pages "primary" $show.primaryLanguage) }}
         {{- /* The heading is only context. A credit for the show itself is a list item. */}}
         <h3{{ with $title.lang }} lang="{{ . }}"{{ end }}>{{ $title.title }}</h3>
-        <ul data-podcast-appearances="{{ $show.id }}">
+        <ul data-podcast-appearances="{{ $show.id }}" role="list">
           {{- with .credits }}
             <li data-podcast-appearance="show">{{ partial "podcasts/appearance.html" (dict "title" $title "kind" (T "podcasts_appearance_show") "credits" .) }}</li>
           {{- end }}

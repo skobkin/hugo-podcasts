@@ -1,5 +1,5 @@
 {{- /* Lists the roles of one person in one show or episode. Context: slice of credits. */ -}}
-<ul>
+<ul role="list">
   {{- range . }}
     <li data-podcast-role="{{ .role }}"{{ with .group }} data-podcast-group="{{ . }}"{{ end }}>
       {{- partial "podcasts/label.html" (dict "kind" "role" "value" .role) }}

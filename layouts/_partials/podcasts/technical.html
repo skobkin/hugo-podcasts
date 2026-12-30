@@ -54,18 +54,18 @@
     {{- end }}
   </dl>
   {{- with $episode }}
-    {{ partial "podcasts/asset-details.html" (dict "ref" .audio "label" (T "podcasts_audio_file" (dict "Title" $title))) }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" .audio "link" false "label" (T "podcasts_audio_file" (dict "Title" $title))) }}
     {{- with .chapters }}
-      {{ partial "podcasts/asset-details.html" (dict "ref" . "label" (T "podcasts_chapters_file" (dict "Title" $title))) }}
+      {{ partial "podcasts/asset-details.html" (dict "ref" . "link" false "label" (T "podcasts_chapters_file" (dict "Title" $title))) }}
     {{- end }}
     {{- range .transcripts }}
-      {{ partial "podcasts/asset-details.html" (dict "ref" .asset "label" (partial "podcasts/transcript-label.html" .)) }}
+      {{ partial "podcasts/asset-details.html" (dict "ref" .asset "link" false "label" (partial "podcasts/transcript-label.html" .)) }}
     {{- end }}
   {{- end }}
   {{- with $subject.artwork }}
-    {{ partial "podcasts/asset-details.html" (dict "ref" . "link" true "label" (T "podcasts_artwork_file" (dict "Title" $title))) }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" . "label" (T "podcasts_artwork_file" (dict "Title" $title))) }}
   {{- end }}
   {{- with $subject.banner }}
-    {{ partial "podcasts/asset-details.html" (dict "ref" . "link" true "label" (T "podcasts_banner_file" (dict "Title" $title))) }}
+    {{ partial "podcasts/asset-details.html" (dict "ref" . "label" (T "podcasts_banner_file" (dict "Title" $title))) }}
   {{- end }}
 </details>

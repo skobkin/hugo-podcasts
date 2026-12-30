@@ -1,8 +1,18 @@
 {{- /*
-  Shows artwork or a banner. The data of its file is in the technical details.
-  Context: dict with "ref", "alt", "class" and optionally "width".
+  Shows artwork or a banner. With a "label", as copies of earlier templates call
+  it, the linked file and its data follow. The pages of the module pass "details"
+  false, as their technical details have both; their "label" is only for a site's
+  copy of an earlier version of this file, which always links the file.
+  Context: dict with "ref", "alt" and optionally "class", "width", "label" and
+  "details".
 */ -}}
 {{- $context := . -}}
+{{- $details := and .label (not (eq .details false)) -}}
 {{- with partial "podcasts/asset.html" .ref -}}
-  <img class="{{ $context.class }}" src="{{ .effectiveUrl }}" alt="{{ $context.alt }}"{{ with $context.width }} width="{{ . }}"{{ end }} data-podcast-asset="{{ .ref }}">
+  {{- if $details }}<p>{{ end -}}
+  <img{{ with $context.class }} class="{{ . }}"{{ end }} src="{{ .effectiveUrl }}" alt="{{ $context.alt }}"{{ with $context.width }} width="{{ . }}"{{ end }} data-podcast-asset="{{ .ref }}">
+  {{- if $details }}</p>{{ end -}}
+{{- end -}}
+{{- if $details -}}
+  {{- partial "podcasts/asset-details.html" (dict "ref" .ref "label" .label) -}}
 {{- end -}}

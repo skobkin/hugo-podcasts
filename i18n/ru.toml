@@ -90,11 +90,28 @@ other = "Встроенные главы"
 [podcasts_categories]
 other = "Категории"
 
+# Kept for copies of earlier templates, as are podcasts_episode_type,
+# podcasts_episode_number, podcasts_duration and podcasts_audio.
+[podcasts_back_to_show]
+other = "Все выпуски подкаста"
+
 [podcasts_published]
 other = "Опубликовано"
 
+[podcasts_episode_type]
+other = "Вид выпуска"
+
 [podcasts_season]
 other = "Сезон"
+
+[podcasts_episode_number]
+other = "Номер выпуска"
+
+[podcasts_duration]
+other = "Длительность в секундах"
+
+[podcasts_audio]
+other = "Аудио"
 
 [podcasts_audio_file]
 other = "Аудиофайл выпуска «{{ .Title }}»"

@@ -30,7 +30,7 @@ var (
 	contributorSection = regexp.MustCompile(`(?s)<section id="([^"]*)" data-podcast-contributor="([^"]*)">(.*?)</section>`)
 	// One token of a contributor entry below the person's own name and profiles.
 	entryToken = regexp.MustCompile(`(?s)<h3([^>]*)>(.*?)</h3>` +
-		`|<ul data-podcast-appearances="([^"]*)">` +
+		`|<ul data-podcast-appearances="([^"]*)" role="list">` +
 		`|<li data-podcast-appearance="([^"]*)"(?: data-podcast-episode="([^"]*)")?>` +
 		`|<a href="([^"]*)"([^>]*)>(.*?)</a> <span>\(([^<]*)\)</span>` +
 		`|<a ([^>]*)>` +

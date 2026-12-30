@@ -1,0 +1,9 @@
+{{- /* Lists the social profiles of a person. Context: dict with "name" and "links". */ -}}
+{{- $name := .name -}}
+{{- with .links -}}
+  <ul>
+    {{- range . }}
+      <li><a href="{{ .url }}">{{ T "podcasts_profile_of" (dict "Name" $name "Service" .name) }}</a></li>
+    {{- end }}
+  </ul>
+{{- end -}}
