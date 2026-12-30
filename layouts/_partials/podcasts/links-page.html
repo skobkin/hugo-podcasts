@@ -6,6 +6,7 @@
     <div class="podcast-actions">{{ partial "podcasts/feed-link.html" .show }}</div>
     {{ partial "podcasts/feed.html" .show }}
   </section>
-  {{ partial "podcasts/subscriptions.html" .show }}
+  {{ partial "podcasts/links.html" (dict "kind" "platforms" "heading" (T "podcasts_platforms") "links" .show.platforms) }}
+  {{ partial "podcasts/links.html" (dict "kind" "social" "heading" (T "podcasts_social") "links" .show.social) }}
   {{ partial "podcasts/follow.html" (dict "page" .page "show" .show "compact" true) }}
 </article>

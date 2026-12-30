@@ -1,10 +1,12 @@
 {{- /*
   The text of a page: its content, or else its plain description. The
   description is never treated as Markdown, HTML or a template, so an importer
-  can put text of unknown origin there. Context: page.
+  can put text of unknown origin there. As in the feed, content of only comments
+  and space is empty; Hugo leaves a comment where it omits raw HTML.
+  Context: page.
 */ -}}
-{{- with .Content -}}
-  <div class="podcast-text">{{ . }}</div>
+{{- if strings.TrimSpace (replaceRE `(?s)<!--(?:-?>|.*?--!?>)` "" .Content) -}}
+  <div class="podcast-text">{{ .Content }}</div>
 {{- else -}}
   {{- with strings.TrimSpace .Description -}}
     <p class="podcast-description" data-podcast-description>{{ . }}</p>

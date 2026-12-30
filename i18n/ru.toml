@@ -202,7 +202,7 @@ other = "Слушать"
 other = "Аудиофайл ({{ .Format }}, {{ .Size }})"
 
 [podcasts_latest]
-other = "Новый выпуск"
+other = "Последний выпуск"
 
 [podcasts_rss]
 other = "RSS-лента"
@@ -262,7 +262,7 @@ other = "субтитры"
 other = "Подписаться в Федиверсе"
 
 [podcasts_follow_profile]
-other = "Открытый профиль"
+other = "Публичный профиль"
 
 [podcasts_follow_step_copy]
 other = "Скопируйте адрес аккаунта целиком."

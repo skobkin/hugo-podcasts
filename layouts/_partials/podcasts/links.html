@@ -7,7 +7,7 @@
 {{- with .links -}}
   <section data-podcast-links="{{ $kind }}">
     <h2>{{ $heading }}</h2>
-    <ul>
+    <ul role="list">
       {{- range . }}
         <li{{ with .platform }} data-podcast-platform="{{ . }}"{{ end }}><a href="{{ .url }}">{{ .name }}</a></li>
       {{- end }}

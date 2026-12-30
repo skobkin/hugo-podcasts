@@ -33,7 +33,7 @@
   {{- with $episode.transcripts }}
     <section data-podcast-transcripts>
       <h2>{{ T "podcasts_transcripts" }}</h2>
-      <ul>
+      <ul role="list">
         {{- range . }}
           <li data-podcast-transcript="{{ .language }}" data-podcast-format="{{ .format }}"{{ with .rel }} data-podcast-rel="{{ . }}"{{ end }}>
             {{- partial "podcasts/asset-link.html" (dict "ref" .asset "hreflang" .language "label" (partial "podcasts/transcript-label.html" .)) -}}

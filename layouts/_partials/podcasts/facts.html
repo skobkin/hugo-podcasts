@@ -11,11 +11,11 @@
 <p class="podcast-facts">
   {{- partial "podcasts/date.html" .publishedAt -}}
   {{- if ne (printf "%T" .duration) "<nil>" }} · {{ partial "podcasts/duration.html" .duration }}{{ end -}}
-  {{- if ne (printf "%T" .season) "<nil>" }} · {{ T "podcasts_season" }} <span data-podcast-season>{{ int .season }}</span>
+  {{- if ne (printf "%T" .season) "<nil>" }} · {{ T "podcasts_season" }}&nbsp;<span data-podcast-season>{{ int .season }}</span>
     {{- with .seasonName }} (<span{{ with $showLang }} lang="{{ . }}"{{ end }}>{{ . }}</span>){{ end -}}
   {{- end -}}
-  {{- if .episodeDisplay }} · {{ T "podcasts_number" }} <span data-podcast-number{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ .episodeDisplay }}</span>
-  {{- else if ne (printf "%T" .episode) "<nil>" }} · {{ T "podcasts_number" }} <span data-podcast-number>{{ int .episode }}</span>
+  {{- if .episodeDisplay }} · {{ T "podcasts_number" }}&nbsp;<span data-podcast-number{{ with $textLang }} lang="{{ . }}"{{ end }}>{{ .episodeDisplay }}</span>
+  {{- else if ne (printf "%T" .episode) "<nil>" }} · {{ T "podcasts_number" }}&nbsp;<span data-podcast-number>{{ int .episode }}</span>
   {{- end -}}
   {{- if ne .episodeType "full" }} · <span>{{ partial "podcasts/label.html" (dict "kind" "episode_type" "value" .episodeType) }}</span>{{ end -}}
   {{- if eq (partial "podcasts/state.html" .effectiveExplicit) "true" }} · <span>{{ T "podcasts_explicit_badge" }}</span>{{ end -}}

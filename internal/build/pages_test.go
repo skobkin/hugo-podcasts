@@ -365,7 +365,11 @@ func TestArchiveAndLists(t *testing.T) {
 	} {
 		s.episodePage("content/en/years/episodes/"+name+".md", name, e.date, e.extra, "")
 	}
-	show("six", "")
+	show("six", `  platforms:
+    - {name: Player, url: "https://player.example.com/six"}
+  social:
+    - {name: Social, url: "https://social.example.net/@six"}
+`)
 	for i := 1; i <= 6; i++ {
 		id := "n" + strconv.Itoa(i)
 		s.episodePage("content/en/six/"+id+".md", id, "2024-01-0"+strconv.Itoa(i)+"T00:00:00Z", "", "")
@@ -438,6 +442,14 @@ func TestArchiveAndLists(t *testing.T) {
 			t.Error("the show without pages leads to some")
 		}
 		equal(t, "latest without an archive", latest("six"), []string{"n6 " + base + "six/n6/"})
+		// All episodes are listed, so the players to subscribe with come first.
+		platforms := strings.Index(body, `data-podcast-links="platforms"`)
+		if platforms < 0 || platforms > strings.Index(body, "<li data-podcast-episode=") {
+			t.Error("the platforms do not come before the episodes")
+		}
+		if strings.Index(body, `data-podcast-links="social"`) < strings.LastIndex(body, "<li data-podcast-episode=") {
+			t.Error("the social profiles come before the episodes")
+		}
 	})
 
 	t.Run("empty show", func(t *testing.T) {
@@ -696,5 +708,116 @@ func TestPreviewServerPages(t *testing.T) {
 		if response, _ := srv.get(address); response.StatusCode != 200 {
 			t.Errorf("%s: %s", address, response.Status)
 		}
+	}
+}
+
+// TestCommentOnlyContent: what the feed treats as no content must not hide the
+// description on the page. A picture alone is content.
+func TestCommentOnlyContent(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	cases := map[string]struct {
+		body  string
+		empty bool
+	}{
+		"comment": {"<!-- a note -->", true},
+		"rawhtml": {"<div>omitted by Hugo</div>\n\n<!-- and a note -->", true},
+		"blank":   {"   \n\n\t", true},
+		"picture": {"![A dot](https://images.example.org/dot.png)", false},
+	}
+	for name, tc := range cases {
+		s.episodePage("content/en/field-notes/episodes/"+name+".md", name, "2024-06-01T00:00:00Z",
+			"description: Said by "+name+".\n", tc.body)
+	}
+	public := s.build()
+	feed := publishedFeed(t, public, "feeds/field-notes.xml")
+	for name, tc := range cases {
+		body := page(t, public, "field-notes/episodes/"+name)
+		text := str(feed.item(t, "guid-"+name).Description)
+		onPage := strings.Contains(body, `<p class="podcast-description" data-podcast-description>Said by `+name+`.</p>`)
+		if onPage != tc.empty || strings.Contains(body, "Said by") != tc.empty || (text == "Said by "+name+".") != tc.empty {
+			t.Errorf("%s: description on the page %t, in the feed %q, want it %t", name, onPage, text, tc.empty)
+		}
+	}
+}
+
+// TestShowWithoutTranslation has a show in English only, with a Russian archive.
+func TestShowWithoutTranslation(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.page("content/ru/field-notes/all.md", "title: Все заметки\ntype: podcast-archive")
+	public := s.build()
+	const fallback = ` lang="en-GB" hreflang="en-GB"`
+	// Hugo makes an ordinary section for the directory of the Russian page. It
+	// is not the show, and nothing else of the show appears there.
+	for name, body := range htmlPages(t, public) {
+		if strings.HasPrefix(name, "ru/field-notes/") && name != "ru/field-notes/all/index.html" &&
+			(strings.Contains(body, `class="podcast`) || strings.Contains(body, "data-podcast")) {
+			t.Errorf("%s is a podcast page in a language without a translation", name)
+		}
+	}
+	body := page(t, public, "ru/field-notes/all")
+	want := `<a href="` + radioBase + `field-notes/" data-podcast-show="field-notes"` + fallback + `>Field Notes</a>`
+	if !strings.Contains(body, want) {
+		t.Errorf("the Russian archive lacks %s", want)
+	}
+	equal(t, "Russian archive", listed(body), []string{"dusk", "dawn"})
+	for _, url := range []string{radioBase + "legacy/dusk.html", radioBase + "field-notes/episodes/dawn/"} {
+		if !strings.Contains(body, `href="`+url+`"`+fallback+`>`) {
+			t.Errorf("the Russian archive does not mark the link to %s", url)
+		}
+		index := page(t, public, "ru/credits")
+		if strings.Contains(index, `href="`+url+`"`) && !strings.Contains(index, `href="`+url+`"`+fallback) {
+			t.Errorf("the Russian index does not mark the link to %s", url)
+		}
+	}
+	if !strings.Contains(page(t, public, "ru/credits"), `href="`+radioBase+`field-notes/episodes/dawn/"`+fallback) {
+		t.Error("the Russian index does not link the episode")
+	}
+	equal(t, "items", len(publishedFeed(t, public, "feeds/field-notes.xml").Channel.Items), 2)
+	checkLinks(t, public, s.inventory("production"))
+}
+
+// TestAddressSettings: the style, the script and the archive are found with the
+// settings of Hugo that change addresses or output. The minifier drops quotes.
+func TestAddressSettings(t *testing.T) {
+	t.Parallel()
+	published := regexp.MustCompile(`(?:href|src)="?([^" >]*/podcasts/podcasts\.[0-9a-f]+\.(?:css|js))"? integrity=(?:"([^"]*)"|([^" >]+))`)
+	for name, change := range map[string]func(string) string{
+		"uglyURLs":                       func(c string) string { return "uglyURLs = true\n" + c },
+		"defaultContentLanguageInSubdir": func(c string) string { return "defaultContentLanguageInSubdir = true\n" + c },
+		"minifyOutput":                   func(c string) string { return c + "\n[minify]\nminifyOutput = true\n" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			s.write("hugo.toml", change(s.read("hugo.toml")))
+			public := s.build()
+			show := s.catalog().Shows[0]
+			relative := func(address string) string { return strings.TrimPrefix(address, radioBase) }
+			file := relative(show.Pages["en"].URL)
+			if strings.HasSuffix(file, "/") {
+				file += "index.html"
+			}
+			body := readFile(t, filepath.Join(public, filepath.FromSlash(file)))
+			found := published.FindAllStringSubmatch(body, -1)
+			if len(found) != 2 {
+				t.Fatalf("the show has %d of the style and the script", len(found))
+			}
+			for _, m := range found {
+				integrityOf(t, public, "/radio/", m[1], m[2]+m[3])
+			}
+			archive := show.Archive.Pages["en"].URL
+			if !strings.Contains(body, `href="`+archive+`"`) && !strings.Contains(body, "href="+archive+">") {
+				t.Errorf("the show does not link %s", archive)
+			}
+			target := relative(archive)
+			if strings.HasSuffix(target, "/") {
+				target += "index.html"
+			}
+			if !exists(filepath.Join(public, filepath.FromSlash(target))) {
+				t.Errorf("%s was not rendered", target)
+			}
+		})
 	}
 }
