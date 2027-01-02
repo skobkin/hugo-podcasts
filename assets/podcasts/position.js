@@ -138,8 +138,12 @@
   function hear() {
     const before = mark;
     mark = !audio.paused && settled() ? audio.currentTime : null;
+    if (before === null || mark === null || mark <= before) {
+      return;
+    }
     // A target beyond the end plays only the last moment, which nobody asked for.
-    if (before === null || mark === null || mark <= before || (target !== null && mark < target - 1)) {
+    // Some browsers estimate the length and go on for a while.
+    if (target !== null && target - 1 > mark && target >= audio.duration && mark > audio.duration - 120) {
       return;
     }
     const first = !listened || target !== null;

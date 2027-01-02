@@ -2050,6 +2050,12 @@ def no_button(env):
     page = env.open(LONG + "#t=100")
     check("markup without the copy button: the player and links work, no error",
           not page.query_selector(COPY) and paused_at(page, 100) and play(page, 100.2) and not env.errors)
+    env.close()
+
+    env.server.fault(LONG, "rewrite", lambda body: re.sub(rb" data-podcast-saved\b", b"", body))
+    page = seeded(env)
+    check("markup without the note: the saved position is there all the same, no error",
+          paused_at(page, SAVED_AT) and page.locator(NOTE).count() == 0 and play(page, SAVED_AT + 0.2) and not env.errors)
 
 
 def sharing(env):
@@ -2177,7 +2183,7 @@ def periodic_saves(env):
     page = env.open(LONG)
     run(page, WRITES)
     play(page, 0)
-    page.wait_for_timeout(11500)
+    until(page, f"__writes.filter(w => w[0] === {KEY!r}).length >= 3", 20)
     writes = evaluate(page, "__writes.filter(w => w[0] === arg)", KEY)
     updates = evaluate(page, "__updates")
     gaps = [round(b[2] - a[2], 1) for a, b in zip(writes, writes[1:])]
@@ -2314,6 +2320,9 @@ def completion(env):
     recorded(page, there - 0.01, there + 0.01)
     env.reload(page)
     check(f"a deliberate pause 2 s before the end is kept ({there:.2f})", 14497.9 < there and offered(page, there, 0.01))
+    page.locator(PLAY).click()
+    check("and Play goes on from there",
+          until(page, f"!audio.paused && !audio.seeking && audio.currentTime > {there + 0.3}", 15))
 
 
 def linked_times(env):
@@ -3082,13 +3091,27 @@ def without_enhancement(env):
     page.wait_for_timeout(700)
     state = evaluate(page, "[audio.controls, audio.paused, audio.currentTime, !!document.querySelector('.podcast-player')]")
     noted = page.locator(NOTE).count()
-    print(f"note {env.engine}: with the native control the note is {'shown' if noted else 'not shown'}", flush=True)
-    check(f"--podcast-player: none: the native control at the saved position {state}",
-          state == [True, True, SAVED_AT, False] and not env.errors)
+    check(f"--podcast-player: none: the native control at the saved position, and the note {state}",
+          state == [True, True, SAVED_AT, False] and noted == 1 and not env.errors)
     run(page, "audio.play()")
     check("--podcast-player: none: it plays from there and saves",
           until(page, f"audio.currentTime > {SAVED_AT + 0.5}", 15) and recorded(page, SAVED_AT, SAVED_AT + 5))
     env.close()
+
+    # The browser's control and other scripts move the recording without seek().
+    for what, css, fragment in (("the saved position", "", ""), ("a link", "", "#t=1240.5"),
+                                ("the saved position, native control", ":root { --podcast-player: none }", "")):
+        env.server.css = css
+        page = env.open(ARCHIVE, wait=False)
+        store(page, SAVED_AT)
+        env.visit(page, LONG + fragment, wait=False)
+        page.wait_for_timeout(500)
+        run(page, "audio.play(); audio.addEventListener('playing', () => { audio.currentTime = 100; }, {once: true})")
+        heard = until(page, "!audio.seeking && audio.currentTime > 100.7 && audio.currentTime < 110", 15)
+        run(page, "audio.pause()")
+        check(f"moved back from {what} by another script before anything was heard: saved there",
+              heard and recorded(page, 100.5, 110))
+        env.close()
 
     page = env.open(ARCHIVE, wait=False, java_script_enabled=False)
     env.visit(page, LONG, wait=False)

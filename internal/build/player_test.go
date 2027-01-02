@@ -182,6 +182,42 @@ func TestPlayerStrings(t *testing.T) {
 	}
 }
 
+// A site's own strings from before links and saved positions still build, and
+// leave out only the parts that need the new ones.
+func TestPlayerWithoutNewStrings(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	config := strings.Replace(s.read("hugo.toml"), `defaultContentLanguage = "en"`, `defaultContentLanguage = "de"`, 1)
+	s.write("hugo.toml", strings.Replace(config, "[languages.en]", "[languages.de]", 1))
+	old := s.read("../i18n/en.toml")
+	for _, name := range []string{"copy", "copied", "uncopied", "link", "close", "saved", "restart"} {
+		block := "[podcasts_player_" + name + "]\n"
+		before, after, found := strings.Cut(old, block)
+		_, after, ends := strings.Cut(after, "\n\n")
+		if !found || !ends {
+			t.Fatalf("en.toml has no %s", block)
+		}
+		old = before + after
+	}
+	s.write("i18n/de.toml", old)
+	public := s.build()
+
+	const name = "@example-show/episodes/getting-started"
+	body := page(t, public, name)
+	checkNativePlayer(t, name, body, s.inventory("production"))
+	template := playerTemplate.FindString(body)
+	for _, part := range []string{"play", "seek", "elapsed", "total", "status", "rate", "volume"} {
+		if !strings.Contains(template, `data-podcast-player="`+part+`"`) {
+			t.Errorf("the template lacks %s", part)
+		}
+	}
+	for _, part := range []string{`data-podcast-player="copy"`, `data-podcast-player="link"`, `data-podcast-player="close"`, "data-podcast-saved"} {
+		if strings.Contains(template, part) {
+			t.Errorf("the template has %s without its text", part)
+		}
+	}
+}
+
 // Translations and titles are text, whatever characters they have.
 func TestPlayerEscaping(t *testing.T) {
 	t.Parallel()

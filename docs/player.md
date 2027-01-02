@@ -137,8 +137,8 @@ The script removes the browser's control only when its own controls are ready.
 Playback that has started before continues.
 
 Links to a time and the saved position also work with the browser's control, as
-long as `podcasts/head.html` is in the theme. The note appears there too, but not
-the button to copy.
+long as `podcasts/head.html` is in the theme. With `--podcast-player: none` the note
+appears too, but not the button to copy.
 
 ## Fit it into a theme
 
@@ -274,7 +274,7 @@ beginning and does not move there later. The end is not known before loading, so
 position beyond it is corrected only at the start of playback.
 
 No media event reports a position that waits for data. The player therefore sends
-`podcast-seek` at each call of `seek()`, also by its own controls, and when a
+`podcast-seek` at each `seek()` to a number, also by its own controls, and when a
 position turns out to be unreachable. `event.detail.refused` tells the two apart. The
 event does not bubble. It does not report a script that sets `audio.currentTime`;
 use the media events for this.
@@ -324,7 +324,7 @@ properties of the audio element.
 |---|---|
 | `PODCASTS_BROWSER_PYLIB` | Directory with the Python package. |
 | `PODCASTS_BROWSER_SHOTS` | Directory for screenshots of both views. |
-| `PODCASTS_BROWSER_PYTHON` | A Python with Playwright and its browsers, to use in place of Docker. |
+| `PODCASTS_BROWSER_PYTHON` | A Python with Playwright and its browsers, to use in place of Docker. Chromium must be the full one, not only the headless shell. |
 
 The container has no sound device. Firefox needs one for playback, so there the test
 captures the sound of the element instead.
