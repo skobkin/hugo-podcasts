@@ -518,7 +518,7 @@
       if (!copy || !copied || !link) {
         return;
       }
-      const field = link.parentElement;
+      const field = link.closest(".podcast-player-link") || link; // a site's own markup may lack the box
       const say = (text, brief) => {
         clearTimeout(this.#copiedTimer);
         setText(copied, ""); // so that the same message is announced again
@@ -554,6 +554,9 @@
         field.hidden = true;
         say("");
         copy.focus({ preventScroll: true });
+        if (document.activeElement !== copy) { // a small compact view hides it
+          this.#parts.play.focus({ preventScroll: true });
+        }
       };
       this.#on(link, "focus", () => link.select());
       this.#on(field, "keydown", (event) => {

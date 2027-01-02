@@ -12,5 +12,5 @@
   {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end -}}
 {{- end -}}
 {{- with resources.Get "podcasts/position.js" -}}
-  {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" data-podcast-site="{{ "" | relURL }}" defer></script>{{ end -}}
+  {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" data-podcast-site="{{ (urls.Parse site.BaseURL).Path }}" defer></script>{{ end -}}
 {{- end -}}

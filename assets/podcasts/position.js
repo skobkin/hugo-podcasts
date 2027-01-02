@@ -24,12 +24,22 @@
     return seconds <= Number.MAX_SAFE_INTEGER ? seconds : null;
   }
 
+  // Its script can be missing.
+  function enhanced() {
+    return !!player && typeof player.seek === "function";
+  }
+
   function seek(seconds) {
-    if (player && typeof player.seek === "function") {
+    if (enhanced()) {
       return player.seek(seconds);
     }
     audio.currentTime = seconds;
     return true;
+  }
+
+  function reachable(seconds) {
+    const { seekable } = audio;
+    return Array.from(seekable, (_, i) => i).some((i) => seconds >= seekable.start(i) && seconds <= seekable.end(i));
   }
 
   // Whether the position of the element is where the listener is.
@@ -113,10 +123,16 @@
     }
   }
 
+  // Whether a position is another one than that of the listener.
+  function elsewhere(position) {
+    return Math.abs(position - (confirmed === null ? 0 : confirmed)) > 1;
+  }
+
   function save() {
     if (!key || confirmed === null || confirmed === written || (guard !== null && confirmed < guard)) {
       return;
     }
+    guard = null; // passed
     writtenAt = performance.now();
     const record = JSON.stringify({ position: Math.round(confirmed * 1000) / 1000 });
     attempt(() => {
@@ -146,6 +162,10 @@
     if (target !== null && target - 1 > mark && target >= audio.duration && mark > audio.duration - 120) {
       return;
     }
+    // Without the player nobody reports that the browser could not go there.
+    if (!enhanced() && target !== null && target - 1 > mark && target < audio.duration && !reachable(target)) {
+      guard = savedPosition();
+    }
     const first = !listened || target !== null;
     listened = active = true;
     target = null;
@@ -166,6 +186,10 @@
       }
     });
     on("seeked", () => {
+      // A choice without the player. A browser that cannot seek lands at the start.
+      if (settled() && audio.currentTime > 1 && elsewhere(audio.currentTime)) {
+        guard = null;
+      }
       active = true;
       keep();
     });
@@ -195,7 +219,10 @@
           }
           hideNote();
         } else if (!choosing && detail.position !== target) { // and no second try
-          target = guard = null;
+          target = null;
+          if (elsewhere(detail.position)) { // "Try again" stays where it was
+            guard = null;
+          }
           hideNote();
         }
       });
@@ -348,11 +375,16 @@
 
   function start() {
     const goOn = interrupted();
+    const position = savedPosition();
     if (begun()) {
+      // Playback from the start, before this script could offer the position.
+      const { played, currentTime } = audio;
+      if (settled() && played.length === 1 && played.start(0) < 1 && currentTime < played.end(0) + 1) {
+        guard = position;
+      }
       return;
     }
     const linked = parse(location.hash);
-    const position = savedPosition();
     if (linked !== null) {
       go(linked);
     } else if (position !== null) {

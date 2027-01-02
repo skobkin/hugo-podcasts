@@ -314,6 +314,22 @@ func TestPlayerFiles(t *testing.T) {
 	}
 }
 
+// With canonifyURLs, relURL leaves out the path of the base address.
+func TestPlayerSiteWithCanonifyURLs(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.write("hugo.toml", "canonifyURLs = true\n"+s.read("hugo.toml"))
+	site := regexp.MustCompile(` data-podcast-site="([^"]*)"`)
+	for name, body := range episodePages(t, s.build()) {
+		m := site.FindStringSubmatch(body)
+		if m == nil {
+			t.Errorf("%s does not name its site", name)
+			continue
+		}
+		equal(t, "site of "+name, m[1], "/radio/")
+	}
+}
+
 func TestPlayerFallbacks(t *testing.T) {
 	t.Parallel()
 

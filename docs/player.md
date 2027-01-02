@@ -100,6 +100,7 @@ says so and has a button to start over.
 - A saved position beyond the end, for example after the file was replaced, is
   ignored. If the server allows no jump to it, playback starts at the beginning,
   and the old position stays saved until the listener passes it or chooses another.
+  The same holds if the listener starts playback before the script has arrived.
 
 **What is stored.** In `localStorage`, one entry for an episode:
 
@@ -197,7 +198,8 @@ Your own `assets/podcasts/player.css` must set `--podcast-player` to `compact` o
 To change the controls, override `layouts/_partials/podcasts/player.html`. The
 script needs the parts `play`, `seek`, `elapsed`, `total` and `status` in
 `data-podcast-player`; you can leave out the others. `copy` also needs `copied` and
-`link`. The distances are in
+`link`. The script shows and hides `link` together with the element around it that
+has the class `podcast-player-link`, if there is one. The distances are in
 `data-podcast-skip` and the speeds in the options, so changing them needs no
 script.
 

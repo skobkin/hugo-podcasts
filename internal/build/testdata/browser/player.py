@@ -2042,6 +2042,18 @@ def failure_layout(env):
         check(f"dark, {view}, with the link field: text contrast is at least 4.5 {weak}", ratios and not weak, "simulated")
 
     both_views(env, LONG, contrast, width=320, color_scheme="dark")
+    env.close()
+
+    page = env.open(LONG, width=320, height=380)
+    run(page, REFUSED)
+    play(page)
+    page.locator(COPY).click()
+    page.locator(LINK).wait_for()
+    reach_end(page)
+    page.locator(LINK).focus()
+    page.keyboard.press("Escape")
+    check("a small compact view without the copy button: Escape in the field moves the focus to Play",
+          compact(page) and not page.locator(COPY).is_visible() and focused(page, PLAY), "simulated")
 
 
 def no_button(env):
@@ -2050,6 +2062,21 @@ def no_button(env):
     page = env.open(LONG + "#t=100")
     check("markup without the copy button: the player and links work, no error",
           not page.query_selector(COPY) and paused_at(page, 100) and play(page, 100.2) and not env.errors)
+    env.close()
+
+    env.server.fault(LONG, "rewrite", lambda body: re.sub(
+        rb'<div class="?podcast-player-link"? hidden>(.*?)</div>', rb"\1", body, flags=re.S))
+    page = env.open(LONG)
+    bare = evaluate(page, f"document.querySelector('{LINK}').parentElement === document.querySelector('{PANEL}')")
+    run(page, TAKEN)
+    page.locator(COPY).click()
+    hidden = until(page, f"document.querySelector('{LINK}').hidden", 3)
+    check("markup with the link field directly in the panel: a copy hides only the field",
+          bare and hidden and page.locator(PLAY).is_visible(), "simulated")
+    run(page, REFUSED)
+    page.locator(COPY).click()
+    check("and a failed copy shows it", until(page, f"!document.querySelector('{LINK}').hidden", 3)
+          and page.locator(LINK).is_visible(), "simulated")
     env.close()
 
     env.server.fault(LONG, "rewrite", lambda body: re.sub(rb" data-podcast-saved\b", b"", body))
@@ -2418,6 +2445,61 @@ def no_ranges(env):
         run(page, "player.dispatchEvent(new CustomEvent('podcast-seek', {detail: {position: 1, refused: false}}))")
         check(f"no byte ranges: after a later deliberate seek it saves again (saved {saved(page)})",
               kept and recorded(page, 1, 100, timeout=8), "simulated")
+    env.close()
+
+    def refusing(record=SAVED_AT):
+        env.server.fault(".mp3", "noranges")
+        env.server.fault(".mp3", "trickle", 40_000)
+        return seeded(env, record=record)
+
+    page = refusing()
+    page.locator(PLAY).click()
+    shows(page, STATUS, strings(page)["unseekable"], 15)
+    until(page, "!audio.paused && audio.currentTime > 3", 20)
+    env.server.faults.clear()
+    run(page, """Object.defineProperty(audio, 'error', {configurable: true, get: () => ({code: 2})});
+        const load = audio.load;
+        audio.load = () => { delete audio.error; delete audio.load; load.call(audio); };
+        audio.dispatchEvent(new Event('error'));""")
+    failed = shows(page, PLAY + " span", strings(page)["retry"])
+    there = position(page)
+    again = listen(page, 1)
+    pause(page)
+    check(f"no byte ranges, a failure and Try again at {there:.1f}: the record survives (saved {saved(page)})",
+          failed and again and position(page) < there + 10 and saved(page) == SAVED_AT, "simulated")
+    env.close()
+
+    page = refusing(record=30)
+    page.locator(PLAY).click()
+    said = shows(page, STATUS, strings(page)["unseekable"], 15)
+    run(page, "audio.playbackRate = 8")
+    passed = recorded(page, 30.01, 200, timeout=20)
+    run(page, "audio.playbackRate = 1; audio.currentTime = 5")  # Chromium goes to 0
+    check(f"no byte ranges: once the old position is passed, going back is saved (saved {saved(page)})",
+          said and passed and recorded(page, 0, 20, timeout=8))
+    env.close()
+
+    if env.engine == "firefox":  # Chromium cannot seek here
+        page = refusing()
+        page.locator(PLAY).click()
+        shows(page, STATUS, strings(page)["unseekable"], 15)
+        until(page, "!audio.paused && audio.currentTime > 4", 20)
+        kept = saved(page) == SAVED_AT
+        run(page, "audio.currentTime = 2")
+        check(f"no byte ranges: a position that another script chooses is saved (saved {saved(page)})",
+              kept and recorded(page, 1.9, 15))
+        env.close()
+
+    env.server.fault("/podcasts/player.", "404", suffix=".js")
+    page = env.open(ARCHIVE, wait=False)
+    store(page, SAVED_AT)
+    env.server.fault(".mp3", "noranges")
+    env.server.fault(".mp3", "trickle", 40_000)
+    env.visit(page, LONG, wait=False)
+    run(page, "audio.play()")
+    playing = until(page, "audio.played.length > 0 && audio.played.end(0) - audio.played.start(0) > 1 && audio.currentTime < 100", 20)
+    check(f"no byte ranges, without the player: the record survives (saved {saved(page)})",
+          playing and saved(page) == SAVED_AT)
 
 
 def unfinished(env):
@@ -2954,6 +3036,13 @@ def late_script(env):
         noted = page.locator(NOTE).count()
         check(f"late position script, {what}: " + ("the saved position is offered" if act == "" else "not moved, no note"),
               ready and early and ran and kept and noted == (1 if act == "" else 0))
+        if act is None:
+            until(page, "audio.currentTime > 4", 10)
+            pause(page)
+            check(f"late position script, {what}: the record that was never offered survives (saved {saved(page)})",
+                  saved(page) == SAVED_AT)
+            seek(page, 600)
+            check("and a later choice is saved", recorded(page, 599.9, 600.1))
         env.close()
 
     # The other way round: a choice after the offer, before anything is loaded.
