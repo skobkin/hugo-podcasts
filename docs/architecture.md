@@ -182,6 +182,9 @@ Unicode normalization. The `publish-s3` module also needs the AWS SDK for Go v2
 | The player reads its state from that element | Other scripts can use the element directly, and nothing gets out of step. |
 | Its controls are in a `<template>` | Without the script the page has no dead buttons, and Hugo translates and escapes them. |
 | The compact view is the same controls in another place | Focus, position and settings stay, and no control exists twice. |
+| Start position in a script of its own | It works with the browser's control too, and a mistake in it leaves the player alone. |
+| Only the position is saved, under the IDs of show and episode | Renaming and translating keep it, and nothing else about the listener is stored. |
+| A link to a time wins over the saved position, but replaces it only after listening | Opening a shared link must not lose the place. |
 | Style and script of the player in files of their own | Other pages do not load them, and a site's copy of `podcasts.css` still works. |
 | Style and script added by a partial that the site calls | The module does not change the site's `<head>`. |
 | No inline styles or scripts | A strict Content Security Policy works. |

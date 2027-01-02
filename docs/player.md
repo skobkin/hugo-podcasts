@@ -14,6 +14,7 @@ host and no server.
 | Speed | 0.5× to 2×. |
 | Mute and volume | Where the system leaves the volume to the hardware, as iOS does, only the mute button. |
 | Position | Drag, tap or use the keyboard. The playback moves when the handle is released. Escape cancels. |
+| Copy link at current time | Copies a [link to the position](#links-to-a-time) at the moment of the press. |
 
 Keys on the position:
 
@@ -47,6 +48,77 @@ the same message. Firefox can allow only loaded positions for a while after the
 connection broke. The player never tries again by itself. "Try again" continues at
 the same position. The link to the file always stays.
 
+## Links to a time
+
+An address of an episode page can name a position in seconds:
+
+```text
+https://podcast.example.org/show/pilot/#t=1240
+https://podcast.example.org/show/pilot/#t=1240.5
+```
+
+After `#t=` comes one number without a sign, with a period before any fraction, in
+every language. Everything else, such as `#t=20:40` or `#t=5&x=1`, is ignored like
+an unknown anchor.
+
+To try it in this checkout, run `make serve-local` and open
+<http://localhost:1313/show/show/pilot/#t=0.5>. This recording lasts only about a
+second.
+
+| Situation | What happens |
+|---|---|
+| A page is opened or reloaded with a time | The player is at this time, also for `#t=0`, and waits for Play. It does not matter what is saved, or how far the listener got from there. |
+| The time in the address changes, also with Back and Forward | The player moves there once. It goes on playing or stays paused. |
+| A link to the time that is already in the address is followed | The player moves there again. |
+| The time is removed or replaced by something else | Nothing. |
+| The browser brings back a page that it has kept | The player stays as it was, unless the address has another time now. |
+
+Nothing is loaded to check a time. One beyond the end leads to the end when
+playback starts. Playing and moving the position never change the address or the
+history.
+
+The button copies the address of the page in the present language with the exact
+position, without the query. During a drag it takes the position from before the
+drag. Where the browser does not allow copying, for example on a page without
+HTTPS, a field shows the link.
+
+## Where the listener stopped
+
+The player remembers the position of each episode in the browser. On the next
+visit without a time in the address it is ready there and waits for Play. A note
+says so and has a button to start over.
+
+- The position is saved about every five seconds of listening, at each pause or
+  move, and when the page is left. Opening a link to a time, or copying one, saves
+  nothing; listening from there does.
+- At the end of the recording the saved position is removed.
+- A page that is reloaded while it plays tries once to go on. Most browsers allow
+  that only sometimes. Otherwise the note appears. A page that was paused, opened
+  with a time, or opened again in another way never starts by itself.
+- With two tabs, the one that was played last counts. A tab never moves or starts
+  the player of another one.
+- A saved position beyond the end, for example after the file was replaced, is
+  ignored. If the server allows no jump to it, playback starts at the beginning,
+  and the old position stays saved until the listener passes it or chooses another.
+
+**What is stored.** In `localStorage`, one entry for an episode:
+
+| Part | Content |
+|---|---|
+| Key | `hugo-podcasts/progress/1/` and the path of `baseURL`, the show `id` and the episode `id`, each percent-encoded |
+| Value | `{"position":4323.5}` |
+
+The key has no page address, so translations share the position, and it survives a
+[renamed page](authoring.md#rename-a-page) and a moved media file. Another path in
+`baseURL`, or another `id`, is another entry. When a playing page is left,
+`sessionStorage` has the entry `hugo-podcasts/continue/1` with that key and the
+time. It counts for 30 seconds, in the same tab, for one reload. Nothing is sent
+anywhere.
+
+To forget an episode, the listener finishes it, starts over or deletes the
+site's data in the browser. Without storage, such as in some private windows, only
+the saved position is missing.
+
 ## If something is missing
 
 | Missing | Result |
@@ -55,11 +127,18 @@ the same position. The link to the file always stays.
 | The script or the player's style sheet | The browser's control |
 | `podcasts/head.html` in the theme | The browser's control |
 | `<podcast-player>`, in a site's copy of an older `audio.html` | The browser's control |
+| The second script, `position.js`, as in a site's copy of an older `player-head.html` | The player without links to a time and without saved positions |
+| The new parts in a site's copy of an older `player.html` | No button to copy, no note about the saved position |
+| The strings `podcasts_player_copy`, `_link`, `_saved` or `_restart` | The same for the part that needs it |
 
 A style sheet that arrives only after the page has loaded counts as missing.
 
 The script removes the browser's control only when its own controls are ready.
 Playback that has started before continues.
+
+Links to a time and the saved position also work with the browser's control, as
+long as `podcasts/head.html` is in the theme. The note appears there too, but not
+the button to copy.
 
 ## Fit it into a theme
 
@@ -117,13 +196,15 @@ Your own `assets/podcasts/player.css` must set `--podcast-player` to `compact` o
 
 To change the controls, override `layouts/_partials/podcasts/player.html`. The
 script needs the parts `play`, `seek`, `elapsed`, `total` and `status` in
-`data-podcast-player`; you can leave out the others. The distances are in
+`data-podcast-player`; you can leave out the others. `copy` also needs `copied` and
+`link`. The distances are in
 `data-podcast-skip` and the speeds in the options, so changing them needs no
 script.
 
 ### Keep the browser's control
 
-Set `--podcast-player: none`. To load no script and style either, override the
+Set `--podcast-player: none`. To load no scripts and style either, and to save no
+positions, override the
 partial that adds them. Create `layouts/_partials/podcasts/player-head.html` in
 your site with only a comment:
 
@@ -157,7 +238,15 @@ function seek(seconds) {
   return true;
 }
 
-audio.addEventListener("timeupdate", () => console.log(audio.currentTime));
+// The position, also one that waits for data.
+function position() {
+  return player && "position" in player ? player.position : audio.currentTime;
+}
+
+audio.addEventListener("timeupdate", () => console.log(position()));
+if (player) {
+  player.addEventListener("podcast-seek", () => console.log(position()));
+}
 audio.addEventListener("durationchange", () => console.log(audio.duration));
 ```
 
@@ -168,6 +257,10 @@ audio.addEventListener("durationchange", () => console.log(audio.duration));
 | Length | `audio.duration` with `durationchange`. It is `NaN` before anything is loaded. |
 | State | `audio.paused`, `audio.ended` and `audio.error` with their events. |
 | Change the position | `player.seek(seconds)` |
+| Position, also before loading | `player.position` with the event `podcast-seek` |
+| Whether the recording has arrived there | `player.settled`, together with `audio.seeking` |
+| Link to a time | `player.link(seconds)`, by default for the present position |
+| A time in words | `player.words(seconds)`, such as "20 minutes 40 seconds", in the language of the page |
 
 `seek()` takes fractions of a second. It never starts or pauses playback. Beyond a
 known end it goes to the end. It returns `false`, and leaves the position, if the
@@ -175,11 +268,32 @@ value is not a number or if the recording cannot be moved there.
 
 Before the browser knows what can be reached, for example before anything is
 loaded, `true` means that the position is accepted. The player keeps the latest one
-and applies it as soon as it can; a later choice of another script wins. No media
-event reports such a position, which is why the player has a method for it. If it
+and applies it as soon as it can; a later choice of another script wins. If it
 turns out to be unreachable, the player shows a message, and playback starts at the
 beginning and does not move there later. The end is not known before loading, so a
 position beyond it is corrected only at the start of playback.
+
+No media event reports a position that waits for data. The player therefore sends
+`podcast-seek` at each call of `seek()`, also by its own controls, and when a
+position turns out to be unreachable. `event.detail.refused` tells the two apart. The
+event does not bubble. It does not report a script that sets `audio.currentTime`;
+use the media events for this.
+
+### Chapters and transcripts
+
+A list of chapters or a transcript needs only ordinary links. Following one moves
+the player, puts the time into the address, and works with the keyboard, in a new
+tab and with Back:
+
+```html
+<a href="#t=1240.5">The second part</a>
+```
+
+`player.link(1240.5)` is the complete address for sharing. Its fragment is the same:
+`new URL(player.link(1240.5)).hash`. To move without a new entry in the history,
+call `seek()` in a listener for the click and cancel the event with
+`preventDefault()`. To mark the present chapter or cue, read the position at
+`timeupdate`, `seeking` and `podcast-seek`.
 
 Do not move the audio element out of `<podcast-player>`. The element can be removed
 and added again as a whole; its controls are then made anew. Class names and the
@@ -218,11 +332,19 @@ captures the sound of the element instead.
 ## Limitations
 
 - Playback stops when the listener opens another page, as with the browser's
-  control. The position is not saved, and there are no links to a time.
+  control. Only the position is kept.
+- The position is kept in one browser. Some browsers delete what a site has stored
+  after a while without a visit.
+- After a [renamed page](authoring.md#rename-a-page), an old link with a time leads to
+  the new address but loses the time, because the page of an alias does not pass it
+  on. A redirect by the web server keeps it.
+- Times need a page with `podcasts/head.html` and JavaScript. Without them, the
+  page opens as usual.
 - There are no chapter marks and no transcript in the player.
 - Speeds other than those of the list can only be set by a script.
 - In a stream without a length, Chromium allows only a few seconds forward.
 - Some browsers estimate the length of an MP3 file with a variable bit rate and no
-  length in its header, so it can change during playback.
+  length in its header, so it can change during playback. If the first estimate is
+  shorter than a saved position, playback starts at the beginning.
 - The player has been tested in Chromium and Firefox on Linux. It has not been
   tested in Safari, on a phone or by hand with a screen reader.

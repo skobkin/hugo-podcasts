@@ -23,7 +23,7 @@ var (
 	audioAsset     = regexp.MustCompile(` data-podcast-asset="([^"]*)"`)
 	playerStyle    = regexp.MustCompile(`<link rel="stylesheet" href="([^"]*/podcasts/player\.[0-9a-f]+\.css)" integrity="([^"]*)">`)
 	playerScript   = regexp.MustCompile(`<script src="([^"]*/podcasts/player\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
-	positionScript = regexp.MustCompile(`<script src="([^"]*/podcasts/position\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
+	positionScript = regexp.MustCompile(`<script src="([^"]*/podcasts/position\.[0-9a-f]+\.js)" integrity="([^"]*)" data-podcast-site="([^"]*)" defer></script>`)
 	rateOption     = regexp.MustCompile(`<option value="([^"]*)"( selected)?>([^<]*)</option>`)
 )
 
@@ -131,7 +131,8 @@ func TestPlayerStrings(t *testing.T) {
 			[]string{
 				`aria-label="Back 15 seconds"`, `<span>15 s</span>`, `aria-label="Forward 30 seconds"`, `<span>30 s</span>`,
 				`aria-label="Mute"`, `aria-label="Volume"`, `aria-label="Position"`, `<span>Speed</span>`, `<span>Show full player</span>`,
-				`<span>Copy link at current time</span>`, `aria-label="Link at current time"`, `>Close</button>`,
+				`<span>Copy link at current time</span>`, `aria-label="Link at current time"`,
+				`>You stopped at {position}. Press Play to continue.</p>`, `>Start over</button>`, `>Close</button>`,
 			},
 		},
 		"ru/@example-show/episodes/getting-started": {
@@ -153,7 +154,8 @@ func TestPlayerStrings(t *testing.T) {
 			[]string{
 				`aria-label="Назад на 15 секунд"`, `<span>15 с</span>`, `aria-label="Вперёд на 30 секунд"`, `<span>30 с</span>`,
 				`aria-label="Выключить звук"`, `aria-label="Громкость"`, `aria-label="Позиция"`, `<span>Скорость</span>`, `<span>Показать полный плеер</span>`,
-				`<span>Скопировать ссылку на текущий момент</span>`, `aria-label="Ссылка на текущий момент"`, `>Закрыть</button>`,
+				`<span>Скопировать ссылку на текущий момент</span>`, `aria-label="Ссылка на текущий момент"`,
+				`>Вы остановились на отметке {position}. Чтобы продолжить, нажмите «Слушать».</p>`, `>Начать сначала</button>`, `>Закрыть</button>`,
 			},
 		},
 	} {
@@ -262,6 +264,7 @@ func TestPlayerFiles(t *testing.T) {
 				equal(t, "player style", integrityOf(t, public, tc.base, style[1], style[2]), readFile(t, filepath.Join(repository, "assets/podcasts/player.css")))
 				equal(t, "player script", integrityOf(t, public, tc.base, script[1], script[2]), readFile(t, filepath.Join(repository, "assets/podcasts/player.js")))
 				equal(t, "position script", integrityOf(t, public, tc.base, position[1], position[2]), readFile(t, filepath.Join(repository, "assets/podcasts/position.js")))
+				equal(t, "site of "+name, position[3], tc.base) // the same in every language
 				// It uses the player.
 				if strings.Index(body, position[0]) < strings.Index(body, script[0]) {
 					t.Errorf("%s: the position script comes before the player", name)

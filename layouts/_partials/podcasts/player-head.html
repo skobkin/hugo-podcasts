@@ -1,7 +1,9 @@
 {{- /*
   The style sheet and scripts of the player, which podcasts/head.html calls on
-  episode pages. The second script opens links to a time. A site keeps the
-  browser's own control by replacing this file with an empty one. Context: page.
+  episode pages. The second script opens links to a time and remembers where the
+  listener stopped; data-podcast-site tells it apart from other sites on the same
+  host. A site keeps the browser's own control by replacing this file with an empty
+  one. Context: page.
 */ -}}
 {{- with resources.Get "podcasts/player.css" -}}
   {{- with . | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">{{ end -}}
@@ -10,5 +12,5 @@
   {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end -}}
 {{- end -}}
 {{- with resources.Get "podcasts/position.js" -}}
-  {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" defer></script>{{ end -}}
+  {{- with . | fingerprint }}<script src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" data-podcast-site="{{ "" | relURL }}" defer></script>{{ end -}}
 {{- end -}}

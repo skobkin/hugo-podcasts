@@ -29,7 +29,7 @@ Pass it the page, and do not call it with `partialCached`. It prints:
 | On | What |
 |---|---|
 | Show, episode, archive, links, follow and [credits index](authoring.md#list-all-contributors) pages | A link to the module's style sheet |
-| Episode pages | Also the style sheet and the script of the [player](player.md), the script with `defer` |
+| Episode pages | Also the style sheet and the two scripts of the [player](player.md), the scripts with `defer` |
 | Pages with a [copy button](#fediverse) | Also its script, with `defer` |
 | Any other page | Nothing |
 
@@ -332,6 +332,10 @@ For scripts, styles and tests made for earlier pages of the module:
 - With `podcasts/head.html`, episode pages have a [player](player.md) in place of
   the browser's audio control. The audio element has no `controls` attribute while
   it works. You can [keep the browser's control](player.md#keep-the-browsers-control).
+- The player opens [links to a time](player.md#links-to-a-time) and [saves the
+  position](player.md#where-the-listener-stopped) in the browser. The build does not
+  require the strings for this. Without them their parts are left out, or appear in the
+  default content language.
 - A copy of an older template of the module, such as `show-page.html` or
   `episode-page.html`, keeps its links to the media and its labels. The partials
   it calls are the current ones, so the episode list differs and, with an archive,

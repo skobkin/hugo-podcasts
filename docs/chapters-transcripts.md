@@ -330,6 +330,6 @@ A script can also read what the module's episode page already has, besides the
 
 ## Not part of the module yet
 
-There are no links to a time, no interactive chapters and no search in
-transcripts. The page does not show the text of a transcript or the titles of
-chapters.
+There are no interactive chapters and no search in transcripts. The page does not
+show the text of a transcript or the titles of chapters. Your own script can use
+[links to a time](player.md#chapters-and-transcripts).

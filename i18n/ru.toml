@@ -386,6 +386,12 @@ other = "Ссылка на текущий момент"
 [podcasts_player_close]
 other = "Закрыть"
 
+[podcasts_player_saved]
+other = "Вы остановились на отметке {{ .Position }}. Чтобы продолжить, нажмите «Слушать»."
+
+[podcasts_player_restart]
+other = "Начать сначала"
+
 [podcasts_player_hours]
 one = "{{ .N }} час"
 few = "{{ .N }} часа"

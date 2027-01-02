@@ -93,6 +93,15 @@ func browserSites(t *testing.T) (radio, show string) {
 		"  chapters: chapters/long.json\n  transcripts:\n    - source: texts/long.srt\n      language: en\n---\n"+longNotes("en"))
 	s.write("content/ru/@example-show/episodes/long.md", "---\ntitle: Очень длинный выпуск с довольно длинным названием\n"+
 		"type: podcast-episode\ndate: 2024-04-01T09:00:00+01:00\npodcast:\n  id: long\n---\n"+longNotes("ru"))
+	// Another show with the same episode ID.
+	dawn, err := os.ReadFile(s.path("media/field-notes/dawn.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write("media/field-notes/long.mp3", string(dawn))
+	s.write("content/en/field-notes/episodes/long.md", "---\ntitle: A namesake\ntype: podcast-episode\n"+
+		"date: 2024-04-02T09:00:00+01:00\npodcast:\n  id: long\n  guid: browser-namesake\n"+
+		"  audio: field-notes/long.mp3\n---\nSynthetic notes.\n")
 	return build(s, browserRadio), build(copySite(t, "exampleLocalSite"), browserShow)
 }
 
@@ -153,7 +162,8 @@ func TestBrowser(t *testing.T) {
 	}
 	slots := make(chan struct{}, workers)
 	for _, engine := range []string{"chromium", "firefox"} {
-		for _, group := range []string{"enhancement", "playback", "compact", "failures", "seeking", "layout", "links", "sharing"} {
+		for _, group := range []string{"enhancement", "playback", "compact", "failures", "seeking", "layout", "links", "sharing",
+			"progress", "finishing", "identity", "resume", "continuation"} {
 			t.Run(engine+"/"+group, func(t *testing.T) {
 				t.Parallel()
 				slots <- struct{}{}

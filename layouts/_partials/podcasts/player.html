@@ -107,4 +107,13 @@
     </div>
     {{- end }}
   </div>
+  {{- /* Shown above the player if the listener stopped somewhere before. */ -}}
+  {{- with T "podcasts_player_saved" (dict "Position" "{position}") }}
+  <div class="podcast-player-saved" data-podcast-saved>
+    <p id="podcast-player-saved">{{ . }}</p>
+    {{- with T "podcasts_player_restart" }}
+    <button type="button">{{ . }}</button>
+    {{- end }}
+  </div>
+  {{- end }}
 </template>

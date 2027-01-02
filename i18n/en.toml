@@ -386,6 +386,12 @@ other = "Link at current time"
 [podcasts_player_close]
 other = "Close"
 
+[podcasts_player_saved]
+other = "You stopped at {{ .Position }}. Press Play to continue."
+
+[podcasts_player_restart]
+other = "Start over"
+
 [podcasts_player_hours]
 one = "{{ .N }} hour"
 other = "{{ .N }} hours"

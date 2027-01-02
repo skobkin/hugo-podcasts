@@ -16,7 +16,8 @@ helper written in Go.
 - Renders [pages](docs/pages.md) for shows and episodes, and optional archive,
   links and follow pages, which work without scripts.
 - Adds a [player](docs/player.md) for long episodes to the browser's audio
-  element, with a compact view while the listener reads.
+  element, with a compact view while the listener reads, links to a time and the
+  position where the listener stopped.
 - Lists everyone who is credited on an optional [credits
   index](docs/authoring.md#list-all-contributors), with links to their shows and
   episodes.

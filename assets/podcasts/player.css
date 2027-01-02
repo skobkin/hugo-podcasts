@@ -23,6 +23,19 @@ podcast-player {
   display: none;
 }
 
+/* Above the player: where the listener stopped. */
+.podcast-player-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block-end: 0.5rem;
+}
+
+.podcast .podcast-player-saved p {
+  margin: 0;
+}
+
 .podcast-player {
   display: flex;
   flex-wrap: wrap;
@@ -63,6 +76,7 @@ podcast-player {
 }
 
 .podcast-player button,
+.podcast-player-saved button,
 .podcast-player select {
   box-sizing: border-box;
   min-inline-size: 2.75rem;
@@ -77,7 +91,8 @@ podcast-player {
   cursor: pointer;
 }
 
-.podcast-player button {
+.podcast-player button,
+.podcast-player-saved button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -85,7 +100,8 @@ podcast-player {
   padding: 0.25rem 0.5rem;
 }
 
-.podcast-player button:hover {
+.podcast-player button:hover,
+.podcast-player-saved button:hover {
   background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
@@ -297,7 +313,8 @@ podcast-player[data-podcast-compact] {
 }
 
 @media print {
-  .podcast-player {
+  .podcast-player,
+  .podcast-player-saved {
     display: none;
   }
 }

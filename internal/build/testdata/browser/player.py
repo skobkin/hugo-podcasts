@@ -8,6 +8,7 @@ decoding, time and events stay the browser's own.
 """
 
 import argparse
+import contextlib
 import functools
 import mimetypes
 import os
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 import traceback
+from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from playwright.sync_api import sync_playwright
@@ -28,6 +30,8 @@ REMOTE = {  # episodes with audio on another host
     "S3": ("/radio/@example-show/episodes/outtakes/", "https://media.example.org/"),
     "a legacy address": ("/radio/@example-show/episodes/getting-started/", "https://site.example.org/"),
 }
+# Nothing but this server is reachable, also outside a container.
+PROXY = {"server": "http://127.0.0.1:9", "bypass": "localhost"}
 PLAY, SEEK, FULL, RATE, VOLUME = (f"[data-podcast-player={n}]" for n in ("play", "seek", "full", "rate", "volume"))
 STATUS = "podcast-player [data-podcast-player=status]"
 PANEL = "podcast-player .podcast-player"
@@ -47,8 +51,9 @@ pages = []  # of the running scenario; a failed check describes the last one
 
 def check(name, condition, kind="real"):
     state, detail = "ok" if condition else "FAIL", ""
-    if not condition and pages:
-        detail = ": " + str(evaluate(pages[-1], """[audio && audio.paused, audio && audio.currentTime, audio && audio.playbackRate,
+    open_pages = [page for page in pages if not page.is_closed()]
+    if not condition and open_pages:
+        detail = ": " + str(evaluate(open_pages[-1], """[audio && audio.paused, audio && audio.currentTime, audio && audio.playbackRate,
             scrollY, document.activeElement.outerHTML.slice(0, 60), player && player.textContent.replace(/\\s+/g, ' ').slice(-90)]"""))
     results[state] += 1
     print(f"{state} [{kind}] {name}{detail}", flush=True)
@@ -68,6 +73,7 @@ class Server(ThreadingHTTPServer):
         for fault in self.faults:
             fault["release"].set()
         self.faults, self.log, self.css = [], [], ""
+        self.cache = False  # whether pages may be kept, as by an ordinary host
 
     def fault(self, part, mode, value=None, suffix=""):
         """Misbehave for paths that contain part. Modes: noranges, 404, stall
@@ -114,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = faults["rewrite"]["value"](body)
             if server.css:  # the policy of the pages forbids inline styles
                 body = body.replace(b"</head>", b'<link rel="stylesheet" href="/__test.css"></head>')
-            return self.reply(200, "text/html; charset=utf-8", body)
+            caching = {"Cache-Control": "max-age=600"} if server.cache else {}
+            return self.reply(200, "text/html; charset=utf-8", body, caching)
 
         size = os.path.getsize(name)
         start, end = 0, size - 1
@@ -151,45 +158,80 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
 
-    def reply(self, status, kind, body):
-        self.head(status, kind, len(body))
+    def reply(self, status, kind, body, headers={}):
+        self.head(status, kind, len(body), headers)
         self.wfile.write(body)
 
 
 # --- Pages ----------------------------------------------------------------
 
 class Env:
-    def __init__(self, browser, engine, server, shots):
-        self.browser, self.engine, self.server, self.shots = browser, engine, server, shots
+    def __init__(self, playwright, browser, engine, server, shots):
+        self.playwright, self.browser, self.engine, self.server, self.shots = playwright, browser, engine, server, shots
         self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
+        self.violations = []  # of documents that are gone
         self.stand_ins = []  # foreign addresses that a scenario answers itself
 
-    def open(self, path, width=1280, height=800, wait=True, goto="load", clock=False, **options):
-        context = self.browser.new_context(viewport={"width": width, "height": height}, **options)
+    def open(self, path, width=1280, height=800, wait=True, goto="load", clock=False, init="", browser=None, **options):
+        """A page in a context of its own. init runs before the scripts of each of its documents."""
+        context = (browser or self.browser).new_context(viewport={"width": width, "height": height}, **options)
         context.set_default_timeout(15000)
         self.contexts.append(context)
-        context.add_init_script(INIT + (CAPTURE if self.engine == "firefox" else ""))
+        context.add_init_script(INIT + (CAPTURE if self.engine == "firefox" else "") + init)
         context.on("request", lambda r: r.url.startswith((ORIGIN, "data:", *self.stand_ins)) or self.external.append(r.url))
+        page = self.tab(context)
+        if clock:
+            page.clock.install()
+        self.visit(page, path, wait, goto)
+        return page
+
+    def tab(self, context):
+        """Another page of a context: it shares local storage, not session storage."""
         page = context.new_page()
         pages.append(page)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
-        if clock:
-            page.clock.install()
+        return page
+
+    def visit(self, page, path, wait=True, goto="load"):
+        """Open another address in the same page."""
+        self.collect(page)
         page.goto(ORIGIN + path, wait_until=goto)
         if wait:
             page.wait_for_selector(PANEL, state="attached")
-        return page
+
+    def reload(self, page, wait=True, goto="load"):
+        self.collect(page)
+        page.reload(wait_until=goto)
+        if wait:
+            page.wait_for_selector(PANEL, state="attached")
+
+    def collect(self, page):
+        """Keep the policy violations of a document before it goes away."""
+        if not page.is_closed() and page.url.startswith(ORIGIN):
+            self.violations += evaluate(page, "window.__csp || []")
+
+    @contextlib.contextmanager
+    def launch(self, **options):
+        """A browser with other settings, for the pages that a scenario opens in it."""
+        browser = getattr(self.playwright, self.engine).launch(proxy=PROXY, **options)
+        try:
+            yield browser
+            self.close()
+        finally:
+            browser.close()
 
     def close(self):
         """End a scenario; what no page may ever do is checked here."""
-        csp = [v for page in pages for v in evaluate(page, "window.__csp || []")]
+        for page in pages:
+            self.collect(page)
+        csp = self.violations
         pages.clear()
         for context in self.contexts:
             context.close()
         if csp or self.external or (self.errors and not self.expect_errors):
             check(f"no policy violation, foreign request or script error: {csp} {self.external} {self.errors}", False)
         self.contexts, self.external, self.errors, self.expect_errors = [], [], [], False
-        self.stand_ins = []
+        self.violations, self.stand_ins = [], []
         self.server.reset()
 
 
@@ -2017,8 +2059,1060 @@ def sharing(env):
         env.close()
 
 
+# --- Saved progress -------------------------------------------------------
+
+ARCHIVE = "/radio/@example-show/episodes/"  # a page of the site without the scripts
+NAMESAKE = "/radio/field-notes/episodes/long/"  # another show, the same episode ID
+PREFIX = "hugo-podcasts/progress/1/"
+KEY = PREFIX + "%2Fradio%2F/example-show/long"  # of LONG in each language
+CONTINUE = "hugo-podcasts/continue/1"
+NOTE = "[data-podcast-saved]"
+RESTART = NOTE + " button"
+BACK = "[data-podcast-skip='-15']"
+SAVED_AT = 4323  # 1:12:03
+NOTES = {
+    "en": ("You stopped at 1 hour 12 minutes 3 seconds. Press Play to continue.", "Start over"),
+    "ru": ("Вы остановились на отметке 1 час 12 минут 3 секунды. Чтобы продолжить, нажмите «Слушать».", "Начать сначала"),
+}
+# Records the writes to storage from now on, with the time and the position of each.
+WRITES = """window.__writes = []; window.__updates = 0; const set = Storage.prototype.setItem;
+    audio.addEventListener('timeupdate', () => __updates++);
+    Storage.prototype.setItem = function (key, value) {
+        __writes.push([key, value, performance.now() / 1000, audio.currentTime]); return set.call(this, key, value); };"""
+# Runs before the page scripts: the storage of the browser fails in one way.
+FAILING = {
+    "no access to localStorage": """Object.defineProperty(window, 'localStorage', {configurable: true,
+        get() { throw new DOMException('no', 'SecurityError'); }});""",
+    "a full storage": "Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };",
+    "a failing removal": "Storage.prototype.removeItem = () => { throw new DOMException('no', 'SecurityError'); };",
+    "no access to sessionStorage": """Object.defineProperty(window, 'sessionStorage', {configurable: true,
+        get() { throw new DOMException('no', 'SecurityError'); }});""",
+}
+CORRUPT = ("x", "null", "5", "[]", '{"position":"100"}', '{"position":-5}', '{"position":1e999}', '{"position":null}', '{"other":1}')
+
+
+def saved(page, key=KEY):
+    """The saved position, or None."""
+    return evaluate(page, "JSON.parse(localStorage.getItem(arg))?.position ?? null", key)
+
+
+def entries(page, storage="localStorage"):
+    return evaluate(page, f"Object.entries({storage}).sort()")
+
+
+def store(page, value, key=KEY):
+    """Write a record by hand: a position, or any string."""
+    value = value if isinstance(value, str) else f'{{"position":{value}}}'
+    evaluate(page, "localStorage.setItem(arg[0], arg[1])", [key, value])
+
+
+def seeded(env, path=LONG, record=SAVED_AT, key=KEY, **options):
+    """A page that is opened with a record from before."""
+    page = env.open(ARCHIVE, wait=False, **options)
+    store(page, record, key)
+    env.visit(page, path)
+    return page
+
+
+def listen(page, seconds=0.7):
+    """Press Play and hear some of it. Less than about half a second gives no two
+    time updates, so nothing counts as heard."""
+    before = position(page)
+    page.locator(PLAY).click()
+    return until(page, f"!audio.paused && !audio.seeking && audio.currentTime > {before + seconds}", 15)
+
+
+def pause(page):
+    page.locator(PLAY).click()
+    return until(page, "audio.paused", 5)
+
+
+def recorded(page, above, below, key=KEY, timeout=5):
+    """Whether the saved position comes to lie between the two."""
+    return until(page, f"(p => p !== null && p >= {above} && p <= {below})"
+                       f"(JSON.parse(localStorage.getItem({key!r}))?.position ?? null)", timeout)
+
+
+def offered(page, wanted=SAVED_AT, slack=0.5):
+    """Paused at the saved position, with the note about it."""
+    return (until(page, f"audio.paused && Math.abs(player.position - {wanted}) <= {slack}", 5)
+            and page.locator(NOTE).count() == 1)
+
+
+def at_start(page):
+    return (page.locator(NOTE).count() == 0 and evaluate(page, "audio.paused && player.position === 0"))
+
+
+def note_of(page):
+    """The text, the button, and what describes Play."""
+    return evaluate(page, """(() => { const note = document.querySelector('[data-podcast-saved]');
+        const id = document.querySelector('[data-podcast-player=play]').getAttribute('aria-describedby');
+        return [note.querySelector('p').textContent, note.querySelector('button').textContent.trim(),
+                id && document.getElementById(id).textContent]; })()""")
+
+
+def resumed_there(env):
+    for path, language in ((LONG, "en"), (RUSSIAN, "ru")):
+        page = env.open(path)
+        seek(page, SAVED_AT - 0.7)
+        started = listen(page) and pause(page)
+        left = position(page)
+        recorded(page, left - 0.01, left + 0.01)
+        env.server.log.clear()
+        env.reload(page)
+        page.wait_for_timeout(700)
+        check(f"{language}: after a pause and a reload, paused at 1:12:03 ({left:.2f})",
+              started and offered(page) and abs(position(page) - left) < 0.01 and abs(left - SAVED_AT) < 0.5 and shows(page, ELAPSED, "1:12:03"))
+        check(f"{language}: no media request before a user action", not env.server.media())
+        text, button = NOTES[language]
+        check(f"{language}: the note names the time in words and offers to start over, and describes Play {note_of(page)}",
+              note_of(page) == [text, button, text])
+        check(f"{language}: Play continues there, and the note and the description go away",
+              listen(page) and left < position(page) < left + 5 and page.locator(NOTE).count() == 0
+              and page.locator(PLAY).get_attribute("aria-describedby") is None)
+        env.close()
+
+
+def periodic_saves(env):
+    page = env.open(LONG)
+    run(page, WRITES)
+    play(page, 0)
+    page.wait_for_timeout(11500)
+    writes = evaluate(page, "__writes.filter(w => w[0] === arg)", KEY)
+    updates = evaluate(page, "__updates")
+    gaps = [round(b[2] - a[2], 1) for a, b in zip(writes, writes[1:])]
+    check(f"while playing, saved about every 5 s: {len(writes)} writes for {updates} time updates, gaps {gaps}",
+          len(writes) == 3 and updates > 20 and all(4.9 <= gap < 6 for gap in gaps))
+    pause(page)
+    there = position(page)
+    check("a pause saves the exact position", recorded(page, there - 0.01, there + 0.01))
+    for what, key, wanted in (("forward", "ArrowRight", there + 5), ("back", "ArrowLeft", there)):
+        page.locator(SEEK).focus()
+        page.keyboard.press(key)
+        check(f"a committed keyboard seek {what} in a session is saved while paused",
+              recorded(page, wanted - 0.01, wanted + 0.01) and evaluate(page, "audio.paused"))
+    r = box(page, SEEK)
+    page.mouse.click(r["x"] + r["width"] * 0.5, r["y"] + r["height"] / 2)
+    check("a committed slider seek in a session is saved while paused",
+          recorded(page, 7000, 7500) and abs(saved(page) - position(page)) < 0.01)
+    before = position(page)
+    page.locator(BACK).click()
+    back = recorded(page, before - 15.01, before - 14.99)
+    env.reload(page)
+    check("a rewind by 15 s is saved and survives a reload", back and offered(page, before - 15, 0.01))
+    env.close()
+
+
+def leaving(env):
+    for what, leave in (("a reload", env.reload), ("another page", lambda page: env.visit(page, PILOT))):
+        page = env.open(LONG)
+        seek(page, 600)
+        listen(page)
+        recorded(page, 600, 610)
+        first = saved(page)
+        until(page, "audio.currentTime > 603", 10)  # before the next periodic save
+        periodic, before = saved(page), position(page)
+        leave(page)
+        got = saved(page)
+        check(f"left while playing by {what}: the position of that moment is saved, not the last periodic one "
+              f"({first:.1f}, {periodic:.1f}, {before:.2f} -> {got:.2f})",
+              periodic < 601 and before - 0.01 <= got < before + 1.5)
+        env.close()
+
+
+def start_over(env):
+    server = env.server
+    page = seeded(env)
+    page.locator(RESTART).focus()
+    page.keyboard.press("Enter")
+    removed = saved(page)
+    check("Start over: plays from the start, removes the note and moves the focus to Play",
+          until(page, "!audio.paused && audio.currentTime > 0.3 && audio.currentTime < 5", 15)
+          and page.locator(NOTE).count() == 0 and focused(page, PLAY))
+    until(page, "audio.currentTime > 1", 5)
+    check(f"Start over: the old record is removed at once ({removed})", removed is None or removed < 5)
+    env.reload(page)
+    page.wait_for_timeout(500)
+    check(f"Start over survives a reload (position {position(page):.2f})", position(page) < 8 and (saved(page) or 0) < 8
+          and (page.locator(NOTE).count() == 0 or saved(page) is not None))
+    env.close()
+
+    server.fault(".mp3", "stall")  # so that nothing is heard before the reload
+    page = seeded(env)
+    page.locator(RESTART).click()
+    gone = saved(page) is None and page.locator(NOTE).count() == 0
+    env.reload(page)
+    page.wait_for_timeout(500)
+    check("Start over before anything is heard: the record stays removed, a reload starts at 0 without a note",
+          gone and at_start(page) and entries(page) == [])
+
+
+def completion(env):
+    page = env.open(PILOT)
+    play(page, 0.6)
+    ended = until(page, "audio.ended", 20)
+    check("short recording played to the real end: no record stays",
+          ended and until(page, "Object.keys(localStorage).length === 0", 3))
+    run(page, "dispatchEvent(new PageTransitionEvent('pagehide', {persisted: false})); audio.dispatchEvent(new Event('pause'));"
+              " document.dispatchEvent(new Event('visibilitychange'))")
+    check("late pagehide and pause events after the end do not bring it back", entries(page) == [], "simulated")
+    env.reload(page)
+    page.wait_for_timeout(500)
+    check("after the end, a reload starts at 0 without a note, and leaves no record",
+          at_start(page) and entries(page) == [] and entries(page, "sessionStorage") == [])
+    env.close()
+
+    # Less is left after the pause than it takes to count as listening again.
+    page = env.open(PILOT)
+    names = evaluate(page, "(a => [a.dataset.podcastEpisodeShow, a.dataset.podcastEpisodePage])"
+                           "(document.querySelector('[data-podcast-episode-page]'))")
+    key = PREFIX + "%2Fshow%2F/" + "/".join(quote(name, safe="") for name in names)
+    play(page, 0.6)
+    pause(page)
+    kept, left = saved(page, key), evaluate(page, "audio.duration - audio.currentTime")
+    page.locator(PLAY).click()
+    ended = until(page, "audio.ended", 20)
+    removed = until(page, "Object.keys(localStorage).length === 0", 3)
+    check(f"paused {left:.2f} s before the end, resumed and finished: the record is removed (saved {kept}, then {saved(page, key)})",
+          kept is not None and ended and removed)
+    env.close()
+
+    page = env.open(LONG)
+    seek(page, 14496)
+    listen(page)
+    kept = recorded(page, 14496, 14500)
+    ended = until(page, "audio.ended", 15)
+    duration = evaluate(page, "audio.duration")
+    if env.engine == "chromium" or ended:
+        check("long recording near its end: completion removes the record",
+              kept and ended and until(page, "Object.keys(localStorage).length === 0", 3))
+        replay = shows(page, PLAY + " span", strings(page)["replay"])
+        env.reload(page)
+        page.wait_for_timeout(500)
+        check("long recording: a reload after the end starts at 0 without a note",
+              replay and at_start(page) and saved(page) is None)
+        env.visit(page, LONG + "#t=100")
+        check("long recording: a link to a time works after completion", paused_at(page, 100))
+        seek(page, 14497)
+        listen(page)
+        until(page, "audio.ended", 15)
+        page.locator(PLAY).click()
+        check("long recording: replay works after completion, and is saved again",
+              until(page, "!audio.paused && audio.currentTime > 0.3 && audio.currentTime < 5", 5)
+              and recorded(page, 0, 5))
+    else:
+        # Firefox only estimates the length of this file and may not report an end.
+        print(f"note {env.engine}: no end of the long recording, duration {duration}, position {position(page)}, "
+              f"saved {saved(page)}", flush=True)
+    env.close()
+
+    page = env.open(LONG)
+    seek(page, 14495)
+    play(page, 14498)
+    pause(page)
+    there = position(page)
+    recorded(page, there - 0.01, there + 0.01)
+    env.reload(page)
+    check(f"a deliberate pause 2 s before the end is kept ({there:.2f})", 14497.9 < there and offered(page, there, 0.01))
+
+
+def linked_times(env):
+    for fragment, seconds, shown in (("#t=1240.5", 1240.5, "0:20:40"), ("#t=0", 0, "0:00:00")):
+        page = seeded(env, LONG + fragment)
+        page.wait_for_timeout(500)
+        check(f"{fragment} over a saved 1:12:03: paused at the link, no note",
+              paused_at(page, seconds) and shows(page, ELAPSED, shown) and page.locator(NOTE).count() == 0)
+        run(page, TAKEN)
+        page.locator(COPY).click()
+        env.reload(page)
+        opened = paused_at(page, seconds)
+        env.visit(page, PILOT)
+        check(f"{fragment}: opening, copying, reloading and leaving keep the old record", opened and saved(page) == SAVED_AT)
+        env.visit(page, LONG)
+        check(f"{fragment}: a visit without the fragment then offers 1:12:03", offered(page, slack=0.01))
+        env.visit(page, ARCHIVE, wait=False)
+        env.visit(page, LONG + fragment)
+        heard = listen(page, 1)
+        there = position(page)
+        check(f"{fragment}: after listening from the link, the new position is saved ({saved(page):.2f})",
+              heard and recorded(page, max(seconds, 0.01), there + 1))
+        pause(page)
+        there = position(page)
+        recorded(page, there - 0.01, there + 0.01)
+        env.visit(page, ARCHIVE, wait=False)
+        env.visit(page, LONG)
+        check(f"{fragment}: and it is what the next visit offers" + (" (from 1 s on)" if seconds == 0 else ""),
+              offered(page, there, 0.01))
+        env.close()
+
+    page = seeded(env, LONG + "#t=abc")
+    check("an invalid fragment: the saved position is offered", offered(page, slack=0.01))
+
+
+def beyond_the_end(env):
+    page = seeded(env, LONG + "#t=99999")
+    accepted = paused_at(page, 99999)
+    page.locator(PLAY).click()
+    until(page, "audio.currentTime > 14499", 15)
+    page.wait_for_timeout(3000)
+    got = saved(page)
+    state = evaluate(page, "[audio.currentTime, audio.duration, audio.ended]")
+    # The first estimate of the length is a little short in Chromium and long in
+    # Firefox, so a moment plays there. That is not listening.
+    check(f"#t=99999 then Play: the existing record survives (saved {got}; position, duration, ended {state})",
+          accepted and got == SAVED_AT)
+    env.reload(page)
+    page.wait_for_timeout(500)
+    check(f"#t=99999 then Play and a reload: the record is still there (saved {saved(page)})", saved(page) == SAVED_AT)
+    env.close()
+
+    key = PREFIX + "%2Fshow%2F/local-show/pilot"
+    page = seeded(env, PILOT + "#t=0.8", record=0.5, key=key)
+    before = saved(page, key)
+    page.locator(PLAY).click()
+    check("a link to the last moment, played to the end: completed, the record is removed",
+          before == 0.5 and until(page, "audio.ended", 15) and until(page, f"localStorage.getItem({key!r}) === null", 3))
+    env.close()
+
+    page = seeded(env, record=20000)
+    page.locator(PLAY).click()
+    # Until the metadata is there, the element still holds the saved position.
+    started = until(page, "!audio.paused && !audio.seeking && audio.readyState > 2 && audio.currentTime > 0.5", 15)
+    check(f"a saved position beyond the real end: playback starts at 0, not at the end (at {position(page):.2f})",
+          started and position(page) < 5 and page.locator(NOTE).count() == 0)
+    check(f"and the stale record gives way to what is heard (saved {saved(page)})", recorded(page, 0, 6))
+
+
+def no_ranges(env):
+    env.server.fault(".mp3", "noranges")
+    env.server.fault(".mp3", "trickle", 40_000)  # so that not all of it is there
+    page = seeded(env)
+    page.locator(PLAY).click()
+    said = shows(page, STATUS, strings(page)["unseekable"], 15)
+    playing = until(page, "!audio.paused && audio.currentTime > 3", 20)
+    check(f"no byte ranges: the saved position is refused, and playback starts at the beginning (at {position(page):.1f})",
+          said and playing and position(page) < 15 and page.locator(NOTE).count() == 0)
+    check(f"no byte ranges: the record survives that (saved {saved(page)})", saved(page) == SAVED_AT)
+    pause(page)
+    env.reload(page)
+    check(f"no byte ranges: it survives a pause and a reload (saved {saved(page)})", saved(page) == SAVED_AT)
+    # Again, then a position that can be reached.
+    page.locator(PLAY).click()
+    shows(page, STATUS, strings(page)["unseekable"], 15)
+    until(page, "!audio.paused && audio.currentTime > 3", 20)
+    kept = saved(page) == SAVED_AT
+    moved = seek(page, 1)
+    if moved or env.engine != "chromium":
+        check(f"no byte ranges: a later deliberate seek saves again (seek {moved}, saved {saved(page)})",
+              kept and moved and recorded(page, 1, 15))
+    else:  # without byte ranges Chromium cannot seek at all
+        run(page, "player.dispatchEvent(new CustomEvent('podcast-seek', {detail: {position: 1, refused: false}}))")
+        check(f"no byte ranges: after a later deliberate seek it saves again (saved {saved(page)})",
+              kept and recorded(page, 1, 100, timeout=8), "simulated")
+
+
+def unfinished(env):
+    server = env.server
+    page = seeded(env)
+    r = box(page, SEEK)
+    y = r["y"] + r["height"] / 2
+
+    def cancelled_drag():
+        page.mouse.move(r["x"] + r["width"] * 0.3, y)
+        page.mouse.down()
+        page.mouse.move(r["x"] + r["width"] * 0.7, y, steps=5)
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        page.wait_for_timeout(300)
+
+    cancelled_drag()
+    env.reload(page)
+    check("a cancelled drag on the offer leaves the record", offered(page, slack=0.01) and saved(page) == SAVED_AT)
+    seek(page, 900)
+    env.reload(page)
+    check("a seek without listening leaves the record", offered(page, slack=0.01) and saved(page) == SAVED_AT)
+    r = box(page, SEEK)
+    y = r["y"] + r["height"] / 2
+    listen(page)
+    pause(page)
+    there = position(page)
+    recorded(page, there - 0.01, there + 0.01)
+    cancelled_drag()
+    check(f"a cancelled drag in a session leaves the last position ({there:.2f})",
+          abs(saved(page) - there) < 0.01 and abs(position(page) - there) < 0.01)
+    env.close()
+
+    server.fault(".mp3", "404")
+    page = seeded(env)
+    page.locator(PLAY).click()
+    failed = shows(page, PLAY + " span", strings(page)["retry"], 10)
+    env.reload(page)
+    check("a missing file: the record is unchanged after the failure and a reload",
+          failed and saved(page) == SAVED_AT and offered(page, slack=0.01))
+    page.locator(PLAY).click()
+    shows(page, PLAY + " span", strings(page)["retry"], 10)
+    server.faults.clear()
+    page.locator(PLAY).click()
+    again = until(page, f"!audio.paused && audio.currentTime > {SAVED_AT + 0.5}", 15)
+    check("repaired: Try again plays at the saved position and saves from there",
+          again and position(page) < SAVED_AT + 10 and recorded(page, SAVED_AT, SAVED_AT + 10))
+    env.close()
+
+    server.fault(".mp3", "stall")
+    page = seeded(env)
+    page.locator(PLAY).click()
+    page.wait_for_timeout(1500)
+    waited = evaluate(page, "!audio.paused && audio.readyState === 0") and saved(page) == SAVED_AT
+    env.reload(page)
+    check("stalled loading, then a reload: the record is unchanged", waited and saved(page) == SAVED_AT)
+    env.close()
+
+    server.fault(".mp3", "trickle", 40_000)
+    page = env.open(LONG)
+    seek(page, 100)
+    listen(page)
+    pause(page)
+    there = position(page)
+    recorded(page, there - 0.01, there + 0.01)
+    server.fault(".mp3", "stall")  # from the next request on
+    page.locator(PLAY).click()
+    moved = seek(page, 12000)
+    page.wait_for_timeout(1000)
+    unresolved = evaluate(page, "audio.seeking")
+    before = saved(page)
+    env.visit(page, PILOT)
+    got = saved(page)
+    check(f"leaving during an unresolved seek keeps the last confirmed position ({there:.2f}, {before}, {got})",
+          moved and unresolved and there - 0.01 <= got < there + 3 and before == got)
+
+
+def progress(env):
+    for scenario in (resumed_there, periodic_saves, leaving, start_over, linked_times):
+        scenario(env)
+        env.close()
+
+
+def finishing(env):
+    for scenario in (completion, beyond_the_end, no_ranges, unfinished):
+        scenario(env)
+        env.close()
+
+
+# --- Identity and storage -------------------------------------------------
+
+def same_and_other(env):
+    page = seeded(env, RUSSIAN)
+    check("the Russian page finds the record of the English one", offered(page, slack=0.01))
+    env.visit(page, LONG + "index.html?from=elsewhere")
+    check("the same page at another address finds it", offered(page, slack=0.01))
+    for what, path in (("another episode of the show", "/radio/@example-show/episodes/getting-started/"),
+                       ("another show with the same episode ID", NAMESAKE)):
+        env.visit(page, path)
+        page.wait_for_timeout(300)
+        check(f"{what} does not", at_start(page) and saved(page) == SAVED_AT)
+    ids = evaluate(page, "(a => [a.dataset.podcastEpisodeShow, a.dataset.podcastEpisodePage])"
+                         "(document.querySelector('[data-podcast-episode-page]'))")
+    seek(page, 0)
+    listen(page, 0.6)
+    own = PREFIX + "%2Fradio%2F/field-notes/long"
+    check(f"that show, with the IDs {ids}, has a record of its own",
+          ids == ["field-notes", "long"] and recorded(page, 0, 5, own) and saved(page) == SAVED_AT)
+    env.close()
+
+
+def two_sites(env):
+    # The record that the same show and episode would have on the other site.
+    page = seeded(env, key=PREFIX + "%2Fshow%2F/example-show/long")
+    page.wait_for_timeout(300)
+    check("a record of the site under /show/ is not used under /radio/", at_start(page), "simulated")
+    listen(page)
+    pause(page)
+    env.visit(page, PILOT)
+    page.wait_for_timeout(300)
+    empty = at_start(page)
+    play(page, 0.6)
+    pause(page)
+    keys = [key for key, _ in entries(page)]
+    sites = sorted({key.removeprefix(PREFIX).split("/")[0] for key in keys})
+    check(f"the sites under /show/ and /radio/ keep separate records {keys}",
+          empty and len(keys) == 3 and sites == ["%2Fradio%2F", "%2Fshow%2F"])
+    env.close()
+
+
+def without_identity(env):
+    for what, attribute in (("the show ID", "data-podcast-episode-show"), ("the site", "data-podcast-site")):
+        env.server.fault(LONG, "rewrite", functools.partial(
+            lambda name, body: re.sub(rb" " + name + rb'(="[^"]*"|=[^\s>]*)?', b"", body), attribute.encode()))
+        page = seeded(env, LONG)
+        page.wait_for_timeout(300)
+        gone = evaluate(page, f"!document.querySelector('[{attribute}]')")
+        empty = at_start(page)
+        listen(page)
+        pause(page)
+        env.reload(page)
+        check(f"without {what}: nothing is read or stored",
+              gone and empty and at_start(page) and entries(page) == [[KEY, '{"position":%d}' % SAVED_AT]]
+              and entries(page, "sessionStorage") == [], "simulated")
+        env.visit(page, ARCHIVE, wait=False)
+        env.visit(page, LONG + "#t=100")
+        run(page, TAKEN)
+        page.locator(COPY).click()
+        check(f"without {what}: links are followed and copied",
+              paused_at(page, 100) and evaluate(page, "__copies.map(c => c.text)") == [ORIGIN + LONG + "#t=100"]
+              and play(page, 100.2), "simulated")
+        env.close()
+
+
+def two_tabs(env):
+    first = seeded(env)
+    second = env.tab(first.context)
+    env.visit(second, LONG)
+    seek(second, 5000)
+    listen(second)
+    pause(second)
+    newer = position(second)
+    recorded(second, newer - 0.01, newer + 0.01)
+    first.bring_to_front()
+    first.wait_for_timeout(300)
+    check("when the other tab saves, an idle one neither moves nor starts",
+          offered(first, slack=0.01) and shows(first, ELAPSED, "1:12:03"))
+    run(first, "Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});"
+               " document.dispatchEvent(new Event('visibilitychange'))")
+    check("hiding an idle tab does not undo the newer record", abs(saved(second) - newer) < 0.01, "simulated")
+    env.visit(first, ARCHIVE, wait=False)
+    first.close(run_before_unload=True)
+    second.wait_for_timeout(300)
+    check(f"leaving and closing an idle tab does not either ({saved(second)})", abs(saved(second) - newer) < 0.01)
+    env.close()
+
+    # The idle tab has listened before, so it has a position of its own.
+    first = env.open(LONG)
+    seek(first, 300)
+    listen(first)
+    pause(first)
+    recorded(first, 300, 310)
+    second = env.tab(first.context)
+    env.visit(second, LONG)
+    seek(second, 5000)
+    listen(second)
+    pause(second)
+    newer = position(second)
+    recorded(second, newer - 0.01, newer + 0.01)
+    run(first, "Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});"
+               " document.dispatchEvent(new Event('visibilitychange'))")
+    hidden = saved(second)
+    env.visit(first, ARCHIVE, wait=False)
+    check(f"nor does a tab that listened before and then paused ({newer:.1f}, {hidden}, {saved(second)})",
+          abs(hidden - newer) < 0.01 and abs(saved(second) - newer) < 0.01)
+    env.close()
+
+    # The short recording, because Firefox may report no end of the long one.
+    first = env.open(PILOT)
+    play(first, 0.6)
+    finished = until(first, "audio.ended && Object.keys(localStorage).length === 0", 15)
+    second = env.tab(first.context)
+    env.visit(second, PILOT)
+    play(second, 0.6)
+    pause(second)
+    there = position(second)
+    recorded(second, there - 0.01, there + 0.01, PREFIX + "%2Fshow%2F/local-show/pilot")
+    newer = entries(second)
+    env.visit(first, ARCHIVE, wait=False)
+    first.close(run_before_unload=True)
+    second.wait_for_timeout(300)
+    check(f"after one tab finished and the other played again, closing the first keeps the record ({newer} {entries(second)})",
+          finished and len(newer) == 1 and entries(second) == newer)
+
+
+def usable(env, page, what):
+    """The player, links and copying work, whatever the storage does."""
+    playing = listen(page) and pause(page)
+    seek(page, 100)
+    run(page, "location.hash = '#t=200'")
+    linked = paused_at(page, 200)
+    run(page, TAKEN)
+    page.locator(COPY).click()
+    copied = evaluate(page, "__copies.map(c => c.text)") == [ORIGIN + LONG + "#t=200"]
+    check(f"{what}: plays, follows a link and copies, without a script error",
+          playing and linked and copied and not env.errors, "simulated")
+
+
+def failing_storage(env):
+    for what, init in FAILING.items():
+        # Only a working setItem can put a record there before the page scripts.
+        page = env.open(ARCHIVE, wait=False, init=init)
+        run(page, "try { localStorage.setItem('unrelated', 'kept') } catch (error) {}")
+        env.visit(page, LONG)
+        page.wait_for_timeout(300)
+        starts = at_start(page)
+        listen(page)
+        pause(page)
+        env.reload(page)
+        page.wait_for_timeout(300)
+        usable(env, page, what)
+        seek(page, 14497)
+        listen(page)
+        until(page, "audio.ended", 8)
+        env.reload(page)
+        check(f"{what}: completion and reloads go on without an error", starts and not env.errors, "simulated")
+        env.close()
+
+    page = seeded(env, init=FAILING["a failing removal"])
+    page.locator(RESTART).click()
+    check("a failing removal: Start over still plays from the start",
+          until(page, "!audio.paused && audio.currentTime > 0.3 && audio.currentTime < 5", 15) and not env.errors, "simulated")
+    env.close()
+
+    page = seeded(env)
+    run(page, "Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };")
+    listen(page)
+    pause(page)
+    check("a full storage keeps the older record", saved(page) == SAVED_AT and not env.errors, "simulated")
+
+
+def corrupt_records(env):
+    page = env.open(ARCHIVE, wait=False)
+    wrong = []
+    for record in CORRUPT:
+        env.visit(page, ARCHIVE, wait=False)
+        run(page, "localStorage.clear()")
+        store(page, record)
+        evaluate(page, "localStorage.setItem('unrelated', 'kept')")
+        env.visit(page, LONG)
+        page.wait_for_timeout(200)
+        ignored = at_start(page)
+        usable(env, page, f"record {record}")
+        kept = entries(page)
+        if not ignored or ["unrelated", "kept"] not in kept:
+            wrong.append((record, ignored, kept))
+    check(f"records that are not a position are ignored, and other keys stay {wrong}", not wrong and not env.errors, "simulated")
+
+
+def record_content(env):
+    page = env.open(LONG)
+    seek(page, 100)
+    listen(page)
+    pause(page)
+    there = position(page)
+    recorded(page, there - 0.01, there + 0.01)
+    got = entries(page)
+    check(f"after a pause there is one record, of the position alone {got}",
+          len(got) == 1 and got[0][0] == KEY and re.fullmatch(r'\{"position":\d+(\.\d{1,3})?\}', got[0][1]))
+    check("nothing else is stored: no session storage, no cookie",
+          entries(page, "sessionStorage") == [] and page.context.cookies() == [])
+    env.reload(page)
+    page.wait_for_timeout(300)
+    check("nor after a reload while paused", entries(page) == got and entries(page, "sessionStorage") == [])
+
+
+def identity(env):
+    for scenario in (same_and_other, two_sites, without_identity, two_tabs, failing_storage, corrupt_records,
+                     record_content):
+        scenario(env)
+        env.close()
+
+
+# --- Continuation after a reload ------------------------------------------
+
+# Counts the calls of play() in each document.
+COUNTED = """window.__plays = 0; (original => HTMLMediaElement.prototype.play = function () {
+    __plays++; return original.call(this); })(HTMLMediaElement.prototype.play);"""
+# A browser that refuses to start without a click, simulated.
+REFUSING = """addEventListener('click', () => window.__clicked = true, true);
+    window.__plays = 0; (original => HTMLMediaElement.prototype.play = function () { __plays++;
+        return window.__clicked ? original.call(this) : Promise.reject(new DOMException('no', 'NotAllowedError'));
+    })(HTMLMediaElement.prototype.play);"""
+HIDDEN = """if (sessionStorage.getItem('test-hidden'))
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});"""
+# Settings of a browser that lets a page start sound by itself, or never.
+ALLOWING = {"chromium": {"args": ["--autoplay-policy=no-user-gesture-required"]},
+            "firefox": {"firefox_user_prefs": {"media.autoplay.default": 0}}}
+STRICT = {"chromium": {"args": ["--autoplay-policy=document-user-activation-required"]},
+          "firefox": {"firefox_user_prefs": {"media.autoplay.default": 5, "media.autoplay.blocking_policy": 2}}}
+
+
+def playing_reload(env, init=COUNTED, browser=None):
+    """Reload a page while it plays. Returns it and where it was."""
+    page = env.open(LONG, init=init, browser=browser)
+    seek(page, 600)
+    listen(page, 1)
+    before = position(page)
+    env.reload(page)
+    page.wait_for_timeout(1500)
+    return page, before
+
+
+def outcome(page):
+    return evaluate(page, """[audio.paused, audio.currentTime, window.__plays, !!document.querySelector('[data-podcast-saved]'),
+        document.activeElement === document.body]""")
+
+
+def goes_on(page, before):
+    paused, now, plays, note, unfocused = outcome(page)
+    return not paused and before - 0.3 <= now < before + 10 and plays == 1 and not note and unfocused
+
+
+def refused(page, before):
+    paused, now, plays, note, unfocused = outcome(page)
+    return paused and abs(page.evaluate("document.querySelector('podcast-player').position") - before) < 1 \
+        and plays == 1 and note and unfocused
+
+
+def real_autoplay(env):
+    for what, options in (("the browser as Playwright starts it", None), ("a browser with a strict autoplay policy", STRICT)):
+        with env.launch(**(options[env.engine] if options else {})) as browser:
+            page, before = playing_reload(env, browser=browser)
+            got = outcome(page)
+            happened = "plays on" if not got[0] else "refused, offered"
+            print(f"note {env.engine}, {what}: reload while playing at {before:.2f}: {happened}; "
+                  f"paused, position, play() calls, note, focus on body: {got}", flush=True)
+            check(f"{what}: a reload while playing goes on, or offers the position, after one play() call ({happened})",
+                  goes_on(page, before) or refused(page, before))
+            check(f"{what}: the evidence in session storage is used up", entries(page, "sessionStorage") == [])
+            if got[0]:
+                check(f"{what}: Play then works there", listen(page) and before < position(page) < before + 10
+                      and page.locator(NOTE).count() == 0)
+
+
+def allowed(env):
+    with env.launch(**ALLOWING[env.engine]) as browser:
+        page, before = playing_reload(env, browser=browser)
+        check(f"autoplay allowed: plays again near the same position with one play() call ({before:.2f} -> {outcome(page)})",
+              goes_on(page, before))
+        check("autoplay allowed: the position is saved again", recorded(page, before, before + 15))
+        env.reload(page)
+        page.wait_for_timeout(1000)
+        check("and again after the next reload", outcome(page)[0] is False and outcome(page)[2] == 1)
+        pause(page)
+        env.reload(page)
+        page.wait_for_timeout(1000)
+        check(f"after a pause, the next reload does not {outcome(page)}", outcome(page)[0] and outcome(page)[2] == 0)
+
+
+def refusal(env):
+    page, before = playing_reload(env, init=REFUSING)
+    got = outcome(page)
+    check(f"refused: one call only, the position is kept, the note is shown, no focus change {got}",
+          refused(page, before), "simulated")
+    check("refused: nothing is reported as a failure", shows(page, STATUS, "") and not env.errors, "simulated")
+    page.wait_for_timeout(1000)
+    check("refused: no second try", outcome(page)[2] == 1, "simulated")
+    check("refused: Play works, from there", listen(page) and before < position(page) < before + 10
+          and outcome(page)[2] == 2 and page.locator(NOTE).count() == 0, "simulated")
+
+
+def never_asked(env):
+    """Each case, where a browser that allows autoplay must not be asked to play."""
+    with env.launch(**ALLOWING[env.engine]) as browser:
+        def started(init=COUNTED):
+            page = env.open(LONG, init=init, browser=browser)
+            seek(page, 600)
+            listen(page, 1)
+            return page
+
+        def silent(page, what, wanted=None, kind="real"):
+            page.wait_for_timeout(1000)
+            paused, now, plays = evaluate(page, "[audio.paused, player.position, window.__plays]")
+            check(f"{what}: no play() call ({plays}), paused at {now:.2f}",
+                  paused and plays == 0 and (wanted is None or abs(now - wanted) < 1), kind)
+
+        page = started()
+        pause(page)
+        there = position(page)
+        env.reload(page)
+        silent(page, "paused before the reload", there)
+        env.close()
+
+        page = env.open(PILOT, init=COUNTED, browser=browser)
+        play(page, 0)
+        until(page, "audio.ended", 20)
+        env.reload(page)
+        silent(page, "completed before the reload", 0)
+        env.close()
+
+        page = started()
+        run(page, "history.replaceState(null, '', '#t=1240.5')")
+        env.reload(page)
+        silent(page, "a reload with a link to a time", 1240.5)
+        check("and the evidence is used up by it", entries(page, "sessionStorage") == [])
+        env.reload(page)
+        silent(page, "the reload after that")
+        env.close()
+
+        for what, away, back in (
+            ("left for another episode and came back by its address", PILOT, lambda page: env.visit(page, LONG)),
+            ("left for a page without the player and came back by its address", ARCHIVE, lambda page: env.visit(page, LONG)),
+            ("left and came back by a link", ARCHIVE,
+             lambda page: (page.locator("a[href$='/@example-show/episodes/long/']").first.click(),
+                           page.wait_for_selector(PANEL, state="attached"))),
+            ("left and came back with Back", ARCHIVE,
+             lambda page: (page.go_back(wait_until="commit"), page.wait_for_selector(PANEL, state="attached"))),
+        ):
+            page = started()
+            env.visit(page, away, wait=False)
+            page.wait_for_timeout(200)
+            back(page)
+            silent(page, what)
+            env.close()
+
+        # A reload that shows another episode than the one that played.
+        for what, path in (("another episode", "/radio/@example-show/episodes/getting-started/"),
+                           ("another show, same episode ID", NAMESAKE)):
+            page = started()
+            evaluate(page, "history.replaceState(null, '', arg)", path)
+            env.reload(page)
+            silent(page, f"a reload into {what}", 0)
+            env.close()
+
+        page = started()
+        env.visit(page, ARCHIVE, wait=False)
+        other = env.tab(page.context)
+        env.visit(other, LONG)
+        silent(other, "a fresh tab with the same record")
+        env.reload(other)
+        silent(other, "a reload of that tab")
+        env.close()
+
+        # Records of continuation that are written by hand.
+        page = seeded(env, init=COUNTED, browser=browser)
+        now = "Date.now()"
+        for what, record, wanted in (
+            ("a fresh one", f"JSON.stringify({{key: {KEY!r}, at: {now}}})", 1),
+            ("one older than 30 s", f"JSON.stringify({{key: {KEY!r}, at: {now} - 31000}})", 0),
+            ("one from the future", f"JSON.stringify({{key: {KEY!r}, at: {now} + 60000}})", 0),
+            ("one for another key", f"JSON.stringify({{key: {KEY + '-other'!r}, at: {now}}})", 0),
+            ("one without a time", f"JSON.stringify({{key: {KEY!r}}})", 0),
+            ("null", "'null'", 0), ("not JSON", "'x'", 0), ("an empty object", "'{}'", 0),
+        ):
+            env.visit(page, ARCHIVE, wait=False)
+            store(page, SAVED_AT)
+            env.visit(page, LONG)
+            run(page, f"sessionStorage.setItem('{CONTINUE}', {record})")
+            env.reload(page)
+            page.wait_for_timeout(700)
+            paused, plays = evaluate(page, "[audio.paused, window.__plays]")
+            left = entries(page, "sessionStorage")
+            check(f"record of continuation, {what}: {wanted} play() call ({plays})",
+                  plays == wanted and paused == (wanted == 0) and left == [] and not env.errors, "simulated")
+        env.close()
+
+        page = started(init=COUNTED + HIDDEN)
+        before = position(page)
+        run(page, "sessionStorage.setItem('test-hidden', '1')")
+        env.reload(page)
+        silent(page, "a hidden document", before, "simulated")
+        check("a hidden document: the position is offered", page.locator(NOTE).count() == 1, "simulated")
+        env.close()
+
+        env.server.fault(".mp3", "stall")
+        page = seeded(env, init=COUNTED, browser=browser)
+        page.locator(PLAY).click()
+        page.wait_for_timeout(1000)
+        pending = evaluate(page, "!audio.paused && audio.readyState === 0 && window.__plays === 1")
+        env.reload(page)
+        silent(page, f"only a pending play() before the reload ({pending})", SAVED_AT)
+        check("and the record is unchanged", pending and saved(page) == SAVED_AT)
+        env.close()
+
+
+def late_script(env):
+    server = env.server
+    for what, act, wanted in (
+        ("a position chosen with seek()", "player.seek(600)", 600),
+        ("the start chosen with seek()", "player.seek(0)", 0),
+        ("a position written to the element", "audio.currentTime = 600", 600),
+        ("playback that has begun", None, None),
+        ("nothing done", "", SAVED_AT),
+    ):
+        page = env.open(ARCHIVE, wait=False)
+        store(page, SAVED_AT)
+        server.fault("/podcasts/position.", "delay", 3, suffix=".js")
+        env.visit(page, LONG, wait=False, goto="commit")
+        page.wait_for_selector("audio", state="attached")
+        ready = until(page, "!!player && typeof player.seek === 'function'", 2)
+        if act is None:
+            ready = play(page, 0.3) and ready
+        elif act:
+            run(page, act)
+        early = not evaluate(page, "audio.hasAttribute('data-podcast-position')")
+        ran = until(page, "audio.hasAttribute('data-podcast-position')", 10)
+        page.wait_for_selector(PANEL, state="attached")
+        page.wait_for_timeout(500)
+        if wanted is None:
+            kept = evaluate(page, "!audio.paused && audio.currentTime > 0.5 && audio.currentTime < 30")
+        else:
+            kept = paused_at(page, wanted)
+        noted = page.locator(NOTE).count()
+        check(f"late position script, {what}: " + ("the saved position is offered" if act == "" else "not moved, no note"),
+              ready and early and ran and kept and noted == (1 if act == "" else 0))
+        env.close()
+
+    # The other way round: a choice after the offer, before anything is loaded.
+    page = seeded(env)
+    seek(page, 600)
+    gone = page.locator(NOTE).count() == 0
+    check("a choice over the offer wins over late metadata, and takes the note away",
+          gone and listen(page) and 600 < position(page) < 610)
+
+
+# --- Back/forward cache ---------------------------------------------------
+
+def cached_page(env):
+    """Leave and go back in a browser that may keep the page."""
+    # Chromium needs its full build with the new headless mode for this.
+    options = ({"channel": "chromium", "ignore_default_args": ["--disable-back-forward-cache"]} if env.engine == "chromium" else
+               {"firefox_user_prefs": {"browser.sessionhistory.max_total_viewers": -1}})
+    with env.launch(**options) as browser:
+        init = COUNTED + "addEventListener('pageshow', e => window.__persisted = e.persisted);"
+        for playing in (False, True):
+            state = "playing" if playing else "paused"
+            env.server.cache = True
+            page = env.open(LONG, init=init, browser=browser)
+            seek(page, 600)
+            listen(page, 1)
+            if not playing:
+                pause(page)
+            run(page, "window.__same = audio;" + WRAP)
+            before = position(page)
+            env.visit(page, ARCHIVE, wait=False)
+            page.wait_for_timeout(300)
+            page.go_back(wait_until="commit")
+            page.wait_for_selector(PANEL, state="attached")
+            page.wait_for_timeout(1000)
+            persisted = evaluate(page, "window.__persisted === true && window.__same === audio")
+            paused, now, plays = evaluate(page, "[audio.paused, audio.currentTime, window.__plays]")
+            print(f"note {env.engine}: left while {state}, back/forward cache used: {persisted}; paused {paused}, "
+                  f"position {before:.2f} -> {now:.2f}, play() calls {plays}", flush=True)
+            kind = "real"
+            if env.engine == "chromium":
+                check(f"back/forward cache, left while {state}: the page is kept", persisted)
+            if not persisted:
+                # Playwright's Firefox does not keep pages, so only the events are sent.
+                kind = "simulated"
+                env.visit(page, LONG)
+                seek(page, 600)
+                listen(page, 1)
+                if not playing:
+                    pause(page)
+                run(page, WRAP + "window.__plays = 0;")
+                before = position(page)
+                run(page, """dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+                    dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));""")
+                page.wait_for_timeout(500)
+                paused, now, plays = evaluate(page, "[audio.paused, audio.currentTime, window.__plays]")
+                plays += 1  # the one of the click, which is not counted here
+            check(f"back/forward cache, left while {state}: the same live player at its position, no second play() "
+                  f"({before:.2f} -> {now:.2f}, paused {paused}, {plays} calls)",
+                  before - 0.3 <= now < before + 3 and plays == 1 and (playing or paused) and followed(page, [])
+                  and page.locator(NOTE).count() == 0, kind)
+            check(f"back/forward cache, {state}: the evidence for a reload is gone",
+                  entries(page, "sessionStorage") == [], kind)
+            run(page, "location.hash = '#t=300'")
+            check(f"back/forward cache, {state}: a new fragment is followed with one seek", followed(page, [300]), kind)
+            run(page, "location.hash = '#t=400'")
+            check(f"back/forward cache, {state}: and the next one, no duplicate listeners", followed(page, [400]), kind)
+            env.close()
+
+
+# --- The note -------------------------------------------------------------
+
+def note_fits(page, what, width):
+    fits(page, what, width)
+    r = box(page, RESTART)
+    check(f"{what}: the note and Start over are inside, the button at least 24 px",
+          page.locator(RESTART).is_visible() and r["left"] >= 0 and r["right"] <= width and min(r["width"], r["height"]) >= 24
+          and box(page, NOTE)["bottom"] <= box(page, PANEL)["top"] + 1)
+
+
+def note_layout(env):
+    mobile = {"is_mobile": True} if env.engine == "chromium" else {}
+    for path, language in ((LONG, "en"), (RUSSIAN, "ru")):
+        for size, css in (("", ""), ("200% text, ", "html { font-size: 200% }")):
+            env.server.css = css
+            page = seeded(env, path, width=320, height=700, has_touch=True, **mobile)
+            note_fits(page, f"{size}{language} 320 touch with the note", 320)
+            if not css:
+                accessible(page, f"{language} 320 with the note")
+                name = page.locator(NOTE).aria_snapshot()
+                page.locator(PLAY).focus()
+                page.keyboard.press("Shift+Tab")
+                check(f"{language}: Start over has its name, and comes before the player in the tab order ({name!r})",
+                      f'button "{NOTES[language][1]}"' in name and focused(page, RESTART))
+                page.locator(RESTART).tap()
+                check(f"{language}: a tap on Start over plays from the start",
+                      until(page, "!audio.paused && audio.currentTime > 0.3 && audio.currentTime < 5", 15)
+                      and page.locator(NOTE).count() == 0)
+            env.close()
+
+    page = seeded(env, width=320, height=700, color_scheme="dark")
+    ratios = evaluate(page, CONTRAST.replace(".podcast-player :is(span, select)", "[data-podcast-saved] :is(p, button)"))
+    check(f"dark: the contrast of the note is at least 4.5 {[round(r, 2) for r in ratios]}",
+          len(ratios) == 2 and min(ratios) >= 4.5)
+    env.close()
+
+    # The compact view needs a start, which takes the note away, unless the start fails.
+    page = seeded(env, width=320, height=500)
+    reach_end(page)
+    check("before a start there is no compact view; the note stays above the player",
+          not evaluate(page, COMPACT) and box(page, NOTE)["bottom"] <= box(page, PANEL)["top"] + 1)
+    scroll(page, 0)
+    page.locator(PLAY).click()
+    until(page, "audio.currentTime > 4323.5", 15)
+    reach_end(page)
+    check("after Play the note is gone and the compact view comes as usual",
+          page.locator(NOTE).count() == 0 and compact(page) and above_bar(page))
+    env.close()
+
+    env.server.fault(".mp3", "404")
+    page = seeded(env, width=320, height=500)
+    page.locator(PLAY).click()
+    shows(page, PLAY + " span", strings(page)["retry"], 10)
+    reach_end(page)
+    state = evaluate(page, COMPACT)
+    inside = box(page, PANEL)
+    check(f"a failed start with the note out of view (compact {state}): the panel is in place, the note kept",
+          page.locator(NOTE).count() == 1 and (not state or (abs(inside["bottom"] - 500) < 1 and above_bar(page))))
+
+
+def without_enhancement(env):
+    env.server.css = ":root { --podcast-player: none }"
+    page = env.open(ARCHIVE, wait=False)
+    store(page, SAVED_AT)
+    env.visit(page, LONG, wait=False)
+    page.wait_for_timeout(700)
+    state = evaluate(page, "[audio.controls, audio.paused, audio.currentTime, !!document.querySelector('.podcast-player')]")
+    noted = page.locator(NOTE).count()
+    print(f"note {env.engine}: with the native control the note is {'shown' if noted else 'not shown'}", flush=True)
+    check(f"--podcast-player: none: the native control at the saved position {state}",
+          state == [True, True, SAVED_AT, False] and not env.errors)
+    run(page, "audio.play()")
+    check("--podcast-player: none: it plays from there and saves",
+          until(page, f"audio.currentTime > {SAVED_AT + 0.5}", 15) and recorded(page, SAVED_AT, SAVED_AT + 5))
+    env.close()
+
+    page = env.open(ARCHIVE, wait=False, java_script_enabled=False)
+    env.visit(page, LONG, wait=False)
+    check("without JavaScript: the native control, no note",
+          evaluate(page, "audio.controls && audio.currentTime === 0") and page.locator(NOTE).count() == 0
+          and not page.query_selector(PANEL))
+
+
+def resume(env):
+    for scenario in (real_autoplay, allowed, refusal, cached_page, note_layout, without_enhancement):
+        scenario(env)
+        env.close()
+
+
+def continuation(env):
+    """When nothing may start, and what may not be moved."""
+    for scenario in (never_asked, late_script):
+        scenario(env)
+        env.close()
+
+
 GROUPS = {"enhancement": enhancement, "playback": playback, "compact": compact_view, "failures": failures, "seeking": seeking,
-          "layout": layout, "links": links, "sharing": sharing}
+          "layout": layout, "links": links, "sharing": sharing,
+          "progress": progress, "finishing": finishing, "identity": identity, "resume": resume, "continuation": continuation}
 
 
 def main():
@@ -2033,9 +3127,8 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     started = time.monotonic()
     with sync_playwright() as p:
-        # Nothing but this server is reachable, also outside a container.
-        browser = getattr(p, args.engine).launch(proxy={"server": "http://127.0.0.1:9", "bypass": "localhost"})
-        env = Env(browser, args.engine, server, args.shots)
+        browser = getattr(p, args.engine).launch(proxy=PROXY)
+        env = Env(p, browser, args.engine, server, args.shots)
         try:
             GROUPS[args.group](env)
             env.close()
