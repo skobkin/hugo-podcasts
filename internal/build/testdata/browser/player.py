@@ -2121,6 +2121,11 @@ FAILING = {
     "no access to sessionStorage": """Object.defineProperty(window, 'sessionStorage', {configurable: true,
         get() { throw new DOMException('no', 'SecurityError'); }});""",
 }
+# The connection fails until the recording is loaded again.
+FAILURE = """Object.defineProperty(audio, 'error', {configurable: true, get: () => ({code: 2})});
+    const load = audio.load;
+    audio.load = () => { delete audio.error; delete audio.load; load.call(audio); };
+    audio.dispatchEvent(new Event('error'));"""
 CORRUPT = ("x", "null", "5", "[]", '{"position":"100"}', '{"position":-5}', '{"position":1e999}', '{"position":null}', '{"other":1}')
 
 
@@ -2508,16 +2513,26 @@ def no_ranges(env):
     shows(page, STATUS, strings(page)["unseekable"], 15)
     until(page, "!audio.paused && audio.currentTime > 3", 20)
     env.server.faults.clear()
-    run(page, """Object.defineProperty(audio, 'error', {configurable: true, get: () => ({code: 2})});
-        const load = audio.load;
-        audio.load = () => { delete audio.error; delete audio.load; load.call(audio); };
-        audio.dispatchEvent(new Event('error'));""")
+    run(page, FAILURE)
     failed = shows(page, PLAY + " span", strings(page)["retry"])
     there = position(page)
     again = listen(page, 1)
     pause(page)
     check(f"no byte ranges, a failure and Try again at {there:.1f}: the record survives (saved {saved(page)})",
           failed and again and position(page) < there + 10 and saved(page) == SAVED_AT, "simulated")
+    env.close()
+
+    page = refusing()
+    page.locator(PLAY).click()
+    shows(page, STATUS, strings(page)["unseekable"], 15)
+    until(page, "!audio.paused && audio.currentTime > 3", 20)
+    run(page, "window.__refused = 0; player.addEventListener('podcast-seek', (e) => { __refused += e.detail.refused; });"
+              "location.hash = '#t=9000'")
+    refused_again = until(page, "__refused === 1", 10)
+    there = position(page)
+    until(page, f"audio.currentTime > {there + 6}", 20)
+    check(f"no byte ranges, then a link that is refused too (at {there:.1f}): the record survives (saved {saved(page)})",
+          refused_again and there < 100 and saved(page) == SAVED_AT)
     env.close()
 
     page = refusing(record=30)
@@ -3092,9 +3107,31 @@ def late_script(env):
             pause(page)
             check(f"late position script, {what}: the record that was never offered survives (saved {saved(page)})",
                   saved(page) == SAVED_AT)
+            run(page, "location.hash = '#t=300'")
+            there = until(page, "audio.currentTime === 300 && !audio.seeking", 5)
+            page.wait_for_timeout(300)
+            check(f"also when a link to a time is followed, but not listened to (saved {saved(page)})",
+                  there and saved(page) == SAVED_AT)
             seek(page, 600)
             check("and a later choice is saved", recorded(page, 599.9, 600.1))
         env.close()
+
+    page = env.open(ARCHIVE, wait=False)
+    store(page, SAVED_AT)
+    server.fault("/podcasts/position.", "delay", 4, suffix=".js")
+    env.visit(page, LONG, wait=False, goto="commit")
+    page.wait_for_selector("audio", state="attached")
+    until(page, "!!player && typeof player.seek === 'function'", 2)
+    begun = play(page, 1.5)
+    run(page, FAILURE)
+    early = not evaluate(page, "audio.hasAttribute('data-podcast-position')")
+    until(page, "audio.hasAttribute('data-podcast-position')", 10)
+    failed = shows(page, PLAY + " span", strings(page)["retry"])
+    again = listen(page, 1)
+    pause(page)
+    check(f"late position script, playback that has failed, and Try again: the record survives (saved {saved(page)})",
+          begun and early and failed and again and position(page) < 30 and saved(page) == SAVED_AT, "simulated")
+    env.close()
 
     # The other way round: a choice after the offer, before anything is loaded.
     page = seeded(env)

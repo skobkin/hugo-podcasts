@@ -98,7 +98,7 @@
 
   function go(seconds) {
     target = seconds;
-    guard = mark = landed = null;
+    mark = landed = null; // the guard stays until this is heard
     choosing = true;
     seek(seconds);
     choosing = false;
@@ -163,6 +163,9 @@
     if (target !== null && target - 1 > mark && target >= audio.duration && mark > audio.duration - 120) {
       return;
     }
+    if (target !== null) { // now the choice counts
+      guard = null;
+    }
     // Without the player nobody reports that the browser could not go there, or
     // to the end for a target beyond it.
     if (!enhanced() && target !== null && target - 1 > mark && (target >= audio.duration || !reachable(target))) {
@@ -188,17 +191,18 @@
       }
     });
     on("seeked", () => {
-      // A choice without the player. A browser that cannot seek lands at the start.
-      if (settled() && audio.currentTime > 1 && elsewhere(audio.currentTime)) {
-        guard = null;
-      }
-      // The browser's control and other scripts move the element without a word. A
-      // browser itself goes only to the end, when it corrects the length.
-      if (target !== null && settled()) {
-        if (landed === null) {
+      // The browser's control and other scripts move the element without a word.
+      if (settled()) {
+        if (target === null) {
+          // A browser that cannot seek lands at the start.
+          if (audio.currentTime > 1 && elsewhere(audio.currentTime)) {
+            guard = null;
+          }
+        } else if (landed === null) {
           landed = audio.currentTime;
         } else if (!finished() && Math.abs(audio.currentTime - landed) > 0.1) {
-          target = null;
+          // A browser itself goes only to the end, when it corrects the length.
+          target = guard = null;
         }
       }
       active = true;
@@ -389,10 +393,12 @@
     const goOn = interrupted();
     const position = savedPosition();
     if (begun()) {
-      // Playback from the start, before this script could offer the position.
+      // Playback from the start, before this script could offer the position. It
+      // may have failed since.
       const { played, currentTime } = audio;
-      if (settled() && played.length === 1 && played.start(0) < 1 && currentTime < played.end(0) + 1) {
+      if ((audio.error || settled()) && !audio.seeking && played.length === 1 && played.start(0) < 1 && currentTime < played.end(0) + 1) {
         guard = position;
+        confirmed = currentTime; // "Try again" stays there
       }
       return;
     }
