@@ -66,25 +66,34 @@
     return !!audio.error || audio.readyState === 0 || (audio.readyState < 3 && ranges(audio).length === 0);
   }
 
+  // The point of some ranges that is nearest to a position.
+  function closest(spans, wanted) {
+    const points = spans.map(([start, end]) => Math.min(Math.max(wanted, start), end));
+    return points.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
+  }
+
   // The position to write for a wanted one, or null if it cannot be reached.
   function reach(audio, wanted) {
     const { duration } = audio;
     const known = Number.isFinite(duration);
     const position = known ? Math.min(wanted, duration) : wanted;
-    for (const [start, end] of ranges(audio)) {
-      // A range may start a little after 0 (MP3) and end a little before the length.
-      const last = known && duration - end <= 1 ? duration : end + 0.1;
-      if (end > start && position >= start - 0.1 && position <= last) {
-        return Math.min(Math.max(position, start), end);
-      }
+    const spans = ranges(audio).filter(([start, end]) => end > start);
+    // A position inside a range counts before one that is only close to another.
+    if (spans.some(([start, end]) => position >= start && position <= end)) {
+      return position;
     }
-    return null;
+    const close = spans.filter(([start, end], i) => {
+      // A range may start a little after 0 (MP3), and the last one may end a
+      // little before the length.
+      const last = i === spans.length - 1 && known && duration - end <= 1 ? duration : end + 0.1;
+      return position >= start - 0.1 && position <= last;
+    });
+    return close.length ? closest(close, position) : null;
   }
 
   // Where a browser moves by itself if it cannot go to the wanted position.
   function nearest(audio, wanted) {
-    const points = ranges(audio).map(([start, end]) => Math.min(Math.max(wanted, start), end));
-    return points.sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0];
+    return closest(ranges(audio), wanted);
   }
 
   class PodcastPlayer extends HTMLElement {
@@ -110,9 +119,12 @@
     #pointer = null; // the pointer that is choosing it
     #cancelled = null; // a pointer whose remaining gesture has no effect
     // A requested position that is neither applied nor rejected: { audio,
-    // position, seen, given }. "seen" is the currentTime as last looked at,
-    // "given" what the element got to start from, or null.
+    // position, seen, given, own, at }. "seen" is the currentTime as last looked
+    // at, "given" what the element got to start from, or null. "own" counts the
+    // "seeking" events of seeks older than the request that may still come, and
+    // "at" is where such a seek was seen going, or null.
     #pending = null;
+    #heard = null; // where the last "seeking" went, until that seek is over
     #settling = false; // the listeners for it are attached
     #reloading = false; // the player itself has called load()
     #audible = null; // the volume before the listener moved it to 0
@@ -150,12 +162,20 @@
       }
       // A newer position may have to wait for the same ranges as an older one.
       if (undecided(audio) || (this.#pending && audio.readyState < 3 && reach(audio, position) === null)) {
-        let given = this.#pending ? this.#pending.given : null;
+        const older = this.#pending;
+        let given = older ? older.given : null;
+        // A seek under way whose event has not been handled may have any number of
+        // them queued, all with its position.
+        let own = audio.seeking && this.#heard !== audio.currentTime ? Infinity : older ? older.own : 0;
+        let at = audio.seeking ? audio.currentTime : null;
         // By the standard an element without data keeps the position for the start.
         if (audio.readyState === 0) {
           audio.currentTime = given = position;
+          // The browser goes there by itself once it has metadata, but not to 0.
+          own = position > 0 ? 1 : 0;
+          at = null;
         }
-        this.#pending = { audio, position, seen: audio.currentTime, given };
+        this.#pending = { audio, position, seen: audio.currentTime, given, own, at };
         this.#show();
         return true;
       }
@@ -176,6 +196,13 @@
         return;
       }
       this.#settling = true;
+      this.#on(audio, "seeked emptied", () => {
+        this.#heard = null;
+        if (this.#pending && !audio.seeking && audio.readyState > 0) { // no older event is left
+          this.#pending.own = 0;
+          this.#pending.at = null;
+        }
+      });
       this.#on(audio, "emptied", () => {
         // Another script starts over. The position stays only if the element
         // holds it for the new start: load() and then seek().
@@ -186,7 +213,12 @@
         this.#reloading = false;
       });
       this.#on(audio, "loadstart play loadedmetadata loadeddata durationchange progress canplay playing seeking timeupdate",
-        (event) => this.#settle(audio, event.type));
+        (event) => {
+          if (event.type === "seeking") {
+            this.#heard = audio.currentTime;
+          }
+          this.#settle(audio, event.type);
+        });
     }
 
     // The element of the player can be removed and added again.
@@ -197,7 +229,7 @@
       }
       if (this.#pending) {
         this.#listenToSettle(audio);
-        this.#settle(audio, "seeking"); // which may have happened meanwhile
+        this.#settle(audio, "added"); // a seek may have happened meanwhile
       }
     }
 
@@ -215,19 +247,35 @@
       if (!pending || audio.error || audio.readyState === 0) {
         return;
       }
-      const { position, seen, given } = pending;
+      const { position, seen, given, own, at } = pending;
       const now = audio.currentTime;
+      const near = (points, slack) => points.some((p) => p !== null && Math.abs(now - p) <= slack);
+      // Where the browser goes by itself with what it got to start from.
+      const started = given === null ? [] : [given, nearest(audio, given)];
       // Another script has chosen since; its choice wins.
-      if ((audio.seeking || type === "seeking") &&
-          ![0, seen, position, nearest(audio, position)].some((p) => Math.abs(now - p) <= 1)) {
-        this.#pending = null;
-        return;
+      if (type === "added") {
+        // The events were missed, and it may have played since.
+        if (!near([at, seen, ...started], audio.seeking ? 0.01 : 1)) {
+          this.#pending = null;
+          return;
+        }
+      } else if (audio.seeking || type === "seeking") {
+        // Once the older events have come, a further one is a newer write, also to
+        // the same position. Browsers may merge events, but they add none.
+        if (!near([at, ...(own > 0 ? started : [])], 0.01) || (type === "seeking" && own === 0)) {
+          this.#pending = null;
+          return;
+        }
+        pending.at = now;
+        pending.own = type === "seeking" ? own - 1 : own;
       }
       const possible = reach(audio, position);
       if (possible !== null) {
         this.#pending = null;
-        // The browser may have started there, and have played a little since.
-        if (given !== position || now < possible - 0.1 || now > possible + 1) {
+        // The browser may have started there, and have played a little since. A
+        // little before an exact position is not there.
+        const early = possible === position ? 0.01 : 0.1;
+        if (given !== position || now < possible - early || now > possible + 1) {
           audio.currentTime = possible;
         }
       } else if (audio.readyState >= 3 || endless(audio)) {
@@ -315,6 +363,7 @@
       this.#observer = null;
       this.#waiting = this.#blocked = this.#refused = this.#away = this.#settling = this.#reloading = false;
       this.#notice = "";
+      this.#heard = null;
       this.#request = this.#preview = this.#pointer = this.#cancelled = null;
       if (this.#panel) {
         this.#setCompact(false);
@@ -344,7 +393,7 @@
       this.#on(audio, "error", () => {
         // The element still counts as playing after a failure, and some browsers
         // then move it to the end.
-        this.#pending = { audio, position: this.#position(), seen: audio.currentTime, given: null };
+        this.#pending = { audio, position: this.#position(), seen: audio.currentTime, given: null, own: 0, at: null };
         audio.pause();
         update();
       });

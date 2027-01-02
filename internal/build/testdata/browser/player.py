@@ -703,6 +703,24 @@ def waiting(env):
           not moved and before <= position(page) < before + 5 and shows(page, STATUS, strings(page)["unseekable"]))
 
 
+def during_early_seek(env, early, action):
+    """Request an early position, play, and act on the first "seeking" event. The
+    action sets window.__ran to true if the scenario happened."""
+    # Firefox sometimes discards the position and sends no such event, or has data
+    # by then, so that a request is refused at once.
+    for attempt in range(5):
+        env.server.fault(".mp3", "noranges")
+        # Chromium needs more data before it has metadata.
+        env.server.fault(".mp3", "trickle", 40_000 if env.engine == "firefox" else 400_000)
+        page = env.open(LONG)
+        seek(page, early)
+        run(page, f"audio.addEventListener('seeking', () => {{ if (audio.readyState < 3) {{ {action} }} }}, {{once: true}})")
+        page.locator(PLAY).click()
+        if until(page, "window.__ran === true", 5) or attempt == 4:
+            return page
+        env.close()
+
+
 def early_choices(env):
     server = env.server
     from_start = "!audio.paused && audio.readyState > 2 && audio.currentTime > 0.5 && audio.currentTime < 5"
@@ -718,12 +736,42 @@ def early_choices(env):
           accepted and said and playing and position(page) < 3)
     env.close()
 
-    server.fault(".mp3", "stream")
-    server.fault(".mp3", "trickle", 40_000)
-    page = env.open(LONG)
-    seek(page, 1240)
-    page.locator(PLAY).click()
-    started = until(page, from_start, 15)
+    # Another script acts while the browser goes to the early position.
+    page = during_early_seek(env, 12, "audio.currentTime = 0.5; window.__ran = true;")
+    on = until(page, "audio.currentTime > 1", 15)
+    there = until(page, "audio.buffered.length && audio.buffered.end(audio.buffered.length - 1) > 15", 20)
+    page.wait_for_timeout(500)
+    check("no byte ranges: another script's choice during the early seek stays",
+          evaluate(page, "window.__ran === true") and on and there and position(page) < 11)
+    env.close()
+
+    # It writes and then asks the player, before the event of its write.
+    page = during_early_seek(env, 600, "setTimeout(() => { audio.currentTime = 1; window.__ran = player.seek(12); });")
+    ran = until(page, "window.__ran === true", 5)
+    refused = f"player.textContent.includes({strings(page)['unseekable']!r})"
+    if env.engine == "firefox":
+        # Playing on from 1 would come to 12 too, but over 6. Or Firefox can play
+        # from 1 before 12 is loaded, and then the request is refused, not lost.
+        counted = until(page, """audio.currentTime >= 12 && audio.currentTime < 14 &&
+            !Array.from({length: audio.played.length}, (_, i) => i)
+                .some(i => audio.played.start(i) <= 6 && audio.played.end(i) >= 6) || """ + refused, 20)
+    else:  # without byte ranges Chromium cannot seek at all
+        counted = until(page, refused, 20) and position(page) < 11
+    check("no byte ranges: a request right after another script's write is the one that counts", ran and counted)
+    env.close()
+
+    # Chromium itself sometimes never ends a seek that replaces another one right
+    # after the metadata, also without the player. Only then start over.
+    for attempt in range(4):
+        server.fault(".mp3", "stream")
+        server.fault(".mp3", "trickle", 40_000 if env.engine == "firefox" else 300_000)
+        page = env.open(LONG)
+        seek(page, 1240)
+        page.locator(PLAY).click()
+        started = until(page, from_start, 8)
+        if started or attempt == 3 or not evaluate(page, "audio.seeking && audio.readyState === 1 && audio.currentTime === 0"):
+            break
+        env.close()
     check("a stream without a length: an early position is reported, and playback starts at the beginning",
           started and shows(page, STATUS, strings(page)["unseekable"]))
     page.locator(PLAY).click()
@@ -993,17 +1041,138 @@ METADATA = """Object.assign(testMedia, {ready: 1, duration: 14500});
 def pending_positions(env):
     media = functools.partial(simulated_media, env)
     for what, chosen in (
-        ("before metadata", "audio.currentTime = 50; testMedia.seeking = true;" + METADATA),
-        ("before the ranges", METADATA + "testMedia.time = 50; testMedia.seeking = true; testMedia.emit('seeking');"),
+        ("before metadata", "audio.currentTime = CHOSEN; testMedia.seeking = true;" + METADATA),
+        ("before the ranges", METADATA + "testMedia.time = CHOSEN; testMedia.seeking = true; testMedia.emit('seeking');"),
+    ):
+        wrong = []
+        for x in (50, 0, 0.5, 1240.9):
+            page = media()
+            run(page, NOTHING)
+            seek(page, 1240.5)
+            run(page, chosen.replace("CHOSEN", str(x)) + """Object.assign(testMedia, {seeking: false, ready: 4, ranges: [[0, 14500]]});
+                testMedia.emit("seeked", "progress", "canplay", "timeupdate");""")
+            if position(page) != x or not shows(page, STATUS, ""):
+                wrong.append(x)
+            env.close()
+        check(f"another script's choice {what} wins, without a message {wrong}", not wrong, "simulated")
+
+    wrong = []
+    for x in (50, 50.4, 0, 20.9):
+        page = media()
+        run(page, 'Object.assign(testMedia, {time: 50, ready: 1, ranges: []}); testMedia.emit("waiting", "progress")')
+        accepted = seek(page, 20.5)
+        run(page, f"Object.assign(testMedia, {{time: {x}, seeking: true}}); testMedia.emit('seeking');")
+        run(page, """Object.assign(testMedia, {ready: 4, seeking: false, ranges: [[0, 100]]});
+            testMedia.emit("seeked", "progress", "canplay", "timeupdate");""")
+        if not accepted or position(page) != x:
+            wrong.append(x)
+        env.close()
+    check(f"another script's seek while buffering wins over a pending one {wrong}", not wrong, "simulated")
+
+    # The browser moves by itself when metadata arrives; that is one "seeking".
+    # Any further one is a script's, even to the same position.
+    for again, wanted, what in (
+        (False, 1240.5, "the browser's own move keeps the early position"),
+        (True, None, "a script's seek to where the browser went stays"),
+    ):
+        wrong = []
+        for landed in (20, 0):
+            page = media()
+            run(page, NOTHING)
+            seek(page, 1240.5)
+            run(page, f"""Object.assign(testMedia, {{ready: 1, duration: 14500, ranges: [[0, {landed}]], time: {landed}, seeking: true}});
+                testMedia.emit("durationchange", "loadedmetadata", "seeking");""")
+            if again:
+                run(page, 'testMedia.emit("seeking")')
+            run(page, """Object.assign(testMedia, {ready: 4, seeking: false, ranges: [[0, 14500]]});
+                testMedia.emit("seeked", "progress", "canplay", "timeupdate");""")
+            if position(page) != (landed if wanted is None else wanted):
+                wrong.append(landed)
+            env.close()
+        check(f"{what} {wrong}", not wrong, "simulated")
+
+    page = media()
+    run(page, 'Object.assign(testMedia, {time: 50, ready: 1, seeking: true, ranges: []})')
+    accepted = seek(page, 20.5)
+    run(page, """testMedia.emit("seeking");
+        Object.assign(testMedia, {ready: 4, seeking: false, ranges: [[0, 100]]});
+        testMedia.emit("seeked", "progress", "canplay");""")
+    check("a seek that is under way does not replace a newer request", accepted and position(page) == 20.5, "simulated")
+    env.close()
+
+    # Writes of another script whose events have not arrived when the request is made.
+    reachable = """Object.assign(testMedia, {ready: 4, seeking: false, ranges: [[0, 100]]});
+        testMedia.emit("seeked", "progress", "canplay");"""
+    waiting = 'Object.assign(testMedia, {time: 50, ready: 1, ranges: []}); testMedia.emit("waiting", "progress");'
+    page = media()
+    run(page, NOTHING)
+    seek(page, 600)
+    run(page, """Object.assign(testMedia, {ready: 1, duration: 14500, ranges: [[0, 9]], time: 9, seeking: true});
+        testMedia.emit("durationchange", "loadedmetadata", "seeking");""")
+    run(page, "testMedia.time = 1; testMedia.seeking = true; player.seek(12); testMedia.emit('seeking');")
+    run(page, reachable.replace("[[0, 100]]", "[[0, 20]]"))
+    check("a request after a write is kept when the event of an older one was handled", position(page) == 12, "simulated")
+    env.close()
+
+    page = media()
+    run(page, waiting + """testMedia.time = 80; testMedia.seeking = true; player.seek(30);
+        testMedia.emit("seeking", "seeking");""")
+    run(page, reachable)
+    check("a request after two writes is kept through both events", position(page) == 30, "simulated")
+    env.close()
+
+    # Once the event of a seek was handled, or the seek is over, a further one is a new write.
+    page = media()
+    run(page, waiting + """testMedia.time = 0; testMedia.seeking = true; player.seek(30); testMedia.emit("seeking");
+        testMedia.seeking = false; testMedia.emit("seeked"); testMedia.seeking = true; testMedia.emit("seeking");""")
+    run(page, reachable)
+    check("a write to where a finished seek went wins", position(page) == 0, "simulated")
+    env.close()
+
+    page = media()
+    run(page, waiting + """testMedia.time = 0; testMedia.seeking = true; testMedia.emit("seeking"); player.seek(30);
+        testMedia.emit("seeking");""")
+    run(page, reachable)
+    check("a write to where a handled seek under way goes wins", position(page) == 0, "simulated")
+    env.close()
+
+    page = media()
+    run(page, NOTHING)
+    seek(page, 0)
+    run(page, METADATA)
+    seek(page, 30)
+    run(page, 'testMedia.time = 0; testMedia.seeking = true; testMedia.emit("seeking");')
+    run(page, reachable)
+    check("after an early position of 0, a write to 0 wins", position(page) == 0, "simulated")
+    env.close()
+
+    page = media()
+    run(page, waiting)
+    seek(page, 20)
+    run(page, """const next = player.nextSibling, parent = player.parentNode; player.remove();
+        testMedia.time = 50.4; testMedia.seeking = true; parent.insertBefore(player, next);""")
+    run(page, reachable)
+    check("removed and added again during another script's seek, that seek wins", position(page) == 50.4, "simulated")
+    env.close()
+
+    # An exact position is not taken as reached a little before it.
+    wrong = []
+    for what, first in (
+        ("seeking", "ranges: [[0, 19.9]], time: 19.9, seeking: true"),
+        ("no ranges yet", "ranges: [], time: 20"),
     ):
         page = media()
         run(page, NOTHING)
-        seek(page, 1240.5)
-        run(page, chosen + """Object.assign(testMedia, {seeking: false, ready: 4, ranges: [[0, 14500]]});
-            testMedia.emit("seeked", "progress", "canplay", "timeupdate");""")
-        check(f"another script's choice {what} wins, without a message",
-              position(page) == 50 and shows(page, STATUS, ""), "simulated")
+        seek(page, 20.05)
+        run(page, f"""Object.assign(testMedia, {{ready: 1, duration: 100, {first}}});
+            testMedia.emit("durationchange", "loadedmetadata");
+            if (testMedia.seeking) testMedia.emit("seeking");
+            Object.assign(testMedia, {{ready: 4, seeking: false, ranges: [[0, 20], [20.05, 100]]}});
+            testMedia.emit("progress", "canplay");""")
+        if position(page) != 20.05:
+            wrong.append(what)
         env.close()
+    check(f"a pending position in a later range is reached exactly {wrong}", not wrong, "simulated")
 
     page = media()
     run(page, NOTHING)
@@ -1077,6 +1246,16 @@ def range_edges(env):
     run(page, 'testMedia.time = 100; testMedia.emit("timeupdate")')
     check("paused just before the end says Play, at the end Play again",
           paused and shows(page, PLAY + " span", texts["replay"]), "simulated")
+
+    run(page, """Object.assign(testMedia, {duration: 100, buffered: null,
+        ranges: [[0, 20], [20.05, 30], [30.15, 99.5], [99.8, 100]]}); testMedia.emit("progress")""")
+    wrong = []
+    for wanted, reached in ((20.05, 20.05), (20.08, 20.08), (30.1, 30.15), (99.55, 99.5), (99.65, None), (99.75, 99.8),
+                            (99.9, 99.9), (100, 100), (500, 100)):
+        run(page, "testMedia.time = 10")
+        if (seek(page, wanted), position(page)) != (reached is not None, 10 if reached is None else reached):
+            wrong.append(wanted)
+    check(f"a position inside a later range counts before one that is only close {wrong}", not wrong, "simulated")
 
 
 # Each of the ways in which a listener can use the timeline.
