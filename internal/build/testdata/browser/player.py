@@ -2643,8 +2643,260 @@ def unfinished(env):
           moved and unresolved and there - 0.01 <= got < there + 3 and before == got)
 
 
+def refused_start(env):
+    """Playing at 3 s, because the server allowed no jump to the saved position.
+    Returns the page, and whether the record has survived that."""
+    page = simulated_media(env)
+    store(page, SAVED_AT)
+    run(page, """
+        const m = testMedia;
+        Object.assign(m, {time: 0, ready: 0, duration: NaN, ranges: []});
+        location.hash = '#t=4323';
+    """)
+    pending = until(page, "player.position === 4323 && !player.settled", 3)
+    run(page, """
+        const m = testMedia;
+        Object.assign(m, {time: 0, ready: 4, duration: 14500, ranges: [[0, 10]]});
+        m.emit('loadedmetadata', 'canplay');
+        m.paused = false;
+        m.emit('play', 'playing');
+        m.time = 2.75; m.emit('timeupdate');
+        m.time = 3; m.emit('timeupdate');
+    """)
+    return page, pending and saved(page) == SAVED_AT and evaluate(page, "player.settled && player.position === 3")
+
+
+def protected_moves(env):
+    """The server could only play the start. A second choice may also fail."""
+    for case, wanted in (("interrupted", SAVED_AT), ("refused later", SAVED_AT),
+                         ("short rewind", 2.5), ("finished seek", 8)):
+        page, kept = refused_start(env)
+        if case == "refused later":
+            run(page, "Object.assign(testMedia, {ready: 1, ranges: []}); testMedia.emit('waiting')")
+            accepted = seek(page, 9000) and evaluate(page, "!player.settled")
+            run(page, """
+                Object.assign(testMedia, {ready: 4, ranges: [[0, 10]]});
+                testMedia.emit('progress', 'canplay');
+            """)
+            accepted = accepted and evaluate(page, "player.settled && player.position === 3")
+        else:
+            accepted = seek(page, 2.5 if case == "short rewind" else 8)
+            run(page, "testMedia.seeking = true; testMedia.emit('seeking')")
+            if case != "interrupted":
+                run(page, "testMedia.seeking = false; testMedia.emit('seeked')")
+        run(page, "testMedia.paused = true; testMedia.emit('pause'); dispatchEvent(new PageTransitionEvent('pagehide'))")
+        check(f"after a refused start, {case} should leave {wanted} (saved {saved(page)})",
+              kept and accepted and saved(page) == wanted, "simulated")
+        env.close()
+
+
+def protected_retries(env):
+    """Try again asks for the same position once more. That is not a choice, and
+    a choice that was still on its way stays one."""
+    for case, choice, wanted in (("Try again", None, SAVED_AT), ("a short rewind, a failure, Try again", 2.5, 2.75),
+                                 ("the start, a failure, Try again", 0, 0.25),
+                                 ("a rewind, a failure, Try again, refused", 2.5, SAVED_AT)):
+        page, kept = refused_start(env)
+        run(page, """
+            const m = testMedia;
+            m.error = null;
+            Object.defineProperty(audio, 'error', {get: () => m.error});
+            audio.pause = () => { m.paused = true; m.emit('pause'); };
+            audio.load = () => { Object.assign(m, {error: null, ready: 0, time: 0, seeking: false, ranges: []}); m.emit('emptied', 'loadstart'); };
+            audio.play = () => { m.paused = false; m.emit('play', 'waiting'); return Promise.resolve(); };
+            window.__retries = [];
+            player.addEventListener('podcast-seek', (e) => __retries.push(e.detail.retry));
+        """)
+        if choice is not None:
+            kept = seek(page, choice) and kept
+            run(page, "testMedia.seeking = true; testMedia.emit('seeking')")
+        run(page, "testMedia.error = {code: 2}; testMedia.emit('error')")
+        failed = shows(page, PLAY + " span", strings(page)["retry"]) and saved(page) == SAVED_AT
+        page.locator(PLAY).click()
+        there = 3 if choice is None else choice
+        again = position(page) == there and evaluate(page, "!player.settled")
+        if case.endswith("refused"):
+            run(page, "Object.assign(testMedia, {ready: 4, time: 0}); testMedia.emit('loadedmetadata', 'canplay', 'playing', 'timeupdate')")
+        else:
+            run(page, "Object.assign(testMedia, {ready: 4, ranges: [[0, 10]]}); testMedia.emit('loadedmetadata')")
+            if there > 0:  # the browser goes to the start without an event
+                run(page, "testMedia.emit('seeking', 'seeked')")
+            run(page, "testMedia.emit('canplay', 'playing', 'timeupdate')")
+        run(page, "testMedia.time += 0.25; testMedia.emit('timeupdate'); audio.pause(); dispatchEvent(new PageTransitionEvent('pagehide'))")
+        got, flags = saved(page), evaluate(page, "__retries")
+        check(f"after a refused start, {case}: {wanted} is saved (saved {got}, retry {flags})",
+              kept and failed and again and got == wanted and flags[:2] == ([True] if choice is None else [False, True]), "simulated")
+        env.close()
+
+    page, kept = refused_start(env)
+    first = seek(page, 2)
+    run(page, "testMedia.seeking = true; testMedia.emit('seeking')")
+    second = seek(page, 32)
+    run(page, "testMedia.seeking = false; testMedia.emit('seeked')")
+    check(f"after a refused start, a short rewind counts although the next move is refused meanwhile (saved {saved(page)})",
+          kept and first and not second and saved(page) == 2, "simulated")
+    env.close()
+
+    # The element says that it can go there, and lands at the start.
+    page, kept = refused_start(env)
+    seek(page, 8)
+    run(page, "testMedia.time = 0; testMedia.emit('seeking', 'seeked', 'timeupdate'); testMedia.time = 0.5; testMedia.emit('timeupdate', 'pause')")
+    check(f"after a refused start, a choice that lands at the start instead: the record survives (saved {saved(page)})",
+          kept and saved(page) == SAVED_AT, "simulated")
+    env.close()
+
+
+def evidence(env):
+    """What counts as a playback that a reload interrupts."""
+    page = simulated_media(env)
+    hide = "dispatchEvent(new PageTransitionEvent('pagehide'))"
+
+    def left():
+        run(page, hide)
+        got = evaluate(page, f"sessionStorage.getItem({CONTINUE!r}) !== null")
+        run(page, f"sessionStorage.removeItem({CONTINUE!r})")
+        return got
+
+    run(page, "testMedia.paused = false; testMedia.emit('play', 'playing', 'timeupdate'); testMedia.time = 11; testMedia.emit('timeupdate')")
+    playing = left()
+    run(page, "testMedia.ready = 2; testMedia.emit('waiting')")
+    check("playing, and waiting for more data without a pause, are evidence", playing and left(), "simulated")
+    # load() stops the playback without the event "pause".
+    run(page, "testMedia.ready = 0; testMedia.emit('emptied'); testMedia.ready = 2; testMedia.emit('play', 'waiting')")
+    check("a request to play after load() is none", not left(), "simulated")
+    run(page, "testMedia.ready = 4; testMedia.emit('playing', 'timeupdate')")
+    started = left()
+    run(page, "testMedia.time = 11.3; testMedia.emit('timeupdate')")
+    check("it is again once something is heard", not started and left(), "simulated")
+
+
+def pending_after_pause(env):
+    page = simulated_media(env)
+    page.context.add_init_script(COUNTED)
+    run(page, """
+        const m = testMedia;
+        m.paused = false; m.emit('play', 'playing', 'timeupdate');
+        m.time = 11; m.emit('timeupdate');
+        m.paused = true; m.emit('pause');
+        // A new play request is still waiting for data. Nothing has played since the pause.
+        m.ready = 2; m.paused = false; m.emit('play', 'waiting');
+    """)
+    before = saved(page)
+    env.reload(page)
+    check("a pending request after a pause cannot authorize sound on reload",
+          before == 11 and evaluate(page, "window.__plays === 0 && audio.paused && player.position === 11"),
+          "simulated")
+
+
+def bad_continuation(env):
+    page = env.open(ARCHIVE, wait=False)
+    store(page, SAVED_AT)
+    run(page, f"sessionStorage.setItem({CONTINUE!r}, JSON.stringify({{key: {KEY!r}, at: {{toString: null}}}}))")
+    env.visit(page, LONG + "#t=1240.5")
+    check("an invalid continuation time cannot break a direct link",
+          paused_at(page, 1240.5) and saved(page) == SAVED_AT and not env.errors, "simulated")
+    env.close()
+
+    page = seeded(env, init=REFUSING + FAILING["a failing removal"])
+    run(page, f"sessionStorage.setItem({CONTINUE!r}, JSON.stringify({{key: {KEY!r}, at: Date.now()}}))")
+    env.reload(page)
+    paused = evaluate(page, "audio.paused && window.__plays <= 1")
+    env.reload(page)
+    check("a continuation record whose removal failed cannot cause repeated play attempts",
+          paused and evaluate(page, "window.__plays === 0 && audio.paused && player.position === 4323"),
+          "simulated")
+    env.close()
+
+    page = seeded(env, init=REFUSING + "Storage.prototype.removeItem = () => {};")
+    run(page, f"sessionStorage.setItem({CONTINUE!r}, JSON.stringify({{key: {KEY!r}, at: Date.now()}}))")
+    env.reload(page)
+    check("nor can one that stays although its removal reports nothing",
+          evaluate(page, "window.__plays === 0 && audio.paused && player.position === 4323"), "simulated")
+
+
+def paused_before_script(env):
+    pending = env.server.fault("/podcasts/position.", "stall", suffix=".js")
+    try:
+        page = env.open(LONG, wait=False, goto="commit")
+        page.wait_for_selector(PANEL, state="attached")
+        heard = play(page, 1.5) and pause(page)
+        stopped = position(page)
+        before = evaluate(page, "audio.played.length > 0 && !audio.hasAttribute('data-podcast-position')")
+    finally:
+        pending["release"].set()
+    loaded = until(page, "audio.hasAttribute('data-podcast-position')")
+    env.visit(page, ARCHIVE, wait=False)
+    got = saved(page)
+    check(f"listened and paused before the script arrived, then left at {stopped:.2f} (saved {got})",
+          heard and before and loaded and got is not None and abs(stopped - got) < 0.1)
+
+
+def before_script(env):
+    """What the script finds when it arrives late."""
+    for case, wanted in (("an earlier position", "kept"), ("a move after the start", "moved"), ("a move under way", "kept"),
+                         ("a move that ends later", "moved"), ("the end", "removed")):
+        path, key = (PILOT, PREFIX + "%2Fshow%2F/local-show/pilot") if case == "the end" else (LONG, KEY)
+        page = env.open(ARCHIVE, wait=False)
+        store(page, 5000, key)
+        pending = env.server.fault("/podcasts/position.", "stall", suffix=".js")
+        try:
+            env.visit(page, path, wait=False, goto="commit")
+            page.wait_for_selector(PANEL, state="attached")
+            if case == "the end":
+                page.locator(PLAY).click()
+                ready = until(page, "audio.ended", 20)
+            else:
+                ready = play(page, 1.5) and pause(page)
+            if "move" in case:
+                ready = seek(page, 600) and until(page, "!audio.seeking", 10) and ready
+            if case in ("a move under way", "a move that ends later"):
+                run(page, "Object.defineProperty(audio, 'seeking', {configurable: true, get: () => true})")
+            ready = ready and evaluate(page, "!audio.hasAttribute('data-podcast-position')")
+        finally:
+            pending["release"].set()
+        ready = until(page, "audio.hasAttribute('data-podcast-position')") and ready
+        if case == "a move that ends later":
+            ready = ready and saved(page, key) == 5000
+            run(page, "delete audio.seeking; audio.dispatchEvent(new Event('seeked'))")
+        env.visit(page, ARCHIVE, wait=False)
+        got = saved(page, key)
+        check(f"played before the script arrived, {case}: the earlier position is {wanted} (saved {got})",
+              ready and got == {"kept": 5000, "moved": 600, "removed": None}[wanted],
+              "simulated" if "way" in case or "later" in case else "real")
+        env.close()
+
+
+def failed_before_script(env):
+    for again in (False, True):  # whether Try again is waiting for data when the script arrives
+        page = env.open(ARCHIVE, wait=False)
+        store(page, SAVED_AT)
+        env.server.fault(".mp3", "404")
+        pending = env.server.fault("/podcasts/position.", "stall", suffix=".js")
+        try:
+            env.visit(page, LONG, wait=False, goto="commit")
+            page.wait_for_selector(PANEL, state="attached")
+            page.locator(PLAY).click()
+            failed = shows(page, PLAY + " span", strings(page)["retry"], 10)
+            env.server.faults[:] = [f for f in env.server.faults if f is pending]
+            if again:
+                env.server.fault(".mp3", "delay", 3)
+                page.locator(PLAY).click()
+                failed = evaluate(page, "!audio.paused && audio.readyState === 0") and failed
+            failed = failed and evaluate(page, "audio.played.length === 0 && !audio.hasAttribute('data-podcast-position')")
+        finally:
+            pending["release"].set()
+        failed = until(page, "audio.hasAttribute('data-podcast-position')") and failed
+        heard = until(page, "audio.currentTime > 1", 15) if again else listen(page, 1)
+        pause(page)
+        check(f"a failure before the script arrived and before anything was heard, Try again {'before' if again else 'after'} it: "
+              f"the record survives (saved {saved(page)})", failed and heard and position(page) < 30 and saved(page) == SAVED_AT)
+        env.close()
+
+
 def progress(env):
-    for scenario in (resumed_there, periodic_saves, leaving, start_over, linked_times):
+    for scenario in (resumed_there, periodic_saves, leaving, start_over, linked_times,
+                     protected_moves, protected_retries, evidence, pending_after_pause, bad_continuation,
+                     paused_before_script, before_script, failed_before_script):
         scenario(env)
         env.close()
 
@@ -3038,6 +3290,8 @@ def never_asked(env):
             ("one older than 30 s", f"JSON.stringify({{key: {KEY!r}, at: {now} - 31000}})", 0),
             ("one from the future", f"JSON.stringify({{key: {KEY!r}, at: {now} + 60000}})", 0),
             ("one for another key", f"JSON.stringify({{key: {KEY + '-other'!r}, at: {now}}})", 0),
+            ("time as text", f"JSON.stringify({{key: {KEY!r}, at: String({now})}})", 0),
+            ("time as an array", f"JSON.stringify({{key: {KEY!r}, at: [{now}]}})", 0),
             ("one without a time", f"JSON.stringify({{key: {KEY!r}}})", 0),
             ("null", "'null'", 0), ("not JSON", "'x'", 0), ("an empty object", "'{}'", 0),
         ):

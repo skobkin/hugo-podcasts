@@ -135,6 +135,7 @@
     #heard = null; // where the last "seeking" went, until that seek is over
     #settling = false; // the listeners for it are attached
     #reloading = false; // the player itself has called load()
+    #retrying = false; // it is asking for the same position again after that
     #audible = null; // the volume before the listener moved it to 0
     #copies = 0; // counts the attempts to copy a link; only the last one reports
     #copiedTimer = 0;
@@ -243,9 +244,10 @@
       }
     }
 
-    // No media event reports a position that waits for data.
+    // No media event reports a position that waits for data. "retry" tells a new
+    // start at the same position from a choice of the listener.
     #tell(position, refused) {
-      this.dispatchEvent(new CustomEvent("podcast-seek", { detail: { position, refused } }));
+      this.dispatchEvent(new CustomEvent("podcast-seek", { detail: { position, refused, retry: this.#retrying } }));
     }
 
     #strings() {
@@ -702,7 +704,9 @@
         this.#reloading = true;
         audio.load();
         audio.playbackRate = playbackRate;
+        this.#retrying = true;
         this.seek(position);
+        this.#retrying = false;
       }
       this.#blocked = this.#refused = false;
       this.#notice = "";

@@ -94,13 +94,15 @@ says so and has a button to start over.
 - At the end of the recording the saved position is removed.
 - A page that is reloaded while it plays tries once to go on. Most browsers allow
   that only sometimes. Otherwise the note appears. A page that was paused, opened
-  with a time, or opened again in another way never starts by itself.
+  with a time, or opened again in another way never starts by itself. Neither does
+  one where Play was pressed after a pause, but nothing was heard yet.
 - With two tabs, the one that was played last counts. A tab never moves or starts
   the player of another one.
 - A saved position beyond the end, for example after the file was replaced, is
   ignored. If the server allows no jump to it, playback starts at the beginning,
-  and the old position stays saved until the listener passes it or chooses another.
-  The same holds if the listener starts playback before the script has arrived.
+  and the old position stays saved until the listener passes it or moves to another.
+  A move that is interrupted or refused does not count. The same holds if the
+  listener starts playback before the script has arrived.
 
 **What is stored.** In `localStorage`, one entry for an episode:
 
@@ -277,7 +279,8 @@ position beyond it is corrected only at the start of playback.
 
 No media event reports a position that waits for data. The player therefore sends
 `podcast-seek` at each `seek()` to a number, also by its own controls, and when a
-position turns out to be unreachable. `event.detail.refused` tells the two apart. The
+position turns out to be unreachable. `event.detail.refused` tells the two apart.
+`event.detail.retry` is `true` if "Try again" asks for the same position once more. The
 event does not bubble. It does not report a script that sets `audio.currentTime`;
 use the media events for this.
 
@@ -340,6 +343,10 @@ captures the sound of the element instead.
 - After a [renamed page](authoring.md#rename-a-page), an old link with a time leads to
   the new address but loses the time, because the page of an alias does not pass it
   on. A redirect by the web server keeps it.
+- While an old position stays saved because playback had to start elsewhere, a move
+  of less than a second, or into the first second, replaces it only if it is made
+  with the player or `seek()`. With the browser's control, it looks like a
+  correction by the browser.
 - Times need a page with `podcasts/head.html` and JavaScript. Without them, the
   page opens as usual.
 - There are no chapter marks and no transcript in the player.
