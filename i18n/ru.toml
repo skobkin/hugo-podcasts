@@ -371,6 +371,21 @@ other = "Не удалось загрузить запись, или брауз�
 [podcasts_player_unseekable]
 other = "Сейчас можно перейти только к загруженной части записи."
 
+[podcasts_player_copy]
+other = "Скопировать ссылку на текущий момент"
+
+[podcasts_player_copied]
+other = "Ссылка скопирована: {{ .Position }}."
+
+[podcasts_player_uncopied]
+other = "Браузер не скопировал ссылку. Выделите её здесь и скопируйте вручную."
+
+[podcasts_player_link]
+other = "Ссылка на текущий момент"
+
+[podcasts_player_close]
+other = "Закрыть"
+
 [podcasts_player_hours]
 one = "{{ .N }} час"
 few = "{{ .N }} часа"

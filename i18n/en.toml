@@ -371,6 +371,21 @@ other = "The recording could not be loaded, or this browser cannot play its form
 [podcasts_player_unseekable]
 other = "Only the loaded part of the recording can be reached now."
 
+[podcasts_player_copy]
+other = "Copy link at current time"
+
+[podcasts_player_copied]
+other = "Link copied: {{ .Position }}."
+
+[podcasts_player_uncopied]
+other = "The browser did not copy the link. Select it here and copy it by hand."
+
+[podcasts_player_link]
+other = "Link at current time"
+
+[podcasts_player_close]
+other = "Close"
+
 [podcasts_player_hours]
 one = "{{ .N }} hour"
 other = "{{ .N }} hours"

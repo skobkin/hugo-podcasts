@@ -11,6 +11,8 @@
   // Milliseconds. A short wait is not worth a message.
   const LOADING_AFTER = 1000;
   const SLOW_AFTER = 15000;
+  // How long the message about a copied link stays.
+  const COPIED_FOR = 10000;
   // Seconds per key press on the position, whatever the length of the recording.
   const KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 };
 
@@ -22,7 +24,13 @@
   }
 
   function fill(text, values) {
-    return text.replace(/\{(\w+)\}/g, (whole, name) => (name in values ? values[name] : whole));
+    return String(text || "").replace(/\{(\w+)\}/g, (whole, name) => (name in values ? values[name] : whole));
+  }
+
+  // A number of seconds, also from text. Number() makes 0 of null and "", such as
+  // a parameter that is missing.
+  function toSeconds(value) {
+    return typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   }
 
   // Writes only changes, so that nothing is announced or laid out again.
@@ -128,6 +136,8 @@
     #settling = false; // the listeners for it are attached
     #reloading = false; // the player itself has called load()
     #audible = null; // the volume before the listener moved it to 0
+    #copies = 0; // counts the attempts to copy a link; only the last one reports
+    #copiedTimer = 0;
 
     connectedCallback() {
       this.#listeners = new AbortController();
@@ -148,8 +158,7 @@
     // or, while that is not known yet, whether the position was accepted.
     seek(seconds) {
       const audio = this.querySelector("audio");
-      // Number() makes 0 of null and "", such as a parameter that is missing.
-      const wanted = typeof seconds === "string" && seconds.trim() !== "" ? Number(seconds) : seconds;
+      const wanted = toSeconds(seconds);
       if (!audio || !Number.isFinite(wanted)) {
         return false;
       }
@@ -177,6 +186,7 @@
         }
         this.#pending = { audio, position, seen: audio.currentTime, given, own, at };
         this.#show();
+        this.#tell(position, false);
         return true;
       }
       const possible = reach(audio, position);
@@ -188,7 +198,59 @@
         audio.currentTime = possible;
       }
       this.#show();
+      this.#tell(possible ?? position, possible === null);
       return possible !== null;
+    }
+
+    // The position in seconds: the accepted one, also before anything is loaded,
+    // or that of the playback. One that is only being dragged to does not count.
+    get position() {
+      const audio = this.querySelector("audio");
+      return audio ? this.#position(audio) : 0;
+    }
+
+    // Whether the recording is at that position, as far as can be told. It is not
+    // while an accepted one waits for data.
+    get settled() {
+      const audio = this.querySelector("audio");
+      if (audio) {
+        this.#dropStale(audio);
+      }
+      return !this.#pending;
+    }
+
+    // The address of this page that opens at a position, by default the present
+    // one, or null. Nothing of a query or of credentials gets into it.
+    link(seconds = this.position) {
+      const wanted = toSeconds(seconds);
+      if (!Number.isFinite(wanted) || wanted > Number.MAX_SAFE_INTEGER) {
+        return null;
+      }
+      const url = new URL(location.href);
+      url.username = url.password = url.search = "";
+      url.hash = "t=" + Math.round(Math.max(wanted, 0) * 1000) / 1000;
+      return url.href;
+    }
+
+    // A time in words, in the language of the page, or "" if it has none.
+    words(seconds) {
+      const wanted = toSeconds(seconds);
+      try {
+        this.#texts ||= this.#strings();
+        return Number.isFinite(wanted) ? this.#spoken(Math.max(wanted, 0)) : "";
+      } catch (error) { // a site's own template may lack the texts
+        return "";
+      }
+    }
+
+    // No media event reports a position that waits for data.
+    #tell(position, refused) {
+      this.dispatchEvent(new CustomEvent("podcast-seek", { detail: { position, refused } }));
+    }
+
+    #strings() {
+      const template = this.querySelector("template[data-podcast-strings]");
+      return template && JSON.parse(template.getAttribute("data-podcast-strings"));
     }
 
     #listenToSettle(audio) {
@@ -286,6 +348,7 @@
         if (given !== null && now > 1) {
           audio.currentTime = reach(audio, 0) || 0;
         }
+        this.#tell(position, true);
       } else {
         pending.seen = now;
       }
@@ -315,7 +378,7 @@
       this.querySelectorAll(".podcast-player").forEach((old) => old.remove());
       try {
         this.#audio = audio;
-        this.#texts = JSON.parse(template.getAttribute("data-podcast-strings"));
+        this.#texts = this.#strings();
         this.#panel = template.content.firstElementChild.cloneNode(true);
         this.#panel.querySelectorAll("[data-podcast-player]").forEach((part) => {
           this.#parts[part.getAttribute("data-podcast-player")] = part;
@@ -357,6 +420,8 @@
       this.#listeners.abort();
       this.#listeners = new AbortController(); // for seek() on a connected element
       this.#stopWatch();
+      clearTimeout(this.#copiedTimer);
+      this.#copies++;
       if (this.#observer) {
         this.#observer.disconnect();
       }
@@ -443,6 +508,63 @@
         });
       }
       this.#listenToSeek(seek);
+      this.#listenToCopy();
+    }
+
+    // The button copies a link to the position of the moment when it is pressed.
+    // Where the browser does not copy, a field shows the link.
+    #listenToCopy() {
+      const { copy, copied, link, close } = this.#parts;
+      if (!copy || !copied || !link) {
+        return;
+      }
+      const field = link.parentElement;
+      const say = (text, brief) => {
+        clearTimeout(this.#copiedTimer);
+        setText(copied, ""); // so that the same message is announced again
+        this.#copiedTimer = setTimeout(() => {
+          setText(copied, text);
+          if (brief) {
+            this.#copiedTimer = setTimeout(() => setText(copied, ""), COPIED_FOR);
+          }
+        }, 100);
+      };
+      this.#on(copy, "click", () => {
+        const position = this.#position();
+        const address = this.link(position);
+        if (address === null) { // nobody can mean a position that far away
+          return;
+        }
+        const attempt = ++this.#copies;
+        const done = (success) => {
+          if (attempt !== this.#copies) {
+            return;
+          }
+          link.value = address;
+          field.hidden = success;
+          say(success ? fill(this.#texts.copied, { position: this.#spoken(position) }) : this.#texts.uncopied || "", success);
+        };
+        try {
+          navigator.clipboard.writeText(address).then(() => done(true), () => done(false));
+        } catch (error) { // no clipboard, such as without HTTPS
+          done(false);
+        }
+      });
+      const hide = () => {
+        field.hidden = true;
+        say("");
+        copy.focus({ preventScroll: true });
+      };
+      this.#on(link, "focus", () => link.select());
+      this.#on(field, "keydown", (event) => {
+        if (event.key === "Escape") {
+          hide();
+        }
+      });
+      if (close) {
+        this.#on(close, "click", hide);
+      }
+      copy.hidden = false;
     }
 
     // A gesture only previews the position; its end takes it. So updates of the
@@ -633,9 +755,9 @@
       return !this.#seekable(this.#audio) || this.#total() === null;
     }
 
-    #position() {
-      this.#dropStale(this.#audio);
-      const position = this.#pending ? this.#pending.position : this.#audio.currentTime;
+    #position(audio = this.#audio) {
+      this.#dropStale(audio);
+      const position = this.#pending ? this.#pending.position : audio.currentTime;
       return Number.isFinite(position) ? Math.max(position, 0) : 0;
     }
 

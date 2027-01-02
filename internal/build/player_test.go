@@ -23,6 +23,7 @@ var (
 	audioAsset     = regexp.MustCompile(` data-podcast-asset="([^"]*)"`)
 	playerStyle    = regexp.MustCompile(`<link rel="stylesheet" href="([^"]*/podcasts/player\.[0-9a-f]+\.css)" integrity="([^"]*)">`)
 	playerScript   = regexp.MustCompile(`<script src="([^"]*/podcasts/player\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
+	positionScript = regexp.MustCompile(`<script src="([^"]*/podcasts/position\.[0-9a-f]+\.js)" integrity="([^"]*)" defer></script>`)
 	rateOption     = regexp.MustCompile(`<option value="([^"]*)"( selected)?>([^<]*)</option>`)
 )
 
@@ -120,6 +121,8 @@ func TestPlayerStrings(t *testing.T) {
 				"network":    "The connection failed. Try again, or open the audio file with its link.",
 				"failed":     "The recording could not be loaded, or this browser cannot play its format. Try again, or open the audio file with its link.",
 				"unseekable": "Only the loaded part of the recording can be reached now.",
+				"copied":     "Link copied: {position}.",
+				"uncopied":   "The browser did not copy the link. Select it here and copy it by hand.",
 				"hours":      samples("{n} hour", "{n} hours", "{n} hours"),
 				"minutes":    samples("{n} minute", "{n} minutes", "{n} minutes"),
 				"seconds":    samples("{n} second", "{n} seconds", "{n} seconds"),
@@ -128,6 +131,7 @@ func TestPlayerStrings(t *testing.T) {
 			[]string{
 				`aria-label="Back 15 seconds"`, `<span>15 s</span>`, `aria-label="Forward 30 seconds"`, `<span>30 s</span>`,
 				`aria-label="Mute"`, `aria-label="Volume"`, `aria-label="Position"`, `<span>Speed</span>`, `<span>Show full player</span>`,
+				`<span>Copy link at current time</span>`, `aria-label="Link at current time"`, `>Close</button>`,
 			},
 		},
 		"ru/@example-show/episodes/getting-started": {
@@ -139,6 +143,8 @@ func TestPlayerStrings(t *testing.T) {
 				"network":    "Сбой соединения. Попробуйте ещё раз или откройте аудиофайл по ссылке.",
 				"failed":     "Не удалось загрузить запись, или браузер не поддерживает её формат. Попробуйте ещё раз или откройте аудиофайл по ссылке.",
 				"unseekable": "Сейчас можно перейти только к загруженной части записи.",
+				"copied":     "Ссылка скопирована: {position}.",
+				"uncopied":   "Браузер не скопировал ссылку. Выделите её здесь и скопируйте вручную.",
 				"hours":      samples("{n} час", "{n} часа", "{n} часов"),
 				"minutes":    samples("{n} минута", "{n} минуты", "{n} минут"),
 				"seconds":    samples("{n} секунда", "{n} секунды", "{n} секунд"),
@@ -147,6 +153,7 @@ func TestPlayerStrings(t *testing.T) {
 			[]string{
 				`aria-label="Назад на 15 секунд"`, `<span>15 с</span>`, `aria-label="Вперёд на 30 секунд"`, `<span>30 с</span>`,
 				`aria-label="Выключить звук"`, `aria-label="Громкость"`, `aria-label="Позиция"`, `<span>Скорость</span>`, `<span>Показать полный плеер</span>`,
+				`<span>Скопировать ссылку на текущий момент</span>`, `aria-label="Ссылка на текущий момент"`, `>Закрыть</button>`,
 			},
 		},
 	} {
@@ -240,9 +247,9 @@ func TestPlayerFiles(t *testing.T) {
 			episodes := episodePages(t, public)
 			for name, body := range htmlPages(t, public) {
 				_, episode := episodes[name]
-				style, script := playerStyle.FindStringSubmatch(body), playerScript.FindStringSubmatch(body)
-				if (style != nil) != episode || (script != nil) != episode {
-					t.Errorf("%s: episode page %t, has the style %t and the script %t", name, episode, style != nil, script != nil)
+				style, script, position := playerStyle.FindStringSubmatch(body), playerScript.FindStringSubmatch(body), positionScript.FindStringSubmatch(body)
+				if (style != nil) != episode || (script != nil) != episode || (position != nil) != episode {
+					t.Errorf("%s: episode page %t, has the style %t and the scripts %t and %t", name, episode, style != nil, script != nil, position != nil)
 					continue
 				}
 				equal(t, name+" has the copy script", moduleScript.MatchString(body), strings.Contains(body, "data-podcast-copy "))
@@ -254,6 +261,11 @@ func TestPlayerFiles(t *testing.T) {
 				}
 				equal(t, "player style", integrityOf(t, public, tc.base, style[1], style[2]), readFile(t, filepath.Join(repository, "assets/podcasts/player.css")))
 				equal(t, "player script", integrityOf(t, public, tc.base, script[1], script[2]), readFile(t, filepath.Join(repository, "assets/podcasts/player.js")))
+				equal(t, "position script", integrityOf(t, public, tc.base, position[1], position[2]), readFile(t, filepath.Join(repository, "assets/podcasts/position.js")))
+				// It uses the player.
+				if strings.Index(body, position[0]) < strings.Index(body, script[0]) {
+					t.Errorf("%s: the position script comes before the player", name)
+				}
 				// The rules of the player come after those of the pages.
 				if module := moduleStyle.FindStringIndex(body); module == nil || module[0] > strings.Index(body, style[0]) {
 					t.Errorf("%s: the player style does not follow the style of the module", name)
@@ -322,7 +334,10 @@ func TestPlayerFallbacks(t *testing.T) {
 			changed := htmlPages(t, s.build())
 			equal(t, "pages", slices.Sorted(maps.Keys(changed)), slices.Sorted(maps.Keys(current)))
 			for page, body := range changed {
-				want := playerScript.ReplaceAllString(playerStyle.ReplaceAllString(current[page], ""), "")
+				want := current[page]
+				for _, file := range []*regexp.Regexp{playerStyle, playerScript, positionScript} {
+					want = file.ReplaceAllString(want, "")
+				}
 				if body != want {
 					t.Errorf("%s differs in more than the files of the player", page)
 				}

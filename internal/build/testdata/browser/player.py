@@ -29,13 +29,15 @@ REMOTE = {  # episodes with audio on another host
     "a legacy address": ("/radio/@example-show/episodes/getting-started/", "https://site.example.org/"),
 }
 PLAY, SEEK, FULL, RATE, VOLUME = (f"[data-podcast-player={n}]" for n in ("play", "seek", "full", "rate", "volume"))
-STATUS = "podcast-player [role=status]"
+STATUS = "podcast-player [data-podcast-player=status]"
 PANEL = "podcast-player .podcast-player"
 COMPACT = "!!document.querySelector('podcast-player[data-podcast-compact]')"
 
 # Runs before the scripts of every page.
 INIT = """window.__csp = [];
-addEventListener('securitypolicyviolation', e => __csp.push(e.violatedDirective + ' ' + e.blockedURI));"""
+addEventListener('securitypolicyviolation', e => __csp.push(e.violatedDirective + ' ' + e.blockedURI));
+window.__seeks = [];  // positions of seek() calls; the event does not bubble, so capture
+addEventListener('podcast-seek', e => __seeks.push(e.detail.position), true);"""
 CAPTURE = """addEventListener('play', e => { const a = e.target;
   if (a.mozCaptureStream && !a.__captured) a.__captured = a.mozCaptureStream(); }, true);"""
 
@@ -1354,7 +1356,7 @@ CONTRAST = """(() => {
     const light = () => { const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => { v /= 255;
         return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
     return [...document.querySelectorAll('.podcast-player :is(span, select)')]
-        .filter(e => e.textContent.trim() && e.getBoundingClientRect().width > 2).map(e => {
+        .filter(e => (e.value || e.textContent).trim() && e.getBoundingClientRect().width > 2).map(e => {
             const chain = []; for (let n = e; n; n = n.parentElement) chain.unshift(n);
             paint('white'); chain.forEach(n => paint(getComputedStyle(n).backgroundColor));
             const back = light(); paint(getComputedStyle(e).color); const front = light();
@@ -1448,8 +1450,575 @@ def integration(env):
           shows(page, "[data-podcast-follow] [role=status]", button.get_attribute("data-podcast-copied")))
 
 
+# --- Links to a time ------------------------------------------------------
+
+ELAPSED = "[data-podcast-player=elapsed]"
+# Records the seeks that follow, also those of the position script.
+WRAP = """window.__calls = []; const original = player.seek;
+    player.seek = function (value) { __calls.push(value); return original.call(this, value); };"""
+
+
+def paused_at(page, seconds):
+    return until(page, f"audio.paused && Math.abs(player.position - {seconds}) < 0.01", 5)
+
+
+def opening(env):
+    server = env.server
+    page = env.open(LONG + "#t=1240.5")
+    page.wait_for_timeout(700)
+    check("#t=1240.5: paused there before any action, shown as 0:20:40, no media request",
+          paused_at(page, 1240.5) and shows(page, ELAPSED, "0:20:40") and evaluate(page, "__seeks") == [1240.5]
+          and not server.media())
+    check("#t=1240.5: Play plays from there", play(page, 1240.7) and position(page) < 1250)
+    env.close()
+
+    page = env.open(LONG + "#t=0")
+    check("#t=0: followed, paused at the start",
+          paused_at(page, 0) and evaluate(page, "__seeks") == [0] and shows(page, ELAPSED, "0:00:00") and not server.media())
+    env.close()
+
+    page = env.open(LONG + "#t=14450")
+    check("#t=14450, beyond the stated length: paused there", paused_at(page, 14450) and shows(page, ELAPSED, "4:00:50"))
+    check("#t=14450: plays there", play(page, 14450.2) and position(page) < 14460)
+    env.close()
+
+    page = env.open(LONG + "#t=99999")
+    accepted = paused_at(page, 99999)
+    page.locator(PLAY).click()
+    # The recording is a little over 14500 s long.
+    there = until(page, "audio.currentTime > 14499", 15)
+    page.wait_for_timeout(3000)
+    check("#t=99999: Play goes to the end of the recording, without a message or an error",
+          accepted and there and position(page) > 14499 and shows(page, STATUS, "") and not env.errors)
+    # Firefox only estimates the length of this file, and may go on counting past
+    # the real end up to that estimate. It does so without the player too.
+    ended = evaluate(page, "audio.ended")
+    if env.engine == "chromium" or ended:
+        replay = ended and shows(page, PLAY + " span", strings(page)["replay"])
+        page.locator(PLAY).click()
+        check("#t=99999: at the end Play again is offered and starts over",
+              replay and until(page, "!audio.paused && audio.currentTime > 0.2 && audio.currentTime < 5", 5))
+    else:
+        check("#t=99999: still counting at the estimated end, another position can be chosen and plays",
+              seek(page, 100) and until(page, "!audio.paused && audio.currentTime > 100.3 && audio.currentTime < 110", 10))
+    env.close()
+
+
+INVALID = ("t=", "t=-5", "t=+5", "t=1e3", "t=Infinity", "t=1240abc", "t=1:20", "t=1,5", "t=5&t=6", "t=5.", "t=.5",
+           "t=NaN", "t=" + "9" * 400, "T=5", "t=%35")
+
+
+def invalid_fragments(env):
+    wrong = []
+    for fragment in INVALID:
+        page = env.open(LONG + "#" + fragment)
+        page.wait_for_timeout(200)
+        if evaluate(page, "[__seeks, audio.currentTime, audio.paused]") != [[], 0, True] or env.server.media() or env.errors:
+            wrong.append(fragment[:12])
+        env.close()
+    check(f"invalid fragments do nothing when the page is opened {wrong}", not wrong)
+
+    page = env.open(LONG)
+    seek(page, 100)
+    run(page, WRAP)
+    wrong = []
+    for fragment in INVALID:
+        evaluate(page, "location.hash = arg", fragment)
+        page.wait_for_timeout(100)
+        if evaluate(page, "__calls.length || audio.currentTime !== 100"):
+            wrong.append(fragment[:12])
+            run(page, "__calls = []; audio.currentTime = 100")
+    check(f"invalid fragments do nothing in the open page {wrong}", not wrong and not env.errors)
+    env.close()
+
+    page = env.open(LONG + "#main-content")
+    page.wait_for_timeout(300)
+    check("an ordinary anchor: its target is scrolled to as usual, no seek",
+          evaluate(page, "!!document.querySelector('#main-content:target') && scrollY > 0"
+                         " && Math.abs(document.querySelector('#main-content').getBoundingClientRect().top) < 2")
+          and evaluate(page, "__seeks") == [] and position(page) == 0)
+
+
+def late_position_script(env):
+    server = env.server
+    for what, act, wanted in (
+        ("a position chosen with seek()", "player.seek(600)", 600),
+        ("the start chosen with seek()", "player.seek(0)", 0),
+        ("a position written to the element", "audio.currentTime = 600", 600),
+        ("playback that has begun", None, None),
+        ("nothing done", "", 1240.5),
+    ):
+        server.fault("/podcasts/position.", "delay", 3, suffix=".js")
+        page = env.open(LONG + "#t=1240.5", wait=False, goto="commit")
+        page.wait_for_selector("audio", state="attached")
+        ready = until(page, "!!player && typeof player.seek === 'function'", 2)
+        if act is None:
+            # The player is already shown: only the link script is late.
+            ready = play(page, 0.3) and ready
+        elif act:
+            run(page, act)
+        early = not evaluate(page, "audio.hasAttribute('data-podcast-position')")
+        ran = until(page, "audio.hasAttribute('data-podcast-position')", 10)
+        page.wait_for_selector(PANEL, state="attached")
+        page.wait_for_timeout(500)
+        if wanted is None:
+            kept = evaluate(page, "!audio.paused && audio.currentTime > 0.5 && audio.currentTime < 30")
+        else:
+            kept = paused_at(page, wanted)
+        check(f"late position script, {what}: {'the link is applied' if act == '' else 'not moved by the link'}",
+              ready and early and ran and kept)
+        env.close()
+
+
+def missing_parts(env):
+    server = env.server
+    server.fault("/podcasts/position.", "404", suffix=".js")
+    page = env.open(LONG + "#t=1240.5")
+    page.wait_for_timeout(300)
+    check("position.js missing: the link is not followed, the player works",
+          position(page) == 0 and seek(page, 100) and play(page, 100.2) and not env.errors)
+    env.close()
+
+    server.fault("/podcasts/player.", "404", suffix=".js")
+    env.expect_errors = True
+    page = env.open(LONG + "#t=1240.5", wait=False)
+    page.wait_for_timeout(300)
+    check("player.js missing: the link sets the position of the native control",
+          evaluate(page, "audio.controls && audio.paused && audio.currentTime === 1240.5") and not page.query_selector(PANEL))
+    run(page, "audio.focus()")
+    page.keyboard.press("Space")
+    check("player.js missing: the native control plays from there",
+          until(page, "!audio.paused && audio.currentTime > 1240.7 && audio.currentTime < 1250", 15))
+    run(page, "location.hash = '#t=300'")
+    check("player.js missing: a change of the link is followed", near(page, 300, 5) and not env.errors)
+    env.close()
+
+    server.css = ":root { --podcast-player: none }"
+    page = env.open(LONG + "#t=1240.5", wait=False)
+    page.wait_for_timeout(300)
+    check("native control wanted by the theme: the link works through seek()",
+          evaluate(page, "audio.controls && audio.paused && Math.abs(audio.currentTime - 1240.5) < 0.01")
+          and evaluate(page, "__seeks") == [1240.5] and not page.query_selector(PANEL))
+    env.close()
+
+
+def newest_wins(env):
+    server = env.server
+    for what, act in (("seek()", "player.seek(2000)"), ("link", "location.hash = '#t=2000'"),
+                      ("write of another script", "audio.currentTime = 2000")):
+        stall = server.fault(".mp3", "stall")
+        page = env.open(LONG + "#t=1240.5")
+        page.locator(PLAY).click()
+        page.wait_for_timeout(500)
+        waiting = evaluate(page, "audio.readyState === 0")
+        run(page, act)
+        page.wait_for_timeout(200)
+        stall["release"].set()
+        server.faults.remove(stall)
+        there = until(page, "!audio.paused && audio.currentTime > 2000.3 && audio.currentTime < 2015", 15)
+        page.wait_for_timeout(700)
+        check(f"metadata after a newer {what}: the newest position wins",
+              waiting and there and 2000 < position(page) < 2015)
+        env.close()
+
+
+# --- History --------------------------------------------------------------
+
+def followed(page, wanted):
+    """Exactly these seeks since the last call, also a moment later."""
+    until(page, f"__calls.length >= {len(wanted)}", 3)
+    page.wait_for_timeout(300)
+    calls = evaluate(page, "__calls.splice(0)")
+    return calls == wanted
+
+
+def steps(env):
+    page = env.open(LONG)
+    run(page, WRAP)
+    for playing in (False, True):
+        state = "!audio.paused" if playing else "audio.paused"
+        if playing:
+            play(page, 0)
+        one = []
+        for move, wanted in (
+            (lambda: run(page, "location.hash = '#t=100'"), 100), (lambda: run(page, "location.hash = '#t=200'"), 200),
+            (page.go_back, 100), (page.go_forward, 200),
+        ):
+            move()
+            if not (followed(page, [wanted]) and near(page, wanted, 5) and evaluate(page, state)):
+                one.append(wanted)
+        check(f"two links, Back and Forward while {'playing' if playing else 'paused'}: one seek each, "
+              f"{'plays on' if playing else 'stays paused'} {one}", not one)
+        run(page, "audio.pause(); history.replaceState(null, '', location.pathname)")
+    env.close()
+
+    page = env.open(LONG)
+    run(page, WRAP)
+    play(page, 0)
+    run(page, "location.hash = '#t=100'")
+    followed(page, [100])
+    for what, move in (
+        ("Back to no hash", page.go_back),
+        ("an empty hash", lambda: run(page, "location.hash = ''")),
+        ("an ordinary anchor", lambda: run(page, "location.hash = '#main-content'")),
+        ("a malformed link", lambda: run(page, "location.hash = '#t=abc'")),
+    ):
+        before = position(page)
+        move()
+        check(f"{what} while playing: no seek, playback goes on",
+              followed(page, []) and until(page, f"!audio.paused && audio.currentTime > {before + 0.3}", 3)
+              and position(page) < before + 5)
+
+
+def anchors(env):
+    page = env.open(LONG)
+    run(page, """const a = document.createElement('a'); a.id = 'jump'; a.href = '#t=300'; a.textContent = 'five minutes';
+        document.querySelector('main').prepend(a);""")
+    run(page, WRAP)
+    play(page, 0)
+    link = page.locator("#jump")
+    link.click()
+    check("a link to a time in the page seeks, and playback goes on",
+          followed(page, [300]) and near(page, 300, 5) and evaluate(page, "!audio.paused && location.hash === '#t=300'"))
+    until(page, "audio.currentTime > 302", 10)
+    entries = evaluate(page, "history.length")
+    link.click()
+    check("the same link clicked again seeks again, without a new history entry",
+          followed(page, [300]) and near(page, 300, 3) and evaluate(page, "history.length") == entries
+          and evaluate(page, "!audio.paused"))
+
+    until(page, "audio.currentTime > 301", 10)
+    for what, options, prepare in (
+        ("Control", {"modifiers": ["Control"]}, ""), ("Meta", {"modifiers": ["Meta"]}, ""),
+        ("Shift", {"modifiers": ["Shift"]}, ""), ("target=_blank", {}, "a.target = '_blank'"),
+        ("download", {}, "a.removeAttribute('target'); a.setAttribute('download', '')"),
+        ("preventDefault by another handler", {},
+         "a.removeAttribute('download'); a.addEventListener('click', e => e.preventDefault())"),
+    ):
+        run(page, f"const a = document.querySelector('#jump'); {prepare}")
+        before = position(page)
+        link.click(**options)
+        check(f"click with {what}: no seek in this page", followed(page, []) and position(page) > before)
+        page.bring_to_front()
+    env.close()
+
+    page = env.open(LONG)
+    run(page, WRAP)
+    run(page, "location.hash = '#t=100'; location.hash = '#t=200';")
+    check("two changes in one task: a single seek, to the last one", followed(page, [200]) and paused_at(page, 200))
+
+
+def no_history(env):
+    page = env.open(LONG)
+    state = "[history.length, location.href]"
+    before = evaluate(page, state)
+    play(page)
+    page.locator(SEEK).focus()
+    for key in ("ArrowRight", "PageUp", "End", "Home"):
+        page.keyboard.press(key)
+    r = box(page, SEEK)
+    page.mouse.click(r["x"] + r["width"] * 0.5, r["y"] + r["height"] / 2)
+    moved = until(page, "audio.currentTime > 1000", 5)
+    check("playing and the slider change neither the address nor the history", moved and evaluate(page, state) == before)
+
+
+def reload_and_back(env):
+    page = env.open(LONG + "#t=1240.5")
+    play(page, 1241)
+    page.reload()
+    page.wait_for_selector(PANEL, state="attached")
+    check("reload of a link: paused at its time again", paused_at(page, 1240.5) and shows(page, ELAPSED, "0:20:40"))
+    seek(page, 900)
+    run(page, "addEventListener('pageshow', event => window.__persisted = event.persisted)")
+    page.goto(ORIGIN + PILOT)
+    page.go_back(wait_until="commit")
+    page.wait_for_selector(PANEL, state="attached")
+    page.wait_for_timeout(700)
+    restored = evaluate(page, "window.__persisted === true")
+    check(f"leave and go back (restored from cache: {restored}): "
+          + ("the position stays" if restored else "paused at the time of the link"), paused_at(page, 900 if restored else 1240.5))
+    env.close()
+
+    page = env.open(LONG + "#t=100")
+    seek(page, 900)
+    run(page, WRAP)
+    cached = """dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})); %s
+        dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));"""
+    run(page, cached % "")
+    check("back from the cache at the same time: nothing happens", followed(page, []) and position(page) == 900, "simulated")
+    run(page, cached % "history.replaceState(null, '', '#t=200');")
+    check("back from the cache at another time: followed once", followed(page, [200]) and paused_at(page, 200), "simulated")
+
+
+def links(env):
+    for scenario in (opening, invalid_fragments, late_position_script, missing_parts, newest_wins, steps, anchors,
+                     no_history, reload_and_back):
+        scenario(env)
+        env.close()
+
+
+# --- Copied links ---------------------------------------------------------
+
+COPY, COPIED, LINK, CLOSE = (f"[data-podcast-player={n}]" for n in ("copy", "copied", "link", "close"))
+FIELD = ".podcast-player-link"
+# The clipboard: each write waits until the test settles it.
+HELD = """window.__copies = []; navigator.clipboard.writeText = text =>
+    new Promise((resolve, reject) => __copies.push({text, resolve, reject}));"""
+TAKEN = "window.__copies = []; navigator.clipboard.writeText = text => (__copies.push({text}), Promise.resolve());"
+REFUSED = "navigator.clipboard.writeText = () => Promise.reject(new DOMException('no', 'NotAllowedError'));"
+BROKEN = {
+    "rejects": REFUSED,
+    "throws": "navigator.clipboard.writeText = () => { throw new Error('no'); };",
+    "is missing": "Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined});",
+}
+
+
+def allow_clipboard(env, page):
+    if env.engine == "chromium":
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=ORIGIN)
+
+
+def pasted(env, page):
+    """What the clipboard holds. Firefox does not let a script read it, but it pastes."""
+    if env.engine == "chromium":
+        return page.evaluate("() => navigator.clipboard.readText()")
+    run(page, "const area = document.createElement('textarea'); area.id = 'paste'; document.body.append(area); area.focus();")
+    page.keyboard.press("Control+v")
+    page.wait_for_timeout(100)
+    return evaluate(page, "(() => { const area = document.querySelector('#paste'), v = area.value; area.remove(); return v; })()")
+
+
+def copied_text(page, seconds):
+    return strings(page)["copied"].replace("{position}", evaluate(page, "player.words(arg)", seconds))
+
+
+def real_copies(env):
+    for what, path, opened, words in (
+        ("long", LONG, LONG + "?utm_source=x&token=y#t=5", "Link copied: 20 minutes 40 seconds."),
+        ("Russian", RUSSIAN, RUSSIAN, "Ссылка скопирована: 20 минут 40 секунд."),
+        ("short local", PILOT, PILOT, None),
+    ):
+        page = env.open(opened)
+        allow_clipboard(env, page)
+        wanted = 1240.567 if words else 0.25
+        seek(page, wanted)
+        url = ORIGIN + evaluate(page, "location.pathname") + f"#t={wanted}"
+        page.locator(COPY).click()
+        said = shows(page, COPIED, copied_text(page, wanted)) and (words is None or shows(page, COPIED, words))
+        got = pasted(env, page)
+        check(f"{what}: the button copies the address of the page with the position, no query ({got})",
+              got == url and url == ORIGIN + path + f"#t={wanted}")
+        check(f"{what}: the message names the time in words, the other live region stays empty",
+              said and shows(page, STATUS, "") and evaluate(page, f"document.querySelector('{FIELD}').hidden"))
+        env.close()
+        if words:
+            page = env.open(got.removeprefix(ORIGIN))
+            check(f"{what}: the copied link opens paused at that time in a new context, and plays from there",
+                  paused_at(page, wanted) and play(page, wanted + 0.2) and position(page) < wanted + 10)
+            env.close()
+
+
+def shared_positions(env):
+    page = env.open(LONG + "#t=1240.5")
+    run(page, TAKEN)
+    page.locator(COPY).click()
+    check("before the first playback, the accepted time of a link is shared, and nothing is requested",
+          evaluate(page, "__copies.map(c => c.text)") == [ORIGIN + LONG + "#t=1240.5"] and not env.server.media(), "simulated")
+    seek(page, 600)
+    page.locator(COPY).click()
+    check("before the first playback, an accepted seek is shared",
+          evaluate(page, "__copies[1].text") == ORIGIN + LONG + "#t=600", "simulated")
+
+    seek(page, 1450)
+    play(page, 1450.1)
+    page.locator(PLAY).click()
+    seek(page, 1450)
+    until(page, "!audio.seeking")
+    r = box(page, SEEK)
+    y = r["y"] + r["height"] / 2
+    page.mouse.move(r["x"] + r["width"] * 0.1, y)
+    page.mouse.down()
+    page.mouse.move(r["x"] + r["width"] * 0.5, y, steps=5)
+    previews = until(page, f"document.querySelector('{ELAPSED}').textContent > '1:50'", 2)
+    run(page, f"document.querySelector('{COPY}').click()")
+    check("during a drag, the last committed position is shared",
+          previews and evaluate(page, "__copies[2].text") == ORIGIN + LONG + "#t=1450", "simulated")
+    page.mouse.up()
+    env.close()
+
+    # No fixture has a path with escaped characters.
+    page = env.open(RUSSIAN)
+    run(page, "history.replaceState(null, '', '/radio/ru/выпуск №1/?q=1#x')")
+    path = evaluate(page, "location.pathname")
+    check(f"an escaped path is kept as the address has it ({path})",
+          "%D0%B2" in path and "%20" in path and evaluate(page, "player.link(5)") == ORIGIN + path + "#t=5", "simulated")
+
+
+def link_values(env):
+    page = env.open(LONG)
+    # 1.0005 * 1000 is 1000.5 in floating point, so it is rounded up.
+    got = evaluate(page, "[0, 1.0005, 1240.5675, -3, NaN, '', null, 'x', Infinity, 1e300, '12.5'].map(v => player.link(v))")
+    base = ORIGIN + LONG + "#t="
+    wanted = [base + "0", base + "1.001", base + "1240.568", base + "0", None, None, None, None, None, None, base + "12.5"]
+    check(f"link() rounds to milliseconds, and gives null for what is not a position {got}", got == wanted)
+    env.close()
+    wrong = []
+    for url in sorted(set(filter(None, got))):
+        page = env.open(url.removeprefix(ORIGIN))
+        if not paused_at(page, float(url.split("=")[-1])):
+            wrong.append(url)
+        env.close()
+    check(f"each address of link() opens at its time {wrong}", not wrong)
+
+
+def unchanged(page):
+    return evaluate(page, "[location.href, scrollX, scrollY, history.length, document.activeElement.outerHTML]")
+
+
+def late_success(env):
+    page = env.open(LONG, height=400)
+    run(page, HELD)
+    seek(page, 1240.567)
+    page.locator(COPY).focus()
+    before = unchanged(page)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(500)
+    quiet_before = shows(page, COPIED, "") and evaluate(page, f"document.querySelector('{FIELD}').hidden && __copies.length === 1")
+    run(page, "__copies[0].resolve()")
+    check("no message until the write has succeeded, then it is shown",
+          quiet_before and shows(page, COPIED, copied_text(page, 1240.567)), "simulated")
+    check("copying leaves the address, scroll position, history and focus as they were",
+          unchanged(page) == before and shows(page, STATUS, "")
+          and page.locator(COPIED).get_attribute("role") == "status", "simulated")
+
+    for what, first, second, success in (
+        ("success", "resolve", "reject", False), ("failure", "reject", "resolve", True),
+    ):
+        run(page, "__copies = []")
+        page.locator(COPY).click()
+        page.locator(COPY).click()
+        run(page, f"__copies[1].{'resolve' if success else 'reject'}()")
+        wanted = copied_text(page, 1240.567) if success else strings(page)["uncopied"]
+        reported = shows(page, COPIED, wanted)
+        run(page, f"__copies[0].{'reject' if success else 'resolve'}()")
+        page.wait_for_timeout(500)
+        check(f"of two quick copies only the last one reports, when the first ends later in {what}",
+              reported and shows(page, COPIED, wanted)
+              and evaluate(page, f"document.querySelector('{FIELD}').hidden") == success, "simulated")
+
+
+def failed_copies(env):
+    hidden = f"document.querySelector('{FIELD}').hidden"
+    for what, broken in BROKEN.items():
+        page = env.open(LONG)
+        run(page, broken)
+        seek(page, 1240.567)
+        page.locator(COPY).click()
+        address = ORIGIN + LONG + "#t=1240.567"
+        check(f"writeText {what}: a field with the same link and a message, no script error",
+              shows(page, COPIED, strings(page)["uncopied"]) and page.locator(LINK).is_visible()
+              and page.locator(LINK).input_value() == address and shows(page, STATUS, "") and not env.errors, "simulated")
+        page.locator(LINK).focus()
+        check(f"writeText {what}: focusing the field selects the whole link",
+              evaluate(page, f"(f => [f.selectionStart, f.selectionEnd])(document.querySelector('{LINK}'))")
+              == [0, len(address)], "simulated")
+        page.keyboard.press("Escape")
+        check(f"writeText {what}: Escape hides the field and focuses the button",
+              evaluate(page, hidden) and focused(page, COPY) and shows(page, COPIED, ""), "simulated")
+        page.locator(COPY).click()
+        page.locator(LINK).wait_for()
+        page.locator(CLOSE).click()
+        check(f"writeText {what}: Close hides the field and focuses the button",
+              evaluate(page, hidden) and focused(page, COPY), "simulated")
+        env.close()
+
+    page = env.open(LONG)
+    play(page)
+    run(page, "window.__pauses = 0; audio.addEventListener('pause', () => __pauses++);" + REFUSED)
+    page.locator(COPY).click()
+    page.locator(LINK).wait_for()
+    before = position(page)
+    on = until(page, f"!audio.paused && audio.currentTime > {before + 0.5}", 5)
+    check("playback goes on while the copy fails", on and evaluate(page, "__pauses") == 0
+          and page.locator(LINK).input_value().startswith(ORIGIN + LONG + "#t="), "simulated")
+    run(page, TAKEN)
+    page.locator(COPY).click()
+    check("a later success hides the field", until(page, hidden, 3), "simulated")
+
+
+def keyboard_and_touch(env):
+    page = env.open(LONG)
+    allow_clipboard(env, page)
+    seek(page, 75)
+    page.locator(PLAY).focus()
+    for _ in range(10):
+        if focused(page, COPY):
+            break
+        page.keyboard.press("Tab")
+    reached = focused(page, COPY)
+    page.keyboard.press("Enter")
+    check("keyboard only: Tab reaches the button and Enter copies",
+          reached and shows(page, COPIED, copied_text(page, 75)) and pasted(env, page) == ORIGIN + LONG + "#t=75")
+    env.close()
+
+    mobile = {"is_mobile": True} if env.engine == "chromium" else {}
+    page = env.open(LONG, width=375, height=700, has_touch=True, **mobile)
+    allow_clipboard(env, page)
+    seek(page, 75)
+    page.locator(COPY).tap()
+    check("touch: a tap copies", shows(page, COPIED, copied_text(page, 75)))
+    run(page, REFUSED)
+    page.locator(COPY).tap()
+    page.locator(LINK).wait_for()
+    page.locator(CLOSE).tap()
+    check("touch: Close hides the field", until(page, f"document.querySelector('{FIELD}').hidden", 3), "simulated")
+
+
+def failure_layout(env):
+    for path, language in ((LONG, "en"), (RUSSIAN, "ru")):
+        def look(page, view):
+            if view == "full":
+                run(page, REFUSED)
+                page.locator(COPY).click()
+                page.locator(LINK).wait_for()
+            shown = page.locator(LINK).is_visible() and page.locator(CLOSE).is_visible()
+            check(f"{language} 320 {view}: the field and Close are visible", shown, "simulated")
+            fits(page, f"{language} 320 {view} with the link field", 320)
+            accessible(page, f"{language} 320 {view} with the link field")
+            run(page, "document.activeElement.blur()")
+
+        both_views(env, path, look, width=320, height=700)
+
+    def contrast(page, view):
+        if view == "full":
+            run(page, REFUSED)
+            page.locator(COPY).click()
+            page.locator(LINK).wait_for()
+        shows(page, COPIED, strings(page)["uncopied"])
+        ratios = evaluate(page, CONTRAST.replace(":is(span, select)", ":is(input, button, [role=status])"))
+        weak = [round(ratio, 2) for ratio in ratios if ratio < 4.5]
+        check(f"dark, {view}, with the link field: text contrast is at least 4.5 {weak}", ratios and not weak, "simulated")
+
+    both_views(env, LONG, contrast, width=320, color_scheme="dark")
+
+
+def no_button(env):
+    env.server.fault(LONG, "rewrite", lambda body: re.sub(
+        rb'<button[^>]*data-podcast-player="?copy\b[^>]*>.*?</button>', b"", body, flags=re.S))
+    page = env.open(LONG + "#t=100")
+    check("markup without the copy button: the player and links work, no error",
+          not page.query_selector(COPY) and paused_at(page, 100) and play(page, 100.2) and not env.errors)
+
+
+def sharing(env):
+    for scenario in (real_copies, shared_positions, link_values, late_success, failed_copies, keyboard_and_touch,
+                     failure_layout, no_button):
+        scenario(env)
+        env.close()
+
+
 GROUPS = {"enhancement": enhancement, "playback": playback, "compact": compact_view, "failures": failures, "seeking": seeking,
-          "layout": layout}
+          "layout": layout, "links": links, "sharing": sharing}
 
 
 def main():

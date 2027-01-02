@@ -21,6 +21,12 @@
   "failed" (T "podcasts_player_failed")
   "unseekable" (T "podcasts_player_unseekable")
 -}}
+{{- /* A site's own strings may lack these. What needs them is then left out. */ -}}
+{{- range $name := slice "copied" "uncopied" -}}
+  {{- with T (printf "podcasts_player_%s" $name) (dict "Position" "{position}") -}}
+    {{- $strings = merge $strings (dict $name .) -}}
+  {{- end -}}
+{{- end -}}
 {{- /* One sample for every plural form that a language may have. */ -}}
 {{- range $unit := slice "hours" "minutes" "seconds" -}}
   {{- $samples := dict -}}
@@ -75,6 +81,12 @@
         <input type="range" data-podcast-player="volume" aria-label="{{ T "podcasts_player_volume" }}" min="0" max="100" step="5" value="100" autocomplete="off">
       </div>
     </div>
+    {{- with T "podcasts_player_copy" }}
+    <button type="button" class="podcast-player-copy" data-podcast-player="copy" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7L12 17.7"/></svg>
+      <span>{{ . }}</span>
+    </button>
+    {{- end }}
     <div class="podcast-player-timeline">
       <span data-podcast-player="elapsed">0:00</span>
       <input type="range" data-podcast-player="seek" aria-label="{{ T "podcasts_player_seek" }}" min="0" max="0" value="0" autocomplete="off">
@@ -85,5 +97,14 @@
       <span>{{ T "podcasts_player_full" }}</span>
     </button>
     <div role="status" data-podcast-player="status"></div>
+    <div role="status" data-podcast-player="copied"></div>
+    {{- with T "podcasts_player_link" }}
+    <div class="podcast-player-link" hidden>
+      <input type="text" data-podcast-player="link" aria-label="{{ . }}" readonly autocomplete="off">
+      {{- with T "podcasts_player_close" }}
+      <button type="button" data-podcast-player="close">{{ . }}</button>
+      {{- end }}
+    </div>
+    {{- end }}
   </div>
 </template>

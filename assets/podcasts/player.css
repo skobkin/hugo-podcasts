@@ -164,8 +164,31 @@ podcast-player {
   flex: 1 1 6rem;
 }
 
-.podcast-player [role="status"] {
+.podcast-player [role="status"],
+.podcast-player-link {
   flex-basis: 100%;
+}
+
+/* Shown if the browser did not copy the link. */
+.podcast-player-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.podcast-player-link input {
+  flex: 1 1 10rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
+  border-radius: var(--podcast-radius, 0.375rem);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
 }
 
 /* Takes no space but stays, because a screen reader may not announce the first
@@ -243,6 +266,7 @@ podcast-player[data-podcast-compact] {
 
 [data-podcast-compact] .podcast-player-play span,
 [data-podcast-compact] .podcast-player-speed span,
+[data-podcast-compact] .podcast-player-copy span,
 [data-podcast-compact] .podcast-player-full span {
   position: absolute;
   inline-size: 1px;
@@ -266,6 +290,7 @@ podcast-player[data-podcast-compact] {
 
 @media (max-height: 24rem) and (max-width: 28rem) {
   [data-podcast-compact] [data-podcast-skip] span,
+  [data-podcast-compact] .podcast-player .podcast-player-copy:not(:focus),
   [data-podcast-compact] .podcast-player-speed:not(:focus-within) {
     display: none;
   }
