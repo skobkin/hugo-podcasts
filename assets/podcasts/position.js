@@ -87,6 +87,7 @@
   let listened = false; // something was heard since the page was opened
   let target = null; // a position that this script chose and nobody has heard yet
   let choosing = false; // it is doing so now
+  let landed = null; // where the element went for it
   let guard = null; // what is saved, if playback had to start somewhere else
   let confirmed = null; // where the listener was last
   let written = null; // what this page has saved
@@ -97,7 +98,7 @@
 
   function go(seconds) {
     target = seconds;
-    guard = mark = null;
+    guard = mark = landed = null;
     choosing = true;
     seek(seconds);
     choosing = false;
@@ -162,8 +163,9 @@
     if (target !== null && target - 1 > mark && target >= audio.duration && mark > audio.duration - 120) {
       return;
     }
-    // Without the player nobody reports that the browser could not go there.
-    if (!enhanced() && target !== null && target - 1 > mark && target < audio.duration && !reachable(target)) {
+    // Without the player nobody reports that the browser could not go there, or
+    // to the end for a target beyond it.
+    if (!enhanced() && target !== null && target - 1 > mark && (target >= audio.duration || !reachable(target))) {
       guard = savedPosition();
     }
     const first = !listened || target !== null;
@@ -190,6 +192,15 @@
       if (settled() && audio.currentTime > 1 && elsewhere(audio.currentTime)) {
         guard = null;
       }
+      // The browser's control and other scripts move the element without a word. A
+      // browser itself goes only to the end, when it corrects the length.
+      if (target !== null && settled()) {
+        if (landed === null) {
+          landed = audio.currentTime;
+        } else if (!finished() && Math.abs(audio.currentTime - landed) > 0.1) {
+          target = null;
+        }
+      }
       active = true;
       keep();
     });
@@ -198,6 +209,7 @@
       if (target !== null && target < audio.currentTime) { // the rest was too short to notice
         listened = true;
         target = null;
+        hideNote();
       }
       active = true;
       keep();

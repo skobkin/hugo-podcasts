@@ -2310,6 +2310,14 @@ def completion(env):
           kept is not None and ended and removed)
     env.close()
 
+    page = seeded(env, PILOT, record=1.001, key=key)
+    noted = page.locator(NOTE).count() == 1
+    page.locator(PLAY).click()
+    ended = until(page, "audio.ended", 20)
+    check("offered just before the end and finished: the note goes away with the record",
+          noted and ended and until(page, f"localStorage.getItem({key!r}) === null", 3) and page.locator(NOTE).count() == 0)
+    env.close()
+
     page = env.open(LONG)
     seek(page, 14496)
     listen(page)
@@ -2417,6 +2425,49 @@ def beyond_the_end(env):
     check(f"a saved position beyond the real end: playback starts at 0, not at the end (at {position(page):.2f})",
           started and position(page) < 5 and page.locator(NOTE).count() == 0)
     check(f"and the stale record gives way to what is heard (saved {saved(page)})", recorded(page, 0, 6))
+
+
+def native_beyond_the_end(env):
+    """The browser's control moves the element without telling the player."""
+    server = env.server
+    key = PREFIX + "%2Fshow%2F/local-show/pilot"
+    for what in ("player.js missing", "native control wanted by the theme"):
+        for path, name, back in ((LONG, KEY, 14440), (PILOT, key, 0.2)):
+            page = env.open(ARCHIVE, wait=False)
+            store(page, 7, name)
+            if what == "player.js missing":
+                server.fault("/podcasts/player.", "404", suffix=".js")
+                env.expect_errors = True
+            else:
+                server.css = ":root { --podcast-player: none }"
+            env.visit(page, path + "#t=99999", wait=False)
+            run(page, "audio.play()")
+            until(page, "audio.readyState > 0 && !audio.seeking && audio.currentTime < 99999 && audio.currentTime > 0.5", 15)
+            page.wait_for_timeout(1000)
+            kept = saved(page, name)
+            run(page, f"audio.pause(); audio.currentTime = {back}")
+            until(page, "!audio.seeking", 10)
+            run(page, "audio.play()")
+            if path == LONG:
+                check(f"{what}, #t=99999, then a move into the last two minutes: it is saved (saved {kept}, then {saved(page, name)})",
+                      kept == 7 and recorded(page, back, back + 20, name, 10))
+            else:
+                ended = until(page, "audio.ended", 15)
+                check(f"{what}, #t=99999, then a short recording to its end: the record is removed (saved {kept}, then {saved(page, name)})",
+                      kept == 7 and ended and until(page, f"localStorage.getItem({name!r}) === null", 3))
+            env.close()
+
+    page = env.open(ARCHIVE, wait=False)
+    store(page, SAVED_AT)
+    server.fault("/podcasts/player.", "404", suffix=".js")
+    env.expect_errors = True
+    server.fault(".mp3", "noranges")
+    server.fault(".mp3", "trickle", 40_000)
+    env.visit(page, LONG + "#t=99999", wait=False)
+    run(page, "audio.play()")
+    playing = until(page, "audio.played.length > 0 && audio.played.end(0) - audio.played.start(0) > 1 && audio.currentTime < 100", 20)
+    check(f"no byte ranges, without the player, #t=99999: the record survives (saved {saved(page)})",
+          playing and saved(page) == SAVED_AT)
 
 
 def no_ranges(env):
@@ -2584,7 +2635,7 @@ def progress(env):
 
 
 def finishing(env):
-    for scenario in (completion, beyond_the_end, no_ranges, unfinished):
+    for scenario in (completion, beyond_the_end, native_beyond_the_end, no_ranges, unfinished):
         scenario(env)
         env.close()
 
